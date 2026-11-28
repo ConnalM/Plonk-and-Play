@@ -1,0 +1,64 @@
+name: Core cloud dependency probe
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/pp-core-cloud-dependency-probe.yml'
+permissions:
+  contents: read
+jobs:
+  dependency-probe:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'archie/core-cloud-build-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact SDK revision is advertised
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-remote https://github.com/espressif/esp-idf.git refs/tags/v5.5.5 'refs/tags/v5.5.5^{}' | tee /tmp/idf-ref.txt
+          grep -q '^b774170ff46c393eeb5e495ea37936038d3f4f4f[[:space:]]' /tmp/idf-ref.txt
+      - name: Install exact Arduino package
+        shell: bash
+        env:
+          PLATFORMIO_CORE_DIR: ${{ runner.temp }}/pp-pio
+          PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'No'
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/pp-venv"
+          "$RUNNER_TEMP/pp-venv/bin/pip" install 'platformio==6.1.18'
+          "$RUNNER_TEMP/pp-venv/bin/pio" pkg install --global --tool 'platformio/framework-arduinoespressif32@4.30312.261024'
+      - name: Compare downloaded contents against local evidence
+        shell: bash
+        env:
+          PLATFORMIO_CORE_DIR: ${{ runner.temp }}/pp-pio
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path(os.environ['PLATFORMIO_CORE_DIR']) / 'packages' / 'framework-arduinoespressif32'
+          package = json.loads((root / 'package.json').read_text())
+          assert package['version'] == '4.30312.261024', package['version']
+          expected = {
+              'CMakeLists.txt': '846b520b224eb4ede376c399dbff533f840a6575e46eace9eb2cc0b88fcf67d6',
+              'idf_component.yml': '1233d770dca8a9526e07e79bb567490eec74b155b58cbdfb222ca7c6f1c4c507',
+              'package.json': '3804d9b6ad1b6e29a4f464931c0e8ea617c7078d7895caf4826705c513226197',
+          }
+          def digest(data): return hashlib.sha256(data).hexdigest()
+          for name, want in expected.items():
+              got = digest((root / name).read_bytes())
+              print(name, got, 'MATCH' if got == want else 'DIFFERS', flush=True)
+          files = sorted((p for p in root.rglob('*') if p.is_file()), key=lambda p: p.relative_to(root).as_posix())
+          rows = []
+          for p in files:
+              data = p.read_bytes()
+              rows.append(f'{p.relative_to(root).as_posix()}\t{len(data)}\t{digest(data)}\n')
+          got = digest(''.join(rows).encode('utf-8'))
+          print(f'Full package file count: {len(files)}; expected 2175')
+          print(f'Full package SHA256: {got}')
+          want = '9436b05e5b04b09be5315c2ca44ae1daA31f04d8648b370c1bea4b975081f129'.lower()
+          if len(files) != 2175 or got != want:
+              raise SystemExit('Full manifest differs; investigate packaging metadata/case/line endings or local modifications before any firmware build.')
+          assert all(digest((root / name).read_bytes()) == want for name,want in expected.items())
+          print('Exact full package identity PASS; no firmware build attempted.')
+          PY
