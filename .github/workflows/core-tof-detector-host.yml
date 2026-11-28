@@ -1,0 +1,20 @@
+name: Core ToF detector host
+on:
+  pull_request:
+    paths:
+      - 'firmware/include/pp/tof_detector_provider.h'
+      - 'acceptance/stage14c/tof_detector_provider_test.cpp'
+      - '.github/workflows/core-tof-detector-host.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          g++ -std=c++17 -DPP_MAX_ENTRIES=2 -Wall -Wextra -Werror -I firmware/include acceptance/stage14c/tof_detector_provider_test.cpp -o /tmp/tof-test
+          /tmp/tof-test
