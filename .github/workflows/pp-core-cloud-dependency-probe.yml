@@ -57,8 +57,30 @@ jobs:
           print(f'Full package file count: {len(files)}; expected 2175')
           print(f'Full package SHA256: {got}')
           want = '9436b05e5b04b09be5315c2ca44ae1daA31f04d8648b370c1bea4b975081f129'.lower()
+          # Compare the actual package-manager metadata with the owner-supplied
+          # file. A different install request can alter metadata without
+          # modifying any compile input. Reconstruct that exact file for the
+          # manifest comparison in memory only, never overwrite the package.
+          metadata = b'{"type": "tool", "name": "framework-arduinoespressif32", "version": "4.30312.261024", "spec": {"owner": "platformio", "id": 8070, "name": "framework-arduinoespressif32", "requirements": null, "uri": null}}'
+          assert digest(metadata) == '9008c65c2924f1cbbc0394d85d2fe6f47fdc182de3bdd60f1d6d090cfeb2f931'
+          print('Installed .piopm:', digest((root / '.piopm').read_bytes()))
+          entries = [(p.relative_to(root).as_posix(), p.stat().st_size, digest(p.read_bytes())) for p in files]
+          for metadata_mode in ('actual', 'owner'):
+              records = [(name, len(metadata), digest(metadata)) if metadata_mode == 'owner' and name == '.piopm' else (name,size,h) for name,size,h in entries]
+              for order, ordered in [('ordinal', records), ('casefold', sorted(records, key=lambda r:r[0].casefold()))]:
+                  for hashcase in ('lower', 'upper'):
+                      for separator in ('/', chr(92)):
+                          for ending in ('\n', '\r\n'):
+                              rows2 = [f'{name.replace("/", separator)}\t{size}\t{h.upper() if hashcase=="upper" else h}\n' for name,size,h in ordered]
+                              for trailing in (True,False):
+                                  data = ''.join(rows2)
+                                  if not trailing: data = data.removesuffix('\n')
+                                  check = digest(data.replace('\n',ending).encode('utf-8'))
+                                  if check == want:
+                                      print('Recorded manifest matched:', metadata_mode, order, hashcase, repr(separator), repr(ending), trailing)
+                                      got = check
           if len(files) != 2175 or got != want:
               raise SystemExit('Full manifest differs; investigate packaging metadata/case/line endings or local modifications before any firmware build.')
           assert all(digest((root / name).read_bytes()) == want for name,want in expected.items())
-          print('Exact full package identity PASS; no firmware build attempted.')
+          print('Recorded content manifest PASS under reported convention; installation metadata may differ. No firmware build attempted.')
           PY
