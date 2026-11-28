@@ -1,37 +1,47 @@
 name: Isolated Core Linux bench build
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - 'core-cloud-sdkconfig'
+  workflow_call:
+    inputs:
+      source_sha:
+        description: 'Exact reviewed P&P commit (40 hexadecimal characters)'
+        required: true
+        type: string
 permissions:
   contents: read
-concurrency:
-  group: core-linux-probe-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 jobs:
   core-linux-bench:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'archie/core-cloud-build-probe'
+    if: github.repository == 'ConnalM/Plonk-and-Play' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
+      - name: Require exact source revision
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Prepare exact inputs
         shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          git diff --exit-code 7ae86bdb2af6499a835a58280e3005c0b5472b78 HEAD -- firmware
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git merge-base --is-ancestor 7ae86bdb2af6499a835a58280e3005c0b5472b78 HEAD
+          git show 5cb66bbf9c4078c75bab742ebb29618c9bf97c5e:core-cloud-sdkconfig > "$RUNNER_TEMP/core-cloud-sdkconfig.input"
+          printf '%s\n' "$SOURCE_SHA" > "$RUNNER_TEMP/core-source-sha.txt"
           mkdir -p "$RUNNER_TEMP/pp-core/main" "$RUNNER_TEMP/pp-components"
           python3 - <<'PY'
           from pathlib import Path
           import hashlib, os
           def sha(b): return hashlib.sha256(b).hexdigest()
           p = Path(os.environ['RUNNER_TEMP']) / 'pp-core'
-          config = Path('core-cloud-sdkconfig').read_bytes()
+          config = (Path(os.environ['RUNNER_TEMP'])/'core-cloud-sdkconfig.input').read_bytes()
           assert sha(config.replace(b'\r\n', b'\n')) == '91025e5ec4f6b0f036dd893f2a67ddc1077bd93f8b10649bf0bdb4d6333a0d06', 'Unexpected SDK input'
           (p/'sdkconfig').write_bytes(config.replace(b'\r\n',b'\n'))
           (p/'sdkconfig.input').write_bytes(config.replace(b'\r\n',b'\n'))
@@ -120,14 +130,14 @@ jobs:
           idf.py -C "$p" -B "$b" build 2>&1 | tee "$p/build.log"
           mkdir -p "$RUNNER_TEMP/pp-core-artifacts"
           out="$RUNNER_TEMP/pp-core-artifacts"
-          cp "$b/pp_core_config.bin" "$b/pp_core_config.elf" "$b/pp_core_config.map" "$b/bootloader/bootloader.bin" "$b/partition_table/partition-table.bin" "$b/flasher_args.json" "$p/sdkconfig" "$p/build.log" "$p/configure.log" "$p/compiler.txt" "$out/"
+          cp "$b/pp_core_config.bin" "$b/pp_core_config.elf" "$b/pp_core_config.map" "$b/bootloader/bootloader.bin" "$b/partition_table/partition-table.bin" "$b/flasher_args.json" "$p/sdkconfig" "$p/build.log" "$p/configure.log" "$p/compiler.txt" "$RUNNER_TEMP/core-source-sha.txt" "$out/"
           if test -f "$b/ota_data_initial.bin"; then cp "$b/ota_data_initial.bin" "$out/"; fi
           (cd "$out"; sha256sum * > SHA256SUMS.txt; cat SHA256SUMS.txt)
       - name: Retain experimental build evidence
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: core-linux-bench-NOT-approved-for-flash
+          name: core-linux-bench-${{ inputs.source_sha }}-NOT-approved-for-flash
           path: ${{ runner.temp }}/pp-core-artifacts/
           retention-days: 7
           if-no-files-found: error
