@@ -132,7 +132,10 @@ class CoreRuntime {
       Serial.println("[CORE] configuration load route unavailable; Browser remains offline");
       return;
     }
-    browser_.begin();
+    // The independent Core bench deliberately keeps its direct P&P access
+    // point while also restoring or accepting locally authorised house Wi-Fi
+    // credentials. The Browser defaults remain fail-closed for other roles.
+    browser_.begin(pp::BrowserInterface::NetworkMode::AccessPointAndStation);
     initialized_ = true;
   }
 

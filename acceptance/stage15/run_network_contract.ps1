@@ -57,7 +57,7 @@ $reconnectRouteStart = $interface.IndexOf('static esp_err_t networkReconnectRout
 $reconnectRouteEnd = $interface.IndexOf('static esp_err_t networkDisconnectRoute', $reconnectRouteStart)
 if ($reconnectRouteStart -lt 0 -or $reconnectRouteEnd -lt $reconnectRouteStart) { throw 'Network reconnect route ordering missing.' }
 $reconnectRouteSection = $interface.Substring($reconnectRouteStart, $reconnectRouteEnd - $reconnectRouteStart)
-if ($reconnectRouteSection -notlike '*context(client(request))*ClientContext::RaceDirectorSmug*') { throw 'Network reconnect lacks the controlling-lease guard.' }
+if ($reconnectRouteSection -notlike '*authorizesNetworkConfiguration(client(request))*') { throw 'Network reconnect lacks the connected controlling-lease guard.' }
 if ($reconnectRouteSection -match 'ssid|password|httpd_req_recv') { throw 'Network reconnect route reads credential payload.' }
 $connectStart = $interface.IndexOf('static esp_err_t networkConnectRoute')
 $disconnectStart = $interface.IndexOf('static esp_err_t networkDisconnectRoute')
@@ -68,7 +68,7 @@ foreach ($section in @(
   $interface.Substring($connectStart, $disconnectStart - $connectStart),
   $interface.Substring($disconnectStart, $forgetStart - $disconnectStart),
   $interface.Substring($forgetStart, $interface.IndexOf('static esp_err_t health', $forgetStart) - $forgetStart))) {
-  if ($section -notlike '*context(client(request))*ClientContext::RaceDirectorSmug*') { throw 'Network mutation lacks the controlling-lease guard.' }
+  if ($section -notlike '*authorizesNetworkConfiguration(client(request))*') { throw 'Network mutation lacks the connected controlling-lease guard.' }
 }
 foreach ($marker in @('Network','networkPage','/network/status','/network/scan','/network/connect','/network/reconnect','/network/disconnect','/network/forget','RECONNECT','CONNECT','type="password"','network-row','data-network-index','Scanning for available networks','Selected ${ssid}. Enter the password','networkDraftSsid','networkDraftPassword','Accept'':''application/json')) {
   if ($browser -notlike "*$marker*") { throw "Browser Network marker missing: $marker" }
