@@ -12,4 +12,4 @@ jobs:
     if: github.event.pull_request.number == 43 && github.event.pull_request.head.repo.full_name == github.repository
     uses: ./.github/workflows/pp-core-linux-build.yml
     with:
-      source_sha: '644570a880add47de8e8592abe38280014495882'
+      source_sha: 'dc7e8d4f6259ee61829e2d4e61803b642727d942'
