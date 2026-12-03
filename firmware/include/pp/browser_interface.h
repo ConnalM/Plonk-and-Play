@@ -8,6 +8,7 @@
 #include <new>
 #include "noticeboard.h"
 #include "system_time.h"
+#include "normal_browser_page.h"
 #include "diagnostic_trace.h"
 #include "diagnostic_browser.h"
 #include "diagnostic_retrieval.h"
@@ -2681,15 +2682,39 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
 #endif
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-    if (httpd_resp_send_chunk(request, html, sizeof(html) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, destructiveControls, sizeof(destructiveControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, recordControls, sizeof(recordControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, networkControls, sizeof(networkControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, stage13Presentation, sizeof(stage13Presentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, stage14bPresentation, sizeof(stage14bPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, stage14cPresentation, sizeof(stage14cPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, authorityPresentation, sizeof(authorityPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    const auto sendOptionalChunk = [request](const char* content, size_t length) {
+      return length == 0 ? ESP_OK : httpd_resp_send_chunk(request, content, length);
+    };
+    if (sendOptionalChunk(html, sizeof(html) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(destructiveControls, sizeof(destructiveControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(recordControls, sizeof(recordControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(networkControls, sizeof(networkControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(stage13Presentation, sizeof(stage13Presentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(stage14bPresentation, sizeof(stage14bPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(stage14cPresentation, sizeof(stage14cPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(authorityPresentation, sizeof(authorityPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
     const esp_err_t sent = httpd_resp_send_chunk(request, nullptr, 0); trace.complete(sent); return sent;
+  }
+  static esp_err_t normalPage(httpd_req_t* request) {
+    RequestTrace trace(instance(), "/normal");
+    client(request);
+    httpd_resp_set_type(request, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    constexpr size_t NormalBrowserChunkSize = 4096;
+    const size_t length = strlen(kNormalBrowserHtml);
+    for (size_t offset = 0; offset < length; offset += NormalBrowserChunkSize) {
+      const size_t count = (length - offset) < NormalBrowserChunkSize ?
+        (length - offset) : NormalBrowserChunkSize;
+      const esp_err_t chunkResult = httpd_resp_send_chunk(
+        request, kNormalBrowserHtml + offset, count);
+      if (chunkResult != ESP_OK) {
+        trace.complete(chunkResult);
+        return chunkResult;
+      }
+    }
+    const esp_err_t sent = httpd_resp_send_chunk(request, nullptr, 0);
+    trace.complete(sent);
+    return sent;
   }
   static esp_err_t bootstrapDiagnostic(httpd_req_t* request) {
     RequestTrace trace(instance(), "/diag/bootstrap");
@@ -3518,7 +3543,9 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   void startServer() {
     instance() = this;
     static const httpd_uri_t routes[] = {
-      {"/", HTTP_GET, page, nullptr},
+      {"/", HTTP_GET, normalPage, nullptr},
+      {"/normal", HTTP_GET, normalPage, nullptr},
+      {"/diagnostic", HTTP_GET, page, nullptr},
       {"/state", HTTP_GET, state, nullptr},
       {"/noticeboard", HTTP_GET, notice, nullptr},
       {"/events", HTTP_GET, events, nullptr},

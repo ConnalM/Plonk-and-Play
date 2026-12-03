@@ -3,6 +3,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $manager = Get-Content -Raw (Join-Path $root 'firmware/include/pp/external_wifi.h')
 $interface = Get-Content -Raw (Join-Path $root 'firmware/include/pp/browser_interface.h')
 $browser = Get-Content -Raw (Join-Path $root 'firmware/browser/normal_browser.html')
+$embeddedBrowser = Get-Content -Raw (Join-Path $root 'firmware/include/pp/normal_browser_page.inc')
 $embed = Get-Content -Raw (Join-Path $root 'firmware/browser/embed_normal.py')
 
 foreach ($marker in @(
@@ -70,13 +71,23 @@ foreach ($section in @(
   $interface.Substring($forgetStart, $interface.IndexOf('static esp_err_t health', $forgetStart) - $forgetStart))) {
   if ($section -notlike '*authorizesNetworkConfiguration(client(request))*') { throw 'Network mutation lacks the connected controlling-lease guard.' }
 }
-foreach ($marker in @('Network','networkPage','/network/status','/network/scan','/network/connect','/network/reconnect','/network/disconnect','/network/forget','RECONNECT','CONNECT','type="password"','network-row','data-network-index','Scanning for available networks','Selected ${ssid}. Enter the password','networkDraftSsid','networkDraftPassword','Accept'':''application/json')) {
+foreach ($marker in @('Network','networkPage','/network/status','/network/scan','/network/connect','/network/reconnect','/network/disconnect','/network/forget','RECONNECT','CONNECT','type="password"','network-row','row.dataset.networkIndex','Scanning for available networks','Selected ${ssid}. Enter the password','networkDraftSsid','networkDraftPassword','Accept'':''application/json')) {
   if ($browser -notlike "*$marker*") { throw "Browser Network marker missing: $marker" }
 }
 if ($browser -notmatch "const configureLabel='CONNECT'") { throw 'Network credential action is not labelled CONNECT.' }
 if ($browser -match "configureLabel=sta\.configured\?'RECONFIGURE':'CONFIGURE NETWORK'") { throw 'Network page retains the old Configure/Reconfigure label.' }
 if ($browser -match 'press RECONFIGURE') { throw 'Network selection help text still instructs the user to press RECONFIGURE.' }
 if ($browser -match 'until Connect/Reconfigure or reboot') { throw 'Network suppression help text still uses the old Reconfigure vocabulary.' }
+foreach ($marker in @("const control=!!C?.isMaster&&!!C?.ownerConnected", "new EventSource('/events')", "fetch('/request/take-control'", "title.textContent=x.ssid", "ssidInput.value=sta.ssid||''", "Bench-only setup: the direct AP is open")) {
+  if ($browser -notlike "*$marker*") { throw "Normal Browser lease/DOM-safety marker missing: $marker" }
+}
+if ($browser -match '\$\{x\.ssid|value="\$\{sta\.ssid|\$\{ap\.ssid|\$\{sta\.ssid|\$\{mdns\.host') {
+  throw 'Network status or scan SSIDs are interpolated into Browser HTML rather than assigned as text.'
+}
+if ($embeddedBrowser -notlike '*const control=!!C?.isMaster&&!!C?.ownerConnected*' -or
+    $embeddedBrowser -notlike '*title.textContent=x.ssid*') {
+  throw 'Checked-in embedded Browser does not match the hardened normal Browser network contract.'
+}
 if ($embed -notlike '*{"/", HTTP_GET, normalPage, nullptr}*' -or
     $embed -notlike '*{"/normal", HTTP_GET, normalPage, nullptr}*' -or
     $embed -like '*anchor + `n      {"/normal", HTTP_GET, normalPage, nullptr}*') {

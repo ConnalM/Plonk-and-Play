@@ -4,6 +4,7 @@ $browser = Get-Content -Raw (Join-Path $root 'firmware/include/pp/browser_interf
 $core = Get-Content -Raw (Join-Path $root 'firmware/core/core_runtime_esp32.cpp')
 $wifi = Get-Content -Raw (Join-Path $root 'firmware/include/pp/external_wifi.h')
 $cmake = Get-Content -Raw (Join-Path $root 'firmware/core/CMakeLists.txt')
+$embedded = Get-Content -Raw (Join-Path $root 'firmware/include/pp/normal_browser_page.inc')
 
 function Require-Marker([string]$text, [string]$marker, [string]$description) {
   if (-not $text.Contains($marker)) { throw "Missing ${description}: $marker" }
@@ -25,6 +26,25 @@ Require-Marker $browser 'bool authorizesNetworkConfiguration(uint64_t token) con
 Require-Marker $browser 'return stationNetworkEnabled_ && authorizesStart(token);' 'authoritative network guard'
 Require-Marker $core 'browser_.begin(pp::BrowserInterface::NetworkMode::AccessPointAndStation);' 'Core-only AP+STA selection'
 Require-Marker $cmake 'PP_CORE_BENCH_DISABLE_MDNS=1' 'mDNS-disabled Core build'
+
+# The Core serves the existing V21 Browser on both normal product paths.  The
+# former diagnostic page remains explicit, and empty optional diagnostic
+# fragments cannot terminate its chunked response before its real terminator.
+foreach ($marker in @('#include "normal_browser_page.h"',
+                       'static esp_err_t normalPage(httpd_req_t* request)',
+                       '{"/", HTTP_GET, normalPage, nullptr}',
+                       '{"/normal", HTTP_GET, normalPage, nullptr}',
+                       '{"/diagnostic", HTTP_GET, page, nullptr}',
+                       'length == 0 ? ESP_OK : httpd_resp_send_chunk',
+                       'NormalBrowserChunkSize = 4096')) {
+  Require-Marker $browser $marker 'Core normal Browser route/chunk boundary'
+}
+foreach ($marker in @("new EventSource('/events')",
+                       "fetch('/request/take-control'",
+                       'const control=!!C?.isMaster&&!!C?.ownerConnected',
+                       'title.textContent=x.ssid')) {
+  Require-Marker $embedded $marker 'generated normal Browser identity marker'
+}
 
 # The manager keeps the AP alive while attempting saved or submitted STA
 # credentials and reports actual DHCP state rather than inventing an address.
