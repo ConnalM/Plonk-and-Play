@@ -141,7 +141,7 @@ Write-Host 'Browser context privacy-safe client correlation contract: PASS'
 foreach ($marker in @('let networkRefreshTimer=0', 'function scheduleNetworkRefresh', 'scheduleNetworkRefresh(scanBusy,sta.state===''CONNECTING''', 'submitNetworkConnect', 'networkPassword'').onkeydown', 'await networkPage(true)')) {
   if ($browser -notlike "*$marker*") { throw "Browser asynchronous Network refresh marker missing: $marker" }
 }
-foreach ($marker in @('function networkFormEditing', 'active.id===''networkSsid''', 'active.id===''networkPassword''', 'if(!force&&networkFormEditing())', 'networkPage(true)', 'networkDraftPassword')) {
+foreach ($marker in @('function networkFormEditing', 'active.id===''networkSsid''', 'active.id===''networkPassword''', 'if(!force&&networkFormEditing()&&', 'dataset.connected===String(control)', 'networkPage(true)', 'networkDraftPassword')) {
   if ($browser -notlike "*$marker*") { throw "Browser input-focus preservation marker missing: $marker" }
 }
 
