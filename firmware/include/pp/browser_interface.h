@@ -499,11 +499,12 @@ public:
 #endif
   }
   struct NetworkStatus { ExternalWifiManager::Status value; };
-  void networkStatus(NetworkStatus& value) const {
+  void networkStatus(NetworkStatus& value, WifiScanState::Rows* rows = nullptr) const {
 #if defined(PP_BROWSER_AP_NETWORK)
-    network_.status(value.value);
+    network_.status(value.value, rows);
 #else
     value.value = ExternalWifiManager::Status{};
+    if (rows) *rows = {};
 #endif
   }
   bool networkConnect(const char* ssid, const char* password) {
@@ -3061,7 +3062,8 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
     RequestTrace trace(instance(), "/network/status");
     BrowserInterface* browser = instance();
     NetworkStatus network{};
-    browser->networkStatus(network);
+    WifiScanState::Rows rows{};
+    browser->networkStatus(network, &rows);
     const auto& v = network.value;
     char staSsid[40]{};
     for (size_t i = 0; i + 1 < sizeof(staSsid) && i < v.staSsid.length(); ++i) {
@@ -3083,24 +3085,19 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
       static_cast<unsigned long>(v.scanCompleted), static_cast<unsigned long>(v.scanUnavailable),
       static_cast<int>(v.scanLastResult)));
     if (used >= sizeof(json)) { httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "network status unavailable"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL; }
-#if defined(PP_PHASE8B_REAL_SD)
-    if (v.scanCount > 0) {
-      for (int16_t i = 0; i < v.scanCount; ++i) {
-        String ssid = WiFi.SSID(static_cast<uint8_t>(i));
-        char safeSsid[40]{};
-        for (size_t n = 0; n + 1 < sizeof(safeSsid) && n < ssid.length(); ++n) {
-          const char c = ssid[n];
-          safeSsid[n] = (c == '\"' || c == '\\' || static_cast<unsigned char>(c) < 0x20) ? '_' : c;
+    if (v.scanState == ExternalWifiManager::ScanState::Complete && v.scanCount > 0) {
+      for (int16_t i = 0; i < v.scanCount && static_cast<size_t>(i) < rows.size(); ++i) {
+        const auto& row = rows[i];
+        if (!appendJson(json, sizeof(json), used, "%s{\"ssid\":", i ? "," : "") ||
+            !appendJsonString(json, sizeof(json), used, row.ssid) ||
+            !appendJson(json, sizeof(json), used, ",\"rssi\":%ld,\"secure\":%s}",
+                        static_cast<long>(row.rssi), row.secure ? "true" : "false")) {
+          httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "network status unavailable");
+          trace.complete(ESP_ERR_INVALID_SIZE);
+          return ESP_FAIL;
         }
-        const int written = snprintf(json + used, sizeof(json) - used,
-          "%s{\"ssid\":\"%s\",\"rssi\":%ld,\"secure\":%s}", i ? "," : "", safeSsid,
-          static_cast<long>(WiFi.RSSI(static_cast<uint8_t>(i))),
-          WiFi.encryptionType(static_cast<uint8_t>(i)) == WIFI_AUTH_OPEN ? "false" : "true");
-        if (written < 0 || static_cast<size_t>(written) >= sizeof(json) - used) { httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "network status unavailable"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL; }
-        used += static_cast<size_t>(written);
       }
     }
-#endif
     const int written = snprintf(json + used, sizeof(json) - used, "]}}");
     if (written < 0 || static_cast<size_t>(written) >= sizeof(json) - used) { httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "network status unavailable"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL; }
     httpd_resp_set_type(request, "application/json");

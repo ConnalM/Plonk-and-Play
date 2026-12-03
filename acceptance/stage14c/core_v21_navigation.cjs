@@ -56,6 +56,14 @@ async function verifyNavigation() {
   await refresh();
   await wait(()=>!document.querySelector('#networkScan')?.disabled);
   check(title('Network'), 'Network lost after refresh');
+  click('networkScan');
+  await wait(()=>document.querySelector('#networkScanFeedback')?.textContent.includes('Scanning'));
+  await wait(()=>document.querySelector('#networkScanFeedback')?.textContent.includes('Scan unavailable'));
+  check(!document.querySelector('.network-row'), 'Failed scan rendered stale rows');
+  check(!document.querySelector('#networkScanFeedback').textContent.includes('6'), 'Failed scan displayed a stale count');
+  click('networkScan');
+  await wait(()=>document.querySelector('#networkScanFeedback')?.textContent==='1 network found.');
+  check(document.querySelector('.network-row b')?.textContent==='Test "guest" <local>', 'Completed scan lost its literal SSID');
   document.querySelector('#networkPassword').focus();
   await fetch('/test/owner-lost');
   await refresh();
@@ -79,6 +87,8 @@ const viewport = process.argv[3] || '390';
 let owner = false;
 let connected = false;
 let preferencesAvailable = false;
+let scans = 0;
+let scanReads = 0;
 let finish;
 const result = new Promise(resolve => { finish = resolve; });
 const server = http.createServer((req, res) => {
@@ -101,7 +111,22 @@ const server = http.createServer((req, res) => {
     case '/racers': return json({ proposalRevision: 1 });
     case '/history': return json({}, 503);
     case '/taster/preferences': return preferencesAvailable ? json({ lane1Label: 'LANE 1' }) : json({}, 503);
-    case '/network/status': return json({ ap: { started: true }, sta: { configured: true }, scan: {} });
+    case '/network/scan':
+      if(!owner||!connected) return json({ accepted: false }, 403);
+      scans++;
+      scanReads = 0;
+      return json({ accepted: true }, 202);
+    case '/network/status': {
+      let scan = {};
+      if(scans) {
+        scanReads++;
+        if(scanReads===1) scan = { state: 'QUEUED', count: -2, networks: [] };
+        else if(scanReads===2) scan = { state: 'RUNNING', count: -2, lastResult: -1, networks: [] };
+        else if(scans===1) scan = { state: 'UNAVAILABLE', count: 6, networks: [{ ssid: 'stale' }] };
+        else scan = { state: 'COMPLETE', count: 1, networks: [{ ssid: 'Test "guest" <local>', rssi: -50, secure: true }] };
+      }
+      return json({ ap: { started: true }, sta: { configured: true }, scan });
+    }
     case '/test/owner': owner = connected = true; return json({});
     case '/test/owner-lost': connected = false; return json({});
     case '/test/preferences-available': preferencesAvailable = true; return json({});

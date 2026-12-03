@@ -82,7 +82,7 @@ async function results(){
  }catch(e){if(V==='results'&&key===(selectedHistorySequence||0)){resultData=null;resultDataKey=null;emptyResults(e.status===261?'No completed result is available.':'Results are unavailable.')}}
 }
 function simpleView(title,body){if(title==='Settings'){return settingsPage()}A.innerHTML=`<section class="hero"><div class="eye">${title.toUpperCase()}</div><h1>${title}</h1></section><section class="card"><p class="muted">${body}</p></section>`}
- let networkRefreshTimer=0,networkRefreshDeadline=0,networkConnectPendingUntil=0,networkScanPendingUntil=0,networkDraftSsid='',networkDraftPassword='',networkDraftActive=false,networkObservedControl=null;
+ let networkRefreshTimer=0,networkRefreshDeadline=0,networkConnectPendingUntil=0,networkScanPendingUntil=0,networkDraftSsid='',networkDraftPassword='',networkDraftActive=false,networkObservedControl=null,networkStatusRequest=0;
  function networkFormEditing(){const active=document.activeElement;return !!active&&(active.id==='networkSsid'||active.id==='networkPassword')}
  function scheduleNetworkRefresh(scanRunning,staConnecting,force){
    if(force)networkRefreshDeadline=Date.now()+15000;
@@ -93,19 +93,22 @@ function simpleView(title,body){if(title==='Settings'){return settingsPage()}A.i
 }
 async function networkPage(force=false){
   V='network';rememberView();viewPinned=true;
+  const request=++networkStatusRequest;
   const existingSsid=$('#networkSsid'),existingPassword=$('#networkPassword');
   if(existingSsid){networkDraftSsid=existingSsid.value;networkDraftPassword=existingPassword?.value||'';networkDraftActive=true}
   let n;
   try{n=await G('/network/status')}catch(e){n=null}
-  if(V!=='network')return;
-  const v=n||{},ap=v.ap||{},sta=v.sta||{},mdns=v.mdns||{},scan=v.scan||{},networks=scan.networks||[];
+  if(V!=='network'||request!==networkStatusRequest)return;
+  const v=n||{},ap=v.ap||{},sta=v.sta||{},mdns=v.mdns||{},scan=v.scan||{};
+  const complete=scan.state==='COMPLETE'&&Array.isArray(scan.networks)&&scan.count===scan.networks.length;
+  const networks=complete?scan.networks:[];
   if(scan.state==='COMPLETE'||scan.state==='UNAVAILABLE')networkScanPendingUntil=0;
-  const scanPending=Date.now()<networkScanPendingUntil,scanBusy=!!scan.running||scan.state==='RUNNING'||scanPending;
+  const scanPending=Date.now()<networkScanPendingUntil,scanBusy=scan.state==='QUEUED'||scan.state==='RUNNING'||scanPending;
   // The display role is not enough for a radio-changing request: this exact
   // Browser must also have the live SSE-backed Race Director lease.
   const control=!!C?.isMaster&&!!C?.ownerConnected;
   if(networkObservedControl!==control){networkObservedControl=control;diagnosticObservation('network_control_state',{detail:control?1:0});}
-   const scanFeedback=scanBusy?'Scanning for available networks…':scan.state==='UNAVAILABLE'?'Scan unavailable. Try again.':scan.count>=0?`${scan.count} network${scan.count===1?'':'s'} found.`:'Press SCAN to search.';
+  const scanFeedback=scanBusy?'Scanning for available networks…':complete?`${networks.length} network${networks.length===1?'':'s'} found.`:scan.state==='UNAVAILABLE'||scan.state==='COMPLETE'?'Scan unavailable. Try again.':'Press SCAN to search.';
   const connectPending=Date.now()<networkConnectPendingUntil&&!sta.connected&&(!sta.lastFailure||sta.lastFailure==='NONE');
    const staState=connectPending?'CONNECTING':(sta.state|| (sta.connected?'CONNECTED':'DISCONNECTED'));
   if(!force&&networkFormEditing()&&$('#networkAuthority')?.dataset.connected===String(control)){scheduleNetworkRefresh(scanBusy,sta.state==='CONNECTING'||connectPending,false);return}

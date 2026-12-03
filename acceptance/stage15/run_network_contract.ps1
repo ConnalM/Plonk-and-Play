@@ -224,6 +224,21 @@ if ($sanitizedAssociationEvidence -notmatch 'password_length=12') { throw 'Sanit
 Write-Host 'Sanitized association password-length model: PASS'
 if ($interface -notmatch 'SCAN_REQUEST route_received=true') { throw 'Scan request receipt evidence is missing.' }
 if ($interface -notmatch 'scanStateName\(v\.scanState\)') { throw 'Scan lifecycle state is not exposed through Network status.' }
+$scanStatusStart = $interface.IndexOf('static esp_err_t networkStatusRoute')
+$scanStatusEnd = $interface.IndexOf('static esp_err_t networkScanRoute', $scanStatusStart)
+$scanStatusRoute = $interface.Substring($scanStatusStart, $scanStatusEnd - $scanStatusStart)
+if ($scanStatusRoute.Contains('PP_PHASE8B_REAL_SD') -or
+    -not $scanStatusRoute.Contains('networkStatus(network, &rows)') -or
+    -not $scanStatusRoute.Contains('v.scanState == ExternalWifiManager::ScanState::Complete') -or
+    -not $scanStatusRoute.Contains('appendJsonString(json, sizeof(json), used, row.ssid)')) {
+  throw 'Core scan rows must come from the same completed snapshot as the count and be JSON-escaped without an SD dependency.'
+}
+$managerStatusStart = $manager.IndexOf('void status(Status& value')
+$managerStatusEnd = $manager.IndexOf('bool stationOperationsAllowed()', $managerStatusStart)
+$managerStatus = $manager.Substring($managerStatusStart, $managerStatusEnd - $managerStatusStart)
+if ($managerStatus.Contains('WiFi.scanComplete()') -or -not $managerStatus.Contains('value.scanCount = scan.count')) {
+  throw 'Network status must use the published scan snapshot rather than polling the driver.'
+}
 
 # Deterministic regression for the physical race: an accepted Connect may be
 # followed by an immediately stale UNCONFIGURED status before the asynchronous
