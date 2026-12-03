@@ -1,0 +1,15 @@
+name: Core Wi-Fi and V21 candidate
+on:
+  pull_request:
+    branches: [codex/core-runtime-bench]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/pp-core-wifi-v21-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event.pull_request.number == 43 && github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/pp-core-linux-build.yml
+    with:
+      source_sha: '52e9968fb9604d1df8575953760441bef0bccae5'
