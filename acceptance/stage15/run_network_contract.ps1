@@ -3,6 +3,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $manager = Get-Content -Raw (Join-Path $root 'firmware/include/pp/external_wifi.h')
 $interface = Get-Content -Raw (Join-Path $root 'firmware/include/pp/browser_interface.h')
 $browser = Get-Content -Raw (Join-Path $root 'firmware/browser/normal_browser.html')
+$embeddedBrowser = Get-Content -Raw (Join-Path $root 'firmware/include/pp/normal_browser_page.inc')
 $embed = Get-Content -Raw (Join-Path $root 'firmware/browser/embed_normal.py')
 
 foreach ($marker in @(
@@ -57,7 +58,7 @@ $reconnectRouteStart = $interface.IndexOf('static esp_err_t networkReconnectRout
 $reconnectRouteEnd = $interface.IndexOf('static esp_err_t networkDisconnectRoute', $reconnectRouteStart)
 if ($reconnectRouteStart -lt 0 -or $reconnectRouteEnd -lt $reconnectRouteStart) { throw 'Network reconnect route ordering missing.' }
 $reconnectRouteSection = $interface.Substring($reconnectRouteStart, $reconnectRouteEnd - $reconnectRouteStart)
-if ($reconnectRouteSection -notlike '*context(client(request))*ClientContext::RaceDirectorSmug*') { throw 'Network reconnect lacks the controlling-lease guard.' }
+if ($reconnectRouteSection -notlike '*authorizesNetworkConfiguration(client(request))*') { throw 'Network reconnect lacks the connected controlling-lease guard.' }
 if ($reconnectRouteSection -match 'ssid|password|httpd_req_recv') { throw 'Network reconnect route reads credential payload.' }
 $connectStart = $interface.IndexOf('static esp_err_t networkConnectRoute')
 $disconnectStart = $interface.IndexOf('static esp_err_t networkDisconnectRoute')
@@ -68,15 +69,25 @@ foreach ($section in @(
   $interface.Substring($connectStart, $disconnectStart - $connectStart),
   $interface.Substring($disconnectStart, $forgetStart - $disconnectStart),
   $interface.Substring($forgetStart, $interface.IndexOf('static esp_err_t health', $forgetStart) - $forgetStart))) {
-  if ($section -notlike '*context(client(request))*ClientContext::RaceDirectorSmug*') { throw 'Network mutation lacks the controlling-lease guard.' }
+  if ($section -notlike '*authorizesNetworkConfiguration(client(request))*') { throw 'Network mutation lacks the connected controlling-lease guard.' }
 }
-foreach ($marker in @('Network','networkPage','/network/status','/network/scan','/network/connect','/network/reconnect','/network/disconnect','/network/forget','RECONNECT','CONNECT','type="password"','network-row','data-network-index','Scanning for available networks','Selected ${ssid}. Enter the password','networkDraftSsid','networkDraftPassword','Accept'':''application/json')) {
+foreach ($marker in @('Network','networkPage','/network/status','/network/scan','/network/connect','/network/reconnect','/network/disconnect','/network/forget','RECONNECT','CONNECT','type="password"','network-row','row.dataset.networkIndex','Scanning for available networks','Selected ${ssid}. Enter the password','networkDraftSsid','networkDraftPassword','Accept'':''application/json')) {
   if ($browser -notlike "*$marker*") { throw "Browser Network marker missing: $marker" }
 }
 if ($browser -notmatch "const configureLabel='CONNECT'") { throw 'Network credential action is not labelled CONNECT.' }
 if ($browser -match "configureLabel=sta\.configured\?'RECONFIGURE':'CONFIGURE NETWORK'") { throw 'Network page retains the old Configure/Reconfigure label.' }
 if ($browser -match 'press RECONFIGURE') { throw 'Network selection help text still instructs the user to press RECONFIGURE.' }
 if ($browser -match 'until Connect/Reconfigure or reboot') { throw 'Network suppression help text still uses the old Reconfigure vocabulary.' }
+foreach ($marker in @("const control=!!C?.isMaster&&!!C?.ownerConnected", "new EventSource('/events')", "fetch('/request/take-control'", "title.textContent=x.ssid", "ssidInput.value=sta.ssid||''", "Bench-only setup: the direct AP is open")) {
+  if ($browser -notlike "*$marker*") { throw "Normal Browser lease/DOM-safety marker missing: $marker" }
+}
+if ($browser -match '\$\{x\.ssid|value="\$\{sta\.ssid|\$\{ap\.ssid|\$\{sta\.ssid|\$\{mdns\.host') {
+  throw 'Network status or scan SSIDs are interpolated into Browser HTML rather than assigned as text.'
+}
+if ($embeddedBrowser -notlike '*const control=!!C?.isMaster&&!!C?.ownerConnected*' -or
+    $embeddedBrowser -notlike '*title.textContent=x.ssid*') {
+  throw 'Checked-in embedded Browser does not match the hardened normal Browser network contract.'
+}
 if ($embed -notlike '*{"/", HTTP_GET, normalPage, nullptr}*' -or
     $embed -notlike '*{"/normal", HTTP_GET, normalPage, nullptr}*' -or
     $embed -like '*anchor + `n      {"/normal", HTTP_GET, normalPage, nullptr}*') {
@@ -130,7 +141,7 @@ Write-Host 'Browser context privacy-safe client correlation contract: PASS'
 foreach ($marker in @('let networkRefreshTimer=0', 'function scheduleNetworkRefresh', 'scheduleNetworkRefresh(scanBusy,sta.state===''CONNECTING''', 'submitNetworkConnect', 'networkPassword'').onkeydown', 'await networkPage(true)')) {
   if ($browser -notlike "*$marker*") { throw "Browser asynchronous Network refresh marker missing: $marker" }
 }
-foreach ($marker in @('function networkFormEditing', 'active.id===''networkSsid''', 'active.id===''networkPassword''', 'if(!force&&networkFormEditing())', 'networkPage(true)', 'networkDraftPassword')) {
+foreach ($marker in @('function networkFormEditing', 'active.id===''networkSsid''', 'active.id===''networkPassword''', 'if(!force&&networkFormEditing()&&', 'dataset.connected===String(control)', 'networkPage(true)', 'networkDraftPassword')) {
   if ($browser -notlike "*$marker*") { throw "Browser input-focus preservation marker missing: $marker" }
 }
 
@@ -213,6 +224,21 @@ if ($sanitizedAssociationEvidence -notmatch 'password_length=12') { throw 'Sanit
 Write-Host 'Sanitized association password-length model: PASS'
 if ($interface -notmatch 'SCAN_REQUEST route_received=true') { throw 'Scan request receipt evidence is missing.' }
 if ($interface -notmatch 'scanStateName\(v\.scanState\)') { throw 'Scan lifecycle state is not exposed through Network status.' }
+$scanStatusStart = $interface.IndexOf('static esp_err_t networkStatusRoute')
+$scanStatusEnd = $interface.IndexOf('static esp_err_t networkScanRoute', $scanStatusStart)
+$scanStatusRoute = $interface.Substring($scanStatusStart, $scanStatusEnd - $scanStatusStart)
+if ($scanStatusRoute.Contains('PP_PHASE8B_REAL_SD') -or
+    -not $scanStatusRoute.Contains('networkStatus(network, &rows)') -or
+    -not $scanStatusRoute.Contains('v.scanState == ExternalWifiManager::ScanState::Complete') -or
+    -not $scanStatusRoute.Contains('appendJsonString(json, sizeof(json), used, row.ssid)')) {
+  throw 'Core scan rows must come from the same completed snapshot as the count and be JSON-escaped without an SD dependency.'
+}
+$managerStatusStart = $manager.IndexOf('void status(Status& value')
+$managerStatusEnd = $manager.IndexOf('bool stationOperationsAllowed()', $managerStatusStart)
+$managerStatus = $manager.Substring($managerStatusStart, $managerStatusEnd - $managerStatusStart)
+if ($managerStatus.Contains('WiFi.scanComplete()') -or -not $managerStatus.Contains('value.scanCount = scan.count')) {
+  throw 'Network status must use the published scan snapshot rather than polling the driver.'
+}
 
 # Deterministic regression for the physical race: an accepted Connect may be
 # followed by an immediately stale UNCONFIGURED status before the asynchronous
