@@ -1212,13 +1212,14 @@ private:
       const bool known=builtin||(catalog&&catalog->find(id,entry,true));
       const bool selectable=builtin||(known&&!entry.archived);
       const bool reconciliation=!selectable;
+      const char* status = !known ? "UNKNOWN" : (!builtin && entry.archived ? "ARCHIVED" : "ACTIVE");
       const char* name=nullptr;
       if (builtin) { snprintf(fallback,sizeof(fallback),"MUG %lu",static_cast<unsigned long>(id)); name=fallback; }
       else if (known) name=entry.name;
       else { snprintf(fallback,sizeof(fallback),"MUG %lu",static_cast<unsigned long>(id)); name=fallback; }
       ok=appendJson(out,cap,n,"%s{\"lane\":%u,\"mugId\":%lu,\"name\":",i?",":"",unsigned(i+1),static_cast<unsigned long>(id))&&ok;
       ok=appendJsonString(out,cap,n,name)&&ok;
-      ok=appendJson(out,cap,n,",\"selectable\":%s,\"reconciliationRequired\":%s,\"status\":\"%s\"}",selectable?"true":"false",reconciliation?"true":"false",builtin||(!known?"UNKNOWN":(entry.archived?"ARCHIVED":"ACTIVE")))&&ok;
+      ok=appendJson(out,cap,n,",\"selectable\":%s,\"reconciliationRequired\":%s,\"status\":\"%s\"}",selectable?"true":"false",reconciliation?"true":"false",status)&&ok;
     }
     ok=appendJson(out,cap,n,"]}")&&ok;length=n;return ok;
   }
