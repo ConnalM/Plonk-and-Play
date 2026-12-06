@@ -1,0 +1,13 @@
+name: Core SD detection diagnostic
+on:
+  pull_request:
+    branches: [codex/core-runtime-bench]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event.pull_request.number == 46 && github.event.pull_request.head.repo.full_name == github.repository
+    uses: ConnalM/Plonk-and-Play/.github/workflows/pp-core-linux-build.yml@9e2beb3dbe29ddc5e265fff150fb75aacd6d58a6
+    with:
+      source_sha: ${{ github.event.pull_request.head.sha }}
