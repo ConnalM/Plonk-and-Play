@@ -1,0 +1,13 @@
+name: Core saved Racer catalogue integration
+on:
+  pull_request:
+    branches: [codex/core-sd-detect-diagnostic]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event.pull_request.number == 47 && github.event.pull_request.head.repo.full_name == github.repository
+    uses: ConnalM/Plonk-and-Play/.github/workflows/pp-core-linux-build.yml@53b5168b3bfb91c90ec5c982dc3bccd496136ded
+    with:
+      source_sha: ${{ github.event.pull_request.head.sha }}
