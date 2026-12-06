@@ -133,7 +133,12 @@ int main() {
   assert(has(coreRuntime,"core_runtime_wiring.h"));
   assert(has(coreRuntime,"subscribeRuntime("));
   assert(has(coreRuntime,"configuration load route unavailable; Browser remains offline"));
-  assert(has(coreRuntime,"&raceEngine_, nullptr, nullptr, &maintenance_"));
+  assert(has(coreRuntime,"&raceEngine_, &physicalSdOwner_, nullptr, &maintenance_"));
+  assert(has(coreRuntime,"&mugCatalog_, &raceControl_"));
+  assert(has(coreRuntime,"pp::PhysicalSdOwner physicalSdOwner_{4000000U}"));
+  assert(has(coreRuntime,"pp::Esp32SpiSdStore sdPersistence_{physicalSdOwner_}"));
+  assert(has(coreRuntime,"pp::MugCatalog mugCatalog_{sdPersistence_}"));
+  assert(has(coreRuntime,"mugCatalog_.load()"));
   assert(has(coreRuntime,"MaintenanceApiResult::Failed"));
   assert(has(coreRuntime,"void setup()"));
   assert(has(coreRuntime,"void loop()"));
