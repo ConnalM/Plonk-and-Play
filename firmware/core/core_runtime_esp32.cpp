@@ -6,6 +6,8 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <SD.h>
+#include <SPI.h>
 
 #include "pp/browser_interface.h"
 #include "pp/core_runtime_contract.h"
@@ -112,6 +114,7 @@ class CoreRuntime {
 
   void begin() {
     Serial.begin(115200);
+    probeSdCardReadOnly();
     storage_.begin();
     authority_.begin();
     (void)trackConfiguration_.load(track_);
@@ -151,6 +154,30 @@ class CoreRuntime {
   }
 
  private:
+  // One-shot, read-only hardware probe for the independent Core bench.
+  // SD.begin mounts the FAT volume but this diagnostic performs no file
+  // operations and never formats or changes the card contents.
+  void probeSdCardReadOnly() {
+    Serial.println("[SD DIAG] begin read-only detection");
+    Serial.println("[SD DIAG] SPI pins CS=10 MOSI=11 SCK=12 MISO=13; clock=4MHz");
+    sdSpi_.begin(12, 13, 11, 10);
+    if (!SD.begin(10, sdSpi_, 4000000U)) {
+      Serial.println("[SD DIAG] SD.begin=FAILED");
+      Serial.println("[SD DIAG] card type/capacity unavailable");
+      return;
+    }
+
+    const uint8_t type = SD.cardType();
+    const char* typeName = type == CARD_MMC ? "MMC"
+                         : type == CARD_SD ? "SDSC"
+                         : type == CARD_SDHC ? "SDHC/SDXC"
+                         : type == CARD_NONE ? "NONE" : "UNKNOWN";
+    Serial.printf("[SD DIAG] SD.begin=OK card_type=%s(%u) capacity_bytes=%llu\\n",
+                  typeName, static_cast<unsigned>(type),
+                  static_cast<unsigned long long>(SD.cardSize()));
+    Serial.println("[SD DIAG] no files opened; no writes/formats performed");
+  }
+
   bool subscribe() {
     return pp::core_runtime::subscribeRuntime(
         bus_, {lifecycle_, memoryEndpoint_, inputEndpoint_, raceControlEndpoint_,
@@ -197,6 +224,7 @@ class CoreRuntime {
   pp::Bus::Endpoint raceControlEndpoint_;
   pp::Bus::Endpoint raceEngineEndpoint_;
   pp::Bus::Endpoint presentationEndpoint_;
+  SPIClass sdSpi_{FSPI};
   CoreNvsStore storage_;
   CoreAuthorityStore authority_;
   pp::Memory memory_;
