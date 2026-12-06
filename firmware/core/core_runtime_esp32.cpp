@@ -6,6 +6,7 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include "esp_log.h"
 
 #include "pp/browser_interface.h"
 #include "pp/core_runtime_contract.h"
@@ -118,7 +119,8 @@ class CoreRuntime {
     storage_.begin();
     physicalSdOwner_.setLifecycle(raceControl_.state());
     const bool physicalSdReady = physicalSdOwner_.begin();
-    const bool sdStoreReady = sdPersistence_.begin();
+    const bool sdStoreReady = sdPersistence_.begin(
+        "/pp-p1", pp::Esp32SpiSdStore::StartupCleanup::PreserveSlotTemps);
     const auto mugCatalogLoad = mugCatalog_.load();
     const char* mugCatalogState =
         mugCatalogLoad == pp::MugCatalog::LoadResult::Remembered ? "REMEMBERED" :
@@ -126,11 +128,11 @@ class CoreRuntime {
         mugCatalogLoad == pp::MugCatalog::LoadResult::Corrupt ? "CORRUPT" :
         mugCatalogLoad == pp::MugCatalog::LoadResult::MemoryUnavailable ? "NO_MEMORY" :
         "UNAVAILABLE";
-    Serial.printf("[CORE] SD owner=%s store=%s MUG catalog=%s count=%u active=%u\n",
-                  physicalSdReady ? "READY" : "UNAVAILABLE",
-                  sdStoreReady ? "READY" : "UNAVAILABLE", mugCatalogState,
-                  static_cast<unsigned>(mugCatalog_.count()),
-                  static_cast<unsigned>(mugCatalog_.activeCount()));
+    ESP_LOGI("CORE", "SD owner=%s store=%s MUG catalog=%s count=%u active=%u",
+             physicalSdReady ? "READY" : "UNAVAILABLE",
+             sdStoreReady ? "READY" : "UNAVAILABLE", mugCatalogState,
+             static_cast<unsigned>(mugCatalog_.count()),
+             static_cast<unsigned>(mugCatalog_.activeCount()));
     authority_.begin();
     (void)trackConfiguration_.load(track_);
     browser_.restorePersistedAuthority();

@@ -28,7 +28,10 @@ public:
 
   explicit Esp32SpiSdStore(PhysicalSdOwner& owner): owner_(owner) {}
 
-  bool begin(const char* root = "/pp-p1") {
+  enum class StartupCleanup { CleanSlotTemps, PreserveSlotTemps };
+
+  bool begin(const char* root = "/pp-p1",
+             StartupCleanup cleanup = StartupCleanup::CleanSlotTemps) {
     root_ = root ? root : "/pp-p1";
     auto lease = owner_.lock();
     mounted_ = bool(lease) && owner_.available();
@@ -40,7 +43,17 @@ public:
       return false;
     }
     owner_.mkdir(root_);
-    cleanupSlotTemps();
+    if (cleanup == StartupCleanup::CleanSlotTemps) {
+      cleanupSlotTemps();
+    } else {
+      // The catalogue-only Core shares this directory with other consumers.
+      // Preserve their temporary slots, and do not treat an unusable root as
+      // an empty catalogue.
+      File directory = owner_.open(root_, FILE_READ);
+      mounted_ = directory && directory.isDirectory();
+      if (directory) directory.close();
+      if (!mounted_) return false;
+    }
     Serial.printf("[P8-P1] SD mount OK card=%llu total=%llu used=%llu\n",
                   static_cast<unsigned long long>(owner_.cardSize()),
                   static_cast<unsigned long long>(owner_.totalBytes()),

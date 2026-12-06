@@ -1,7 +1,5 @@
 name: Core saved Racer catalogue integration
 on:
-  push:
-    branches: [codex/core-sd-mug-catalog-integration]
   pull_request:
     branches: [codex/core-sd-detect-diagnostic]
     types: [opened, synchronize, reopened]
@@ -11,11 +9,13 @@ jobs:
   build:
     uses: ConnalM/Plonk-and-Play/.github/workflows/pp-core-linux-build.yml@53b5168b3bfb91c90ec5c982dc3bccd496136ded
     with:
-      source_sha: ${{ github.sha }}
+      source_sha: ${{ github.event.pull_request.head.sha }}
   mug-host-regressions:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Saved MUG catalog unit test
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage7/mug_catalog_test.cpp -o /tmp/mug-catalog
@@ -32,3 +32,7 @@ jobs:
         run: |
           python acceptance/stage7/racer_browser_contract.py
           node acceptance/stage7/racer_browser_parse.js firmware/include/pp/normal_browser_page.inc
+      - name: Core role composition source contract
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror acceptance/stage14c/s4_role_composition_source_test.cpp -o /tmp/core-role-composition
+          /tmp/core-role-composition

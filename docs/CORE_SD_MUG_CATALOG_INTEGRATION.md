@@ -17,12 +17,15 @@ Startup order:
 
 1. Start the existing Core NVS store.
 2. Set the SD owner's lifecycle from Race Control and mount the physical card.
-3. Start the shared SD Store.
+3. Start the shared SD Store. Create its directory on first use, require a
+   readable directory, and preserve temporary slot files left by other
+   consumers of the shared namespace.
 4. Load the MUG catalogue. `EMPTY` is a valid first-use state;
    `CORRUPT`, `NO_MEMORY` and `UNAVAILABLE` must not be treated as empty.
-5. Inject the same catalogue into Race Control and Browser. Race Control is
-   the Browser's `MugCatalogAuthority`; the Browser receives no direct
-   filesystem or Store access.
+5. Report the outcome on the ESP-IDF console captured by COM12. Browser
+   startup follows the load attempt. Race Control and Browser share the
+   catalogue, and Race Control is the Browser's `MugCatalogAuthority`.
+   The Browser receives no direct filesystem or Store access.
 
 The single `PhysicalSdOwner` arbitrates access for the Store. The Core bench
 uses 4 MHz SPI because that is the clock at which this specific board/card/

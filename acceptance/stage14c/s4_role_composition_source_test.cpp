@@ -37,6 +37,7 @@ int main() {
   const auto roleContract=source("firmware/include/pp/taster_link_role_contract.h");
   const auto productionGuard=source("firmware/include/pp/s4_production_role_guard.h");
   const auto coreRuntime=source("firmware/core/core_runtime_esp32.cpp");
+  const auto sdStore=source("firmware/include/pp/sd_store_arduino.h");
   const auto coreContract=source("firmware/include/pp/core_runtime_contract.h");
   const auto coreWiring=source("firmware/include/pp/core_runtime_wiring.h");
   const auto browser=source("firmware/include/pp/browser_interface.h");
@@ -139,6 +140,10 @@ int main() {
   assert(has(coreRuntime,"pp::Esp32SpiSdStore sdPersistence_{physicalSdOwner_}"));
   assert(has(coreRuntime,"pp::MugCatalog mugCatalog_{sdPersistence_}"));
   assert(has(coreRuntime,"mugCatalog_.load()"));
+  assert(!has(coreRuntime,"SD.begin("));
+  assert(has(coreRuntime,"StartupCleanup::PreserveSlotTemps"));
+  assert(has(sdStore,"StartupCleanup cleanup = StartupCleanup::CleanSlotTemps"));
+  assert(has(coreRuntime,"ESP_LOGI(\"CORE\", \"SD owner=%s"));
   assert(has(coreRuntime,"MaintenanceApiResult::Failed"));
   assert(has(coreRuntime,"void setup()"));
   assert(has(coreRuntime,"void loop()"));
