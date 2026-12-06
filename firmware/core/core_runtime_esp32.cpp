@@ -126,7 +126,7 @@ class CoreRuntime {
         mugCatalogLoad == pp::MugCatalog::LoadResult::Corrupt ? "CORRUPT" :
         mugCatalogLoad == pp::MugCatalog::LoadResult::MemoryUnavailable ? "NO_MEMORY" :
         "UNAVAILABLE";
-    Serial.printf("[CORE] SD owner=%s store=%s MUG catalog=%s count=%u active=%u\\n",
+    Serial.printf("[CORE] SD owner=%s store=%s MUG catalog=%s count=%u active=%u\n",
                   physicalSdReady ? "READY" : "UNAVAILABLE",
                   sdStoreReady ? "READY" : "UNAVAILABLE", mugCatalogState,
                   static_cast<unsigned>(mugCatalog_.count()),
