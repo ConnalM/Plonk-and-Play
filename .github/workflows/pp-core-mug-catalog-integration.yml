@@ -2,6 +2,9 @@ name: Core saved Racer catalogue integration
 on:
   push:
     branches: [codex/core-sd-mug-catalog-integration]
+  pull_request:
+    branches: [codex/core-sd-detect-diagnostic]
+    types: [opened, synchronize, reopened]
 permissions:
   contents: read
 jobs:
