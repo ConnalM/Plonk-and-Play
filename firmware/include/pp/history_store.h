@@ -42,6 +42,11 @@ public:
   virtual bool appendDetailed(const void*, size_t, const DetailSource&, uint32_t& sequence) { sequence=0; return false; }
   virtual bool loadNewest(uint8_t index, uint8_t* bytes, size_t capacity, size_t& length, uint32_t& sequence) = 0;
   virtual uint8_t count() = 0;
+  struct IndexSnapshot {
+    uint32_t sequences[Capacity]{};
+    uint8_t count = 0;
+  };
+  virtual bool snapshotIndex(IndexSnapshot&) { return false; }
   virtual size_t payloadSize(uint8_t) { return 0; }
   virtual size_t maximumPayloadBytes() { return 0; }
   virtual bool loadSequence(uint32_t wanted, uint8_t* bytes, size_t capacity, size_t& length, uint32_t& sequence) {
@@ -141,6 +146,34 @@ public:
     if (!entry.bytes || entry.bytes > capacity || entry.slot >= PhysicalSlots) return false;
     if (!store_.read(DataSlot + entry.slot, bytes, entry.bytes)) return false;
     length = entry.bytes; sequence = entry.sequence; return true;
+  }
+
+  bool snapshotIndex(IndexSnapshot& out) override {
+    OperationGuard guard(operationBusy_);
+    if (!guard || !ensure()) return false;
+    out.count = meta_.count;
+    for (uint8_t i = 0; i < meta_.count; ++i) {
+      out.sequences[i] = meta_.entries[meta_.count - 1 - i].sequence;
+    }
+    return true;
+  }
+
+  bool loadSequence(uint32_t wanted, uint8_t* bytes, size_t capacity,
+                    size_t& length, uint32_t& sequence) override {
+    OperationGuard guard(operationBusy_);
+    length = 0;
+    sequence = 0;
+    if (!guard || !wanted || !bytes || !ensure()) return false;
+    for (uint8_t i = 0; i < meta_.count; ++i) {
+      const auto& entry = meta_.entries[i];
+      if (entry.sequence != wanted) continue;
+      if (!entry.bytes || entry.bytes > capacity || entry.slot >= PhysicalSlots ||
+          !store_.read(DataSlot + entry.slot, bytes, entry.bytes)) return false;
+      length = entry.bytes;
+      sequence = entry.sequence;
+      return true;
+    }
+    return false;
   }
 
   uint8_t count() override { OperationGuard guard(operationBusy_); return guard && ensure() ? meta_.count : 0; }
@@ -280,11 +313,13 @@ private:
     using Read = Store::ReadResult;
     const auto readA = store_.readResult(MetaSlotA, workspace.a, sizeof(workspace.a));
     const auto readB = store_.readResult(MetaSlotB, workspace.b, sizeof(workspace.b));
+    if (readA == Read::Busy || readB == Read::Busy) return false;
     bool validA = readA == Read::Readable && decode(workspace.a, workspace.va);
     const bool validB = readB == Read::Readable && decode(workspace.b, workspace.vb);
     auto legacy = Read::Missing;
     if (!validA && readA != Read::Failed && !validB) {
       legacy = store_.readResult(MetaSlotA, workspace.legacy, sizeof(workspace.legacy));
+      if (legacy == Read::Busy) return false;
       validA = legacy == Read::Readable && decodeLegacy(workspace.legacy, workspace.va);
     }
 

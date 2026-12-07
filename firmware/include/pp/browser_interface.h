@@ -1453,10 +1453,12 @@ private:
   static esp_err_t historyRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/history"); client(request); BrowserInterface* browser=instance();
     auto* history = browser->history_;
-    const uint8_t total = history ? history->count() : 0;
+    HistoryStore::IndexSnapshot index{};
+    const bool indexed = history && history->snapshotIndex(index);
+    const uint8_t total = index.count;
     const auto health = history ? history->health() : StoreHealth::Unavailable;
     const bool degraded = health == StoreHealth::Unavailable || health == StoreHealth::Corrupt;
-    if (total == 0 && degraded) {
+    if (!indexed || (total == 0 && degraded)) {
       const esp_err_t sent = httpd_resp_set_status(request, "503 Service Unavailable") == ESP_OK
           ? httpd_resp_sendstr(request, "History storage unavailable") : ESP_FAIL;
       trace.complete(sent);
@@ -1469,7 +1471,7 @@ private:
     unsigned unreadable = 0;
     for(uint8_t i=0;i<total&&sent==ESP_OK;++i){
       size_t bytes=0;uint32_t sequence=0;
-      if(!history->loadNewest(i,reinterpret_cast<uint8_t*>(stored),sizeof(*stored),bytes,sequence)||bytes!=sizeof(*stored)||!stored->sealed||stored->formatVersion!=RaceEngineModule::ResultFormatVersion||stored->entryCount>PP_MAX_ENTRIES){
+      if(!history->loadSequence(index.sequences[i],reinterpret_cast<uint8_t*>(stored),sizeof(*stored),bytes,sequence)||bytes!=sizeof(*stored)||!stored->sealed||stored->formatVersion!=RaceEngineModule::ResultFormatVersion||stored->entryCount>PP_MAX_ENTRIES){
         ++unreadable;
         continue;
       }

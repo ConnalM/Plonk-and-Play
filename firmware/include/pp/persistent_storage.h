@@ -133,6 +133,7 @@ public:
     return decodedOk;
   }
   uint8_t count() override{return backend_.count();}
+  bool snapshotIndex(IndexSnapshot& out) override { return backend_.snapshotIndex(out); }
   bool loadSequence(uint32_t wanted,uint8_t* bytes,size_t capacity,size_t& length,uint32_t& sequence) override {
     length=0; sequence=0; if(!bytes||capacity<sizeof(RaceEngineModule::CompletedRaceResult))return false;
     const size_t encodedCapacity=backend_.maximumPayloadBytes()>VersionedResultCodec::MaxBytes?backend_.maximumPayloadBytes():VersionedResultCodec::MaxBytes;
@@ -251,7 +252,7 @@ private:
     std::atomic_flag& flag_;
     bool held_;
   };
-  enum class Copy { Missing, Valid, Corrupt, Unavailable };
+  enum class Copy { Missing, Valid, Corrupt, Unavailable, Busy };
   Store& store_;
   const Publication publication_;
   Data data_{};
@@ -307,12 +308,14 @@ private:
     using Read = Store::ReadResult;
     uint8_t bytes[EncodedBytes]{};
     const auto current = store_.readResult(slot, bytes, sizeof(bytes));
+    if (current == Read::Busy) return Copy::Busy;
     if (current == Read::Failed) return Copy::Unavailable;
     if (current == Read::Readable && decode(bytes, sizeof(bytes), generation, out)) return Copy::Valid;
     auto legacyStatus = Read::Missing;
     if (slot == Slot) {
       uint8_t legacy[LegacyEncodedBytes]{};
       legacyStatus = store_.readResult(slot, legacy, sizeof(legacy));
+      if (legacyStatus == Read::Busy) return Copy::Busy;
       if (legacyStatus == Read::Failed) return Copy::Unavailable;
       if (legacyStatus == Read::Readable && decode(legacy, sizeof(legacy), generation, out)) return Copy::Valid;
     }
@@ -324,6 +327,7 @@ private:
     Data primary{},alternate{};uint32_t primaryGeneration=0,alternateGeneration=0;
     const auto primaryStatus = readCopy(Slot, primaryGeneration, primary);
     const auto alternateStatus = readCopy(AlternateSlot, alternateGeneration, alternate);
+    if (primaryStatus == Copy::Busy || alternateStatus == Copy::Busy) return false;
     const bool primaryValid = primaryStatus == Copy::Valid;
     const bool alternateValid = alternateStatus == Copy::Valid;
     if(primaryValid&&(!alternateValid||primaryGeneration>=alternateGeneration)){data_=primary;generation_=primaryGeneration;activeSlot_=Slot;}

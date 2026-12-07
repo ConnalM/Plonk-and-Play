@@ -13,6 +13,12 @@ Use the existing on-card namespace and record versions. History metadata uses sl
 
 The independent Core reconstructs both logical stores before serving Browser requests. An unreadable metadata copy blocks writes where the newest state cannot be established. A readable older copy stays available. History reports unreadable payloads and continues through the readable entries. Track Record improvements are queued in RAM from eligible laps and committed by the controller loop. A failed commit preserves the last confirmed record values and reports a storage fault. Core active details use the dedicated FAT short-name directory `/pp-p1/ppactive`. The integrated role retains its existing active-detail names.
 
+The Core History Browser uses a single newest-first snapshot of committed sequence IDs. It resolves each row by sequence. A sequence that has since been evicted or cannot be read is reported as unreadable rather than replaced with a different row. If the index is busy or unreadable, the request returns HTTP 503. Slot reads report SD lease contention separately from media failures so a contested startup read can be retried without poisoning the cached metadata. Core Track Record flushing takes the shared SD lease before consuming a pending improvement.
+
+A confirmed Track Record write failure or unreadable namespace remains fail-closed for the current Core boot. The last verified readable data remains available. Recovery requires reaching a settled state, preserving the card and restarting to reconstruct from committed copies. The controlled in-service recovery implementation and physical qualification remain open in the Master Project Plan parity register.
+
+Core active detail staging uses exactly two known short paths per participating entry in the dedicated directory. Cleanup checks only those names before the next official stream. Session identity remains in the validated file header. Sealed detail records are embedded in the committed History payload before index publication. The controller-loop write and seal paths still need timing and interruption evidence on the target.
+
 ## Software acceptance
 
 - Run the persistent-storage transaction, production History, reconstruction readiness, active-detail failure/recovery, Track Record A/B, configuration migration and saved-catalogue groups. Extend the existing fixtures for the independent composition where coverage is missing.

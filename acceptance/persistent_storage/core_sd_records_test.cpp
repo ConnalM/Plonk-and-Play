@@ -12,6 +12,7 @@ class BenchStore final : public Store {
 public:
   std::array<std::vector<uint8_t>, 213> slots;
   int unreadable = -1;
+  int busy = -1;
   bool rejectWrites = false;
   unsigned reads = 0;
   unsigned writes = 0;
@@ -19,6 +20,7 @@ public:
 
   ReadResult readResult(unsigned slot, uint8_t* out, size_t size) override {
     ++reads;
+    if (static_cast<int>(slot) == busy) return ReadResult::Busy;
     if (static_cast<int>(slot) == unreadable) return ReadResult::Failed;
     const auto& value = slots.at(slot);
     if (value.empty()) return ReadResult::Missing;
@@ -47,16 +49,28 @@ static void historyReconstruction() {
   assert(fresh.reconstruct() && fresh.count() == 0);
   assert(fresh.append(payload, sizeof(payload), sequence) && sequence == 1);
   assert(fresh.append(payload, sizeof(payload), sequence) && sequence == 2);
+  HistoryStore::IndexSnapshot index{};
+  assert(fresh.snapshotIndex(index) && index.count == 2 && index.sequences[0] == 2);
+  assert(fresh.append(payload, sizeof(payload), sequence) && sequence == 3);
+  uint8_t stable[sizeof(payload)]{};
+  size_t stableSize = 0;
+  assert(fresh.loadSequence(index.sequences[0], stable, sizeof(stable), stableSize, sequence));
+  assert(sequence == 2 && stableSize == sizeof(payload));
+  sd.busy = 6;
+  SlotHistoryStore contested(sd);
+  assert(!contested.snapshotIndex(index));
+  sd.busy = -1;
+  assert(contested.snapshotIndex(index) && index.count == 3 && index.sequences[0] == 3);
   const auto saved = sd.slots;
   const unsigned writes = sd.writes;
 
-  sd.unreadable = 6;
+  sd.unreadable = 208;
   SlotHistoryStore degraded(sd);
-  assert(degraded.reconstruct() && degraded.count() == 1);
+  assert(degraded.reconstruct() && degraded.count() == 2);
   assert(degraded.health() == StoreHealth::Unavailable);
   uint8_t readback[sizeof(payload)]{};
   size_t size = 0;
-  assert(degraded.loadNewest(0, readback, sizeof(readback), size, sequence) && sequence == 1);
+  assert(degraded.loadNewest(0, readback, sizeof(readback), size, sequence) && sequence == 2);
   assert(!degraded.append(payload, sizeof(payload), sequence) && !degraded.clear());
   assert(sd.writes == writes && sd.slots == saved);
 
@@ -77,6 +91,9 @@ static void deferredRecords() {
   Records records(sd, Records::Publication::Deferred);
   TrackRecordStore::Snapshot snapshot{};
   assert(!records.snapshot(snapshot) && !records.observe(1, 1000));
+  sd.busy = 7;
+  assert(!records.reconstruct() && !records.observe(1, 1000));
+  sd.busy = -1;
   assert(records.reconstruct());
   const unsigned reads = sd.reads;
   assert(records.observe(1, 1700) && records.observe(2, 1500) && records.observe(1, 1600));
@@ -102,17 +119,29 @@ static void deferredRecords() {
   sd.unreadable = present;
   Records unavailable(sd, Records::Publication::Deferred);
   assert(!unavailable.reconstruct() && !unavailable.snapshot(snapshot));
+
+  // Discard the old runtime only after a controlled reboot. The same
+  // committed bytes are reconstructed by both publication policies.
+  sd.unreadable = -1;
+  sd.rejectWrites = false;
+  Records integrated(sd);
+  assert(integrated.reconstruct() && integrated.snapshot(snapshot));
+  assert(snapshot.trackRecord == 1500 && integrated.observe(2, 1400));
+  assert(integrated.snapshot(snapshot) && snapshot.trackRecord == 1400);
+  sd.slots[present == 7 ? 209 : 7].resize(5);
+  Records damagedPeer(sd);
+  assert(damagedPeer.reconstruct() && damagedPeer.snapshot(snapshot));
+  assert(snapshot.trackRecord == 1500 && damagedPeer.observe(2, 1350));
+  Records freshBoot(sd, Records::Publication::Deferred);
+  assert(freshBoot.reconstruct() && freshBoot.snapshot(snapshot) && snapshot.trackRecord == 1350);
 }
 
 int main() {
   historyReconstruction();
   deferredRecords();
   char filename[sd_detail_filename::Capacity]{};
-  sd_detail_filename::format(filename, UINT32_MAX, UINT8_MAX, false);
-  assert(std::strcmp(filename, "FFFFFFFF.TFF") == 0);
-  sd_detail_filename::format(filename, 0, 0, true);
-  assert(std::strcmp(filename, "00000000.S00") == 0);
-  assert(sd_detail_filename::isTemporary("/pp-p1/ppactive/ffffffff.tff"));
-  assert(!sd_detail_filename::isTemporary("slot-212.tmp"));
-  assert(!sd_detail_filename::isTemporary("00000000.TGG"));
+  sd_detail_filename::format(filename, UINT8_MAX, false);
+  assert(std::strcmp(filename, "ACTIVE.TFF") == 0);
+  sd_detail_filename::format(filename, 0, true);
+  assert(std::strcmp(filename, "ACTIVE.S00") == 0);
 }

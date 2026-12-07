@@ -113,7 +113,7 @@ public:
   ReadResult readResult(unsigned slot, uint8_t* data, size_t size) override {
     if (!mounted_ || !data) return ReadResult::Failed;
     auto lease = owner_.lock();
-    if (!lease || !mounted_ || !data) return ReadResult::Failed;
+    if (!lease) return ReadResult::Busy;
     const String target = path(slot);
     // Arduino-ESP32's VFS layer preserves the POSIX open/stat error. Missing
     // paths report ENOENT/ENOTDIR; any other open error is a storage failure.
@@ -381,21 +381,29 @@ private:
   bool waitingForLease_ = false;
   String shortPath(uint8_t entry, bool seal) const {
     char filename[sd_detail_filename::Capacity];
-    sd_detail_filename::format(filename, session_, entry, seal);
+    sd_detail_filename::format(filename, entry, seal);
     return String(sd_detail_filename::Directory) + "/" + filename;
   }
   bool prepareShortDirectory() {
     store_.mkdir(sd_detail_filename::Directory);
     File directory = store_.open(sd_detail_filename::Directory, FILE_READ);
     if (!directory || !directory.isDirectory()) return false;
-    for (File file = directory.openNextFile(); file; file = directory.openNextFile()) {
-      const String path = file.path();
-      const bool orphan = !file.isDirectory() && sd_detail_filename::isTemporary(path.c_str());
-      file.close();
-      if (orphan && !store_.remove(path)) return false;
+    directory.close();
+    // Only this session's bounded set of staging paths is needed. Use a
+    // stable short name per entry; a sealed committed result embeds its details.
+    for (uint8_t entry = 0; entry < entries_; ++entry) {
+      if (!removeStaleShortFile(path(entry)) || !removeStaleShortFile(markerPath(entry))) return false;
     }
     directoryReady_ = true;
     return true;
+  }
+  bool removeStaleShortFile(const String& path) {
+    errno = 0;
+    File old = store_.open(path, FILE_READ);
+    if (!old) return errno == ENOENT;
+    const bool regularFile = !old.isDirectory();
+    old.close();
+    return regularFile && store_.remove(path);
   }
   const char* lastWriteFailure_="none";
   const char* lastSealFailure_="none";

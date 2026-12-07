@@ -271,7 +271,7 @@ private:
 enum class StoreHealth : uint8_t { Unknown, Healthy, Low, Insufficient, Unavailable, Corrupt, Unsupported };
 class Store {
 public:
-  enum class ReadResult : uint8_t { Missing, Readable, Failed };
+  enum class ReadResult : uint8_t { Missing, Readable, Failed, Busy };
   virtual bool available() const = 0;
   virtual bool read(unsigned slot, uint8_t* data, size_t size) = 0;
   // A legacy Store may only expose the historical boolean read contract. Its
