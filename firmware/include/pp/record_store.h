@@ -5,11 +5,23 @@ namespace pp {
 // History: clearing one never reconstructs or removes the other.
 class TrackRecordStore {
 public:
+  struct Snapshot {
+    Time lanePb[PP_MAX_ENTRIES]{};
+    Time trackRecord = 0;
+    uint32_t era = 0;
+  };
+
   virtual ~TrackRecordStore() = default;
   virtual bool observe(uint8_t lane, Time lapTime) = 0;
   virtual Time lanePb(uint8_t lane) = 0;
   virtual Time trackRecord() = 0;
   virtual uint32_t era() = 0;
+  virtual bool snapshot(Snapshot& out) {
+    for (uint8_t lane = 1; lane <= PP_MAX_ENTRIES; ++lane) out.lanePb[lane - 1] = lanePb(lane);
+    out.trackRecord = trackRecord();
+    out.era = era();
+    return true;
+  }
   virtual bool clearLane(uint8_t lane) = 0;
   virtual bool clearTrack() = 0;
   virtual bool clearAll() = 0;

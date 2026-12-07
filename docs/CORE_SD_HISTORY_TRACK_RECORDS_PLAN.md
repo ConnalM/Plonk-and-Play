@@ -1,6 +1,6 @@
 # Core SD-backed Race History and Track Records
 
-**Status: planned.** This phase starts from the physically accepted independent Core bench. It implements the existing [persistent storage design](PP_DESIGN_SPEC.md#persistent-storage-design) and frozen record-eligibility rules. It uses the [saved Racer checkpoint](CORE_SD_MUG_CATALOG_INTEGRATION.md#physical-acceptance-and-recovery) as the recovery reference.
+**Status: software implementation submitted for verification. Independent review and physical acceptance remain open.** This phase starts from the physically accepted independent Core bench. It implements the existing [persistent storage design](PP_DESIGN_SPEC.md#persistent-storage-design) and frozen record-eligibility rules. It uses the [saved Racer checkpoint](CORE_SD_MUG_CATALOG_INTEGRATION.md#physical-acceptance-and-recovery) as the recovery reference.
 
 ## Composition and implementation order
 
@@ -10,6 +10,8 @@
 4. Verify restart reconstruction and fault isolation before accepting a physical write. Review the lazy History metadata and Track Record loaders for absent, corrupt and unreadable media cases. Preserve valid committed copies, expose unavailable or unreadable state, and leave retained entries recoverable through the existing owner-controlled policy. Keep card recovery outside active racing.
 
 Use the existing on-card namespace and record versions. History metadata uses slots 6 and 208, payloads 8–207, Track Records 7 and 209, and the saved Racer catalogue 210–212. Retain the rolling 100-session policy, existing Record Era and PB semantics, and FAT 8.3-compatible staging. Restrict cleanup to established uncommitted transaction files. The saved Racer catalogue, board wiring, race-start capability gate, AP and retained Race Director remain part of the compatibility baseline.
+
+The independent Core reconstructs both logical stores before serving Browser requests. An unreadable metadata copy blocks writes where the newest state cannot be established. A readable older copy stays available. History reports unreadable payloads and continues through the readable entries. Track Record improvements are queued in RAM from eligible laps and committed by the controller loop. A failed commit preserves the last confirmed record values and reports a storage fault. Core active details use the dedicated FAT short-name directory `/pp-p1/ppactive`. The integrated role retains its existing active-detail names.
 
 ## Software acceptance
 

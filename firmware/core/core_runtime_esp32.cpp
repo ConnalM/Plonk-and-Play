@@ -107,7 +107,7 @@ class CoreRuntime {
         input_(bus_, inputEndpoint_, detectors_),
         raceControl_(bus_, raceControlEndpoint_, activeSession_, &history_, &records_,
                      &detectors_, &trackConfiguration_, &memory_, &mugCatalog_),
-        raceEngine_(bus_, raceEngineEndpoint_, activeSession_, &history_, &records_),
+        raceEngine_(bus_, raceEngineEndpoint_, activeSession_, &history_, &records_, &activeDetail_),
         noticeboard_(raceControl_, raceEngine_, activeSession_),
         browser_(bus_, presentationEndpoint_, noticeboard_, &authority_, &history_,
                  &records_, &raceEngine_, &physicalSdOwner_, nullptr, &maintenance_,
@@ -133,6 +133,11 @@ class CoreRuntime {
              sdStoreReady ? "READY" : "UNAVAILABLE", mugCatalogState,
              static_cast<unsigned>(mugCatalog_.count()),
              static_cast<unsigned>(mugCatalog_.activeCount()));
+    const bool historyReady = rawHistory_.reconstruct();
+    const bool recordsReady = records_.reconstruct();
+    ESP_LOGI("CORE", "History=%s Track Records=%s",
+             historyReady ? "READABLE" : "UNAVAILABLE",
+             recordsReady ? "READABLE" : "UNAVAILABLE");
     authority_.begin();
     (void)trackConfiguration_.load(track_);
     browser_.restorePersistedAuthority();
@@ -142,8 +147,7 @@ class CoreRuntime {
       return;
     }
     configureProposal(pp::Configuration{});
-    // The detector and record boundaries are consciously unavailable.  This
-    // is an explicit safety state, not a simulated or default-ready track.
+    // Detector capability remains unavailable on this bench.
     raceControl_.setRequiredCapabilityAvailable(false);
     pp::Message load{};
     load.type = pp::Type::LoadConfiguration;
@@ -168,6 +172,13 @@ class CoreRuntime {
     raceControl_.tick(pp::systemTime());
     input_.tick(pp::systemTime());
     raceEngine_.tick();
+    if (raceEngine_.historyEligible()) activeDetail_.drain();
+    if (records_.hasPending()) {
+      auto lease = sdPersistence_.storageLock();
+      if (lease && !records_.flushPending()) {
+        raceEngine_.reportRecordPersistenceFailure(pp::systemTime());
+      }
+    }
     browser_.tick();
   }
 
@@ -227,8 +238,11 @@ class CoreRuntime {
   pp::TrackConfigurationMemory trackConfiguration_;
   pp::TrackConfiguration track_{};
   pp::core_runtime::UnavailableDetectorProvider detectors_;
-  pp::core_runtime::UnavailableHistoryStore history_;
-  pp::core_runtime::UnavailableTrackRecordStore records_;
+  pp::SlotHistoryStore rawHistory_{sdPersistence_};
+  pp::VersionedHistoryStore history_{rawHistory_};
+  pp::VersionedTrackRecordStore records_{
+      sdPersistence_, pp::VersionedTrackRecordStore::Publication::Deferred};
+  pp::SdActiveDetailStore activeDetail_{sdPersistence_, pp::SdActiveDetailStore::Names::FatShort};
   pp::ActiveSessionDefinition activeSession_;
   pp::InputModule input_;
   pp::RaceControlModule raceControl_;

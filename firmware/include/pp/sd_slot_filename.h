@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
 
 namespace pp::sd_slot_filename {
@@ -38,3 +39,28 @@ inline bool isTemporary(const char* name) {
 }
 
 }  // namespace pp::sd_slot_filename
+
+namespace pp::sd_detail_filename {
+
+inline constexpr char Directory[] = "/pp-p1/ppactive";
+inline constexpr size_t Capacity = sizeof("FFFFFFFF.TFF");
+
+inline void format(char (&name)[Capacity], uint32_t session, uint8_t entry, bool seal) {
+  std::snprintf(name, sizeof(name), "%08lX.%c%02X",
+                static_cast<unsigned long>(session), seal ? 'S' : 'T',
+                static_cast<unsigned>(entry));
+}
+
+inline bool isTemporary(const char* path) {
+  const char* leaf = std::strrchr(path, '/');
+  if (leaf) path = leaf + 1;
+  if (std::strlen(path) != Capacity - 1 || path[8] != '.') return false;
+  const int kind = std::toupper(static_cast<unsigned char>(path[9]));
+  if (kind != 'T' && kind != 'S') return false;
+  for (size_t i = 0; i < Capacity - 1; ++i) {
+    if (i != 8 && i != 9 && !std::isxdigit(static_cast<unsigned char>(path[i]))) return false;
+  }
+  return true;
+}
+
+}  // namespace pp::sd_detail_filename

@@ -129,8 +129,12 @@ int main() {
   assert(has(profiles,"core-runtime-pending-target-evidence"));
   assert(has(profiles,"core/core_runtime_esp32.cpp;src/system_time.cpp"));
   assert(has(coreRuntime,"UnavailableDetectorProvider"));
-  assert(has(coreRuntime,"UnavailableHistoryStore"));
-  assert(has(coreRuntime,"UnavailableTrackRecordStore"));
+  assert(has(coreRuntime,"SlotHistoryStore rawHistory_{sdPersistence_}"));
+  assert(has(coreRuntime,"VersionedTrackRecordStore records_"));
+  assert(has(coreRuntime,"SdActiveDetailStore::Names::FatShort"));
+  assert(has(coreRuntime,"activeDetail_.drain()"));
+  assert(has(coreRuntime,"rawHistory_.reconstruct()"));
+  assert(has(coreRuntime,"records_.reconstruct()"));
   assert(has(coreRuntime,"core_runtime_wiring.h"));
   assert(has(coreRuntime,"subscribeRuntime("));
   assert(has(coreRuntime,"configuration load route unavailable; Browser remains offline"));

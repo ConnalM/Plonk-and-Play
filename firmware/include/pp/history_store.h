@@ -69,12 +69,18 @@ public:
   explicit SlotHistoryStore(Store& store):store_(store){}
   ~SlotHistoryStore() override { delete reconstructionWorkspace_; delete commitWorkspace_; }
 
+  bool reconstruct() {
+    OperationGuard guard(operationBusy_);
+    return guard && ensure();
+  }
+
   bool append(const uint8_t* bytes, size_t length, uint32_t& sequence) override {
     OperationGuard guard(operationBusy_);
     if (!guard) { sequence = 0; historyCommitTrace("slot_append", "busy"); return false; }
     sequence = 0;
     if (!bytes || length == 0 || length > UINT32_MAX) { historyCommitTrace("slot_append", "input", length); return false; }
-    if (!ensure()) { historyCommitTrace("slot_append", "reconstruct"); return false; }
+    if (!ensure() || !metadataWritable_) { historyCommitTrace("slot_append", "reconstruct"); return false; }
+    if (meta_.generation == UINT32_MAX || meta_.nextSequence == UINT32_MAX) return false;
     // Leave room for the independently committed metadata candidate. This is
     // advisory for legacy backends and becomes a real free-space guard on SD.
     if (!store_.canWrite(length + EncodedMetadataBytes)) { historyCommitTrace("slot_append", "capacity", length, EncodedMetadataBytes); return false; }
@@ -138,14 +144,18 @@ public:
   }
 
   uint8_t count() override { OperationGuard guard(operationBusy_); return guard && ensure() ? meta_.count : 0; }
-  StoreHealth health() const override { return store_.health(); }
+  StoreHealth health() const override {
+    if (!store_.available()) return StoreHealth::Unavailable;
+    const auto namespaceHealth = metadataHealth_.load();
+    return namespaceHealth == StoreHealth::Unknown ? store_.health() : namespaceHealth;
+  }
   size_t payloadSize(uint8_t index) override { OperationGuard guard(operationBusy_); return guard && ensure()&&index<meta_.count ? meta_.entries[meta_.count-1-index].bytes : 0; }
   size_t maximumPayloadBytes() override { OperationGuard guard(operationBusy_); if(!guard||!ensure())return 0;size_t max=0;for(uint8_t i=0;i<meta_.count;++i)if(meta_.entries[i].bytes>max)max=meta_.entries[i].bytes;return max; }
 
   bool clear() override {
     OperationGuard guard(operationBusy_);
     if (!guard) return false;
-    if (!ensure()) return false;
+    if (!ensure() || !metadataWritable_ || meta_.generation == UINT32_MAX) return false;
     CommitWorkspace* workspace = ensureCommitWorkspace();
     if (!workspace) return false;
     MetadataState& empty = workspace->candidate;
@@ -168,6 +178,7 @@ private:
   // header (20) + 100 entries (sequence u32, bytes u32, slot u8) + checksum.
   static constexpr size_t EncodedMetadataBytes = 924;
   static constexpr size_t LegacyMetadataBytes = 48;
+  static constexpr uint8_t LegacyCapacity = 4;
 
   struct MetadataState { uint32_t generation=0, nextSequence=0; uint8_t count=0; Entry entries[Capacity]{}; };
   struct ReconstructionWorkspace {
@@ -176,7 +187,6 @@ private:
     MetadataState va{};
     MetadataState vb{};
     uint8_t legacy[LegacyMetadataBytes]{};
-    MetadataState old{};
   };
   struct CommitWorkspace {
     uint8_t bytes[EncodedMetadataBytes]{};
@@ -194,7 +204,13 @@ private:
     bool held_ = false;
   };
 
-  Store& store_; MetadataState meta_{}; unsigned activeMetaSlot_ = MetaSlotA; bool loaded_ = false;
+  Store& store_;
+  MetadataState meta_{};
+  unsigned activeMetaSlot_ = MetaSlotA;
+  bool scanned_ = false;
+  bool metadataReadable_ = false;
+  bool metadataWritable_ = false;
+  std::atomic<StoreHealth> metadataHealth_{StoreHealth::Unknown};
   ReconstructionWorkspace* reconstructionWorkspace_ = nullptr;
   CommitWorkspace* commitWorkspace_ = nullptr;
   mutable std::atomic_flag operationBusy_ = ATOMIC_FLAG_INIT;
@@ -245,24 +261,50 @@ private:
     return value.generation!=0&&valid(value);
   }
   static bool decodeLegacy(const uint8_t* bytes,MetadataState& value) {
-    if(!bytes||get32(bytes)!=0x50504831u||get32(bytes+44)!=checksum(bytes,44)||bytes[8]>Capacity)return false;
+    if(!bytes||get32(bytes)!=0x50504831u||get32(bytes+44)!=checksum(bytes,44)||bytes[8]>LegacyCapacity)return false;
     value=MetadataState{};value.generation=1;value.nextSequence=get32(bytes+4);value.count=bytes[8];size_t p=12;
-    for(uint8_t i=0;i<Capacity;++i){value.entries[i].sequence=get32(bytes+p);p+=8;value.entries[i].bytes=get16(bytes+p-4);value.entries[i].slot=bytes[p-2];}
+    for(uint8_t i=0;i<value.count;++i){value.entries[i].sequence=get32(bytes+p);p+=8;value.entries[i].bytes=get16(bytes+p-4);value.entries[i].slot=bytes[p-2];}
     return valid(value);
   }
   bool ensure() {
-    if (loaded_) return store_.available();
+    if (!store_.available()) return false;
+    if (scanned_) return metadataReadable_;
     if (!reconstructionWorkspace_) {
       reconstructionWorkspace_ = new (std::nothrow) ReconstructionWorkspace();
-      if (!reconstructionWorkspace_) return false;
+      if (!reconstructionWorkspace_) {
+        metadataHealth_ = StoreHealth::Unavailable;
+        return false;
+      }
     }
-    loaded_ = true;
-    if (!store_.available()) return false;
     ReconstructionWorkspace& workspace = *reconstructionWorkspace_;
-    const bool hasA=store_.read(MetaSlotA,workspace.a,sizeof(workspace.a))&&decode(workspace.a,workspace.va);
-    const bool hasB=store_.read(MetaSlotB,workspace.b,sizeof(workspace.b))&&decode(workspace.b,workspace.vb);
-    if(hasA||hasB){if(hasB&&(!hasA||workspace.vb.generation>workspace.va.generation)){meta_=workspace.vb;activeMetaSlot_=MetaSlotB;}else{meta_=workspace.va;activeMetaSlot_=MetaSlotA;}return true;}
-    if(store_.read(MetaSlotA,workspace.legacy,sizeof(workspace.legacy))&&decodeLegacy(workspace.legacy,workspace.old)){meta_=workspace.old;activeMetaSlot_=MetaSlotA;}return true;
+    using Read = Store::ReadResult;
+    const auto readA = store_.readResult(MetaSlotA, workspace.a, sizeof(workspace.a));
+    const auto readB = store_.readResult(MetaSlotB, workspace.b, sizeof(workspace.b));
+    bool validA = readA == Read::Readable && decode(workspace.a, workspace.va);
+    const bool validB = readB == Read::Readable && decode(workspace.b, workspace.vb);
+    auto legacy = Read::Missing;
+    if (!validA && readA != Read::Failed && !validB) {
+      legacy = store_.readResult(MetaSlotA, workspace.legacy, sizeof(workspace.legacy));
+      validA = legacy == Read::Readable && decodeLegacy(workspace.legacy, workspace.va);
+    }
+
+    const bool unobservable = readA == Read::Failed || readB == Read::Failed || legacy == Read::Failed;
+    const bool empty = readA == Read::Missing && readB == Read::Missing && legacy == Read::Missing;
+    if (validB && (!validA || workspace.vb.generation > workspace.va.generation)) {
+      meta_ = workspace.vb;
+      activeMetaSlot_ = MetaSlotB;
+    } else if (validA) {
+      meta_ = workspace.va;
+      activeMetaSlot_ = MetaSlotA;
+    }
+    // An unreadable slot could hold a newer authoritative index. Serve any
+    // verified older copy read-only and preserve both slots and their payloads.
+    metadataReadable_ = validA || validB || empty;
+    metadataWritable_ = metadataReadable_ && !unobservable;
+    metadataHealth_ = unobservable ? StoreHealth::Unavailable
+        : metadataReadable_ ? StoreHealth::Unknown : StoreHealth::Corrupt;
+    scanned_ = true;
+    return metadataReadable_;
   }
   CommitWorkspace* ensureCommitWorkspace() {
     if (!commitWorkspace_) commitWorkspace_ = new (std::nothrow) CommitWorkspace();

@@ -47,7 +47,7 @@ public:
     if (cleanup == StartupCleanup::CleanSlotTemps) {
       cleanupSlotTemps();
     } else {
-      // The catalogue-only Core shares this directory with other consumers.
+      // The Core shares this directory across several logical stores.
       // Preserve their temporary slots, and do not treat an unusable root as
       // an empty catalogue.
       File directory = owner_.open(root_, FILE_READ);
@@ -66,6 +66,7 @@ public:
   PhysicalSdOwner::Lease storageLock() { return owner_.lock(); }
   File open(const char* path, const char* mode) { return owner_.open(path, mode); }
   File open(const String& path, const char* mode) { return owner_.open(path, mode); }
+  bool mkdir(const char* path) { return owner_.mkdir(path); }
   bool remove(const char* path) { return owner_.remove(path); }
   bool remove(const String& path) { return owner_.remove(path); }
   StoreHealth health() const override {
@@ -273,12 +274,19 @@ private:
 // race, so lap acceptance never waits on the card.
 class SdActiveDetailStore final : public ActiveDetailStore {
 public:
-  explicit SdActiveDetailStore(Esp32SpiSdStore& store):store_(store){}
+  enum class Names { Legacy, FatShort };
+  explicit SdActiveDetailStore(Esp32SpiSdStore& store, Names names = Names::Legacy)
+      : store_(store), names_(names) {}
   static constexpr size_t QueueCapacity = 16;
   bool begin(uint32_t sessionId,uint8_t entries) override {
     abort(); session_=sessionId; entries_=entries; complete_=true; storagePending_=!mounted(); finalized_=false; dropped_=0; queueSize_=0; memset(counts_,0,sizeof(counts_));
-    cleanupOrphans();
-    return true;
+    if (names_ == Names::Legacy) cleanupOrphans();
+    else {
+      directoryReady_ = false;
+      complete_ = mounted();
+      storagePending_ = false;
+    }
+    return complete_;
   }
   bool append(uint8_t entry,const LapRecord& record) override {
     if(!complete_||finalized_||entry>=entries_)return false;
@@ -286,13 +294,23 @@ public:
     queue_[queueSize_].entry=entry; queue_[queueSize_].record=record; ++queueSize_; ++counts_[entry]; return true;
   }
   void drain() override {
+    if (names_ == Names::FatShort && (!complete_ || !queueSize_)) return;
+    auto lease = names_ == Names::FatShort ? store_.storageLock() : PhysicalSdOwner::Lease{};
+    if (names_ == Names::FatShort) {
+      if (!lease) return;
+      if (!directoryReady_ && !prepareShortDirectory()) {
+        complete_ = false;
+        return;
+      }
+    }
     if(storagePending_){
       detailTrace("drain", "precondition", "storage_pending");
       return;
     }
     while(queueSize_){Item item=queue_[0];
       if(!writeRecord(item.entry,item.record)){
-        storagePending_=true;
+        storagePending_ = names_ == Names::Legacy;
+        if (names_ == Names::FatShort) complete_ = false;
         Serial.printf("[P8-P1] detail_drain write_failed entry=%u reason=%s queue=%u\n",
                       static_cast<unsigned>(item.entry), lastWriteFailure_,
                       static_cast<unsigned>(queueSize_));
@@ -307,12 +325,17 @@ public:
     }
   }
   bool finalize() override {
+    if (finalized_) return true;
+    auto lease = names_ == Names::FatShort ? store_.storageLock() : PhysicalSdOwner::Lease{};
+    waitingForLease_ = names_ == Names::FatShort && !lease;
+    if (waitingForLease_) return false;
     drain();
     if(!complete_){Serial.println("[P8-P1] detail_finalize failed stage=precondition reason=detail_incomplete");detailTrace("finalize", "precondition", "detail_incomplete");return false;}
     if(queueSize_){Serial.printf("[P8-P1] detail_finalize failed stage=drain reason=queue_pending queue=%u\n",static_cast<unsigned>(queueSize_));detailTrace("finalize", "drain", "queue_pending");return false;}
     if(storagePending_){Serial.println("[P8-P1] detail_finalize failed stage=drain reason=storage_pending");detailTrace("finalize", "drain", "storage_pending");return false;}
     if(!mounted()){Serial.println("[P8-P1] detail_finalize failed stage=mount reason=unmounted");detailTrace("finalize", "mount", "unmounted");return false;}
     for(uint8_t i=0;i<entries_;++i){
+      if (names_ == Names::FatShort && counts_[i] == 0) continue;
       if(!sealFile(i)){
         complete_=false;
         Serial.printf("[P8-P1] detail_finalize failed stage=seal entry=%u reason=%s verify=%s\n",
@@ -324,7 +347,7 @@ public:
     finalized_=true;
     return true;
   }
-  void abort() override { auto lease=store_.storageLock(); if(lease&&mounted()){for(uint8_t i=0;i<PP_MAX_ENTRIES;++i){store_.remove(path(i));store_.remove(markerPath(i));}} queueSize_=0; finalized_=false; complete_=true; storagePending_=false; dropped_=0; session_=0; entries_=0; for(auto&c:counts_)c=0; }
+  void abort() override { auto lease=store_.storageLock(); if(lease&&mounted()&&names_==Names::Legacy){for(uint8_t i=0;i<PP_MAX_ENTRIES;++i){store_.remove(path(i));store_.remove(markerPath(i));}} queueSize_=0; waitingForLease_=false; finalized_=false; complete_=true; storagePending_=false; dropped_=0; session_=0; entries_=0; for(auto&c:counts_)c=0; }
   uint8_t detailEntryCount() const override { return entries_; }
   uint32_t detailRecordCount(uint8_t entry) const override { return entry<entries_?counts_[entry]:0; }
   bool readDetail(uint8_t entry,uint32_t index,LapRecord& out) const override {
@@ -338,7 +361,7 @@ public:
   }
   bool detailComplete() const override { return complete_&&finalized_; }
   uint32_t dropped() const override { return dropped_; }
-  bool storagePending() const override { return storagePending_||queueSize_!=0; }
+  bool storagePending() const override { return storagePending_||waitingForLease_||(complete_&&queueSize_!=0); }
   bool detailLost() const override { return !complete_||dropped_!=0; }
   bool recover() override {
     if(mounted()){storagePending_=false;return true;}
@@ -353,10 +376,31 @@ private:
   struct Item { uint8_t entry=0; LapRecord record{}; };
   static constexpr size_t HeaderBytes=24,RecordBytes=40;
   Esp32SpiSdStore& store_; uint32_t session_=0,dropped_=0;uint8_t entries_=0;uint32_t counts_[PP_MAX_ENTRIES]{};Item queue_[QueueCapacity]{};size_t queueSize_=0;bool complete_=true,finalized_=false,storagePending_=false;
+  const Names names_;
+  bool directoryReady_ = false;
+  bool waitingForLease_ = false;
+  String shortPath(uint8_t entry, bool seal) const {
+    char filename[sd_detail_filename::Capacity];
+    sd_detail_filename::format(filename, session_, entry, seal);
+    return String(sd_detail_filename::Directory) + "/" + filename;
+  }
+  bool prepareShortDirectory() {
+    store_.mkdir(sd_detail_filename::Directory);
+    File directory = store_.open(sd_detail_filename::Directory, FILE_READ);
+    if (!directory || !directory.isDirectory()) return false;
+    for (File file = directory.openNextFile(); file; file = directory.openNextFile()) {
+      const String path = file.path();
+      const bool orphan = !file.isDirectory() && sd_detail_filename::isTemporary(path.c_str());
+      file.close();
+      if (orphan && !store_.remove(path)) return false;
+    }
+    directoryReady_ = true;
+    return true;
+  }
   const char* lastWriteFailure_="none";
   const char* lastSealFailure_="none";
   mutable const char* lastVerifyFailure_="none";
-  String path(uint8_t entry) const { String p="/pp-p1/active-";p+=String(session_);p+="-";p+=String(entry);p+=".tmp";return p; }
+  String path(uint8_t entry) const { if (names_ == Names::FatShort) return shortPath(entry, false); String p="/pp-p1/active-";p+=String(session_);p+="-";p+=String(entry);p+=".tmp";return p; }
   static void put32(uint8_t*p,uint32_t v){for(unsigned i=0;i<4;++i)p[i]=uint8_t(v>>(8*i));}
   static void put64(uint8_t*p,uint64_t v){for(unsigned i=0;i<8;++i)p[i]=uint8_t(v>>(8*i));}
   static uint32_t get32(const uint8_t*p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
@@ -372,7 +416,7 @@ private:
                   static_cast<unsigned long>(dropped_));
   }
   bool writeRecord(uint8_t entry,const LapRecord&r){lastWriteFailure_="none";auto lease=store_.storageLock();if(!lease){lastWriteFailure_="storage_lease";detailTrace("write","lease",lastWriteFailure_);return false;}if(!store_.canWrite(HeaderBytes+RecordBytes)){lastWriteFailure_="capacity_or_mount";detailTrace("write","capacity",lastWriteFailure_);return false;}String p=path(entry);File existing=store_.open(p,FILE_READ);const bool exists=bool(existing);if(existing)existing.close();const char* mode=exists?FILE_APPEND:FILE_WRITE;File f=store_.open(p,mode);if(!f){lastWriteFailure_=exists?"append_open":"create_open";detailTrace("write", "open", lastWriteFailure_);return false;}if(!exists){uint8_t h[HeaderBytes]{};put32(h,0x50504432u);put32(h+4,session_);h[8]=entry;const size_t headerWritten=f.write(h,sizeof(h));if(headerWritten!=sizeof(h)){lastWriteFailure_="header_write";f.close();detailTrace("write", "header", lastWriteFailure_);return false;}}uint8_t b[RecordBytes]{};put32(b,r.lapNumber);put64(b+4,r.startTime);put64(b+12,r.finishTime);put64(b+20,r.lapTime);put64(b+28,r.racingFinishTime);b[36]=r.valid?1:0;const size_t recordWritten=f.write(b,sizeof(b));const bool ok=recordWritten==sizeof(b);f.flush();f.close();if(!ok){lastWriteFailure_="record_write";detailTrace("write", "record", lastWriteFailure_);}return ok;}
-  String markerPath(uint8_t entry) const { String p=path(entry);p.remove(p.length()-4);p+=".ok";return p; }
+  String markerPath(uint8_t entry) const { if (names_ == Names::FatShort) return shortPath(entry, true); String p=path(entry);p.remove(p.length()-4);p+=".ok";return p; }
   bool sealFile(uint8_t entry){lastSealFailure_="none";lastVerifyFailure_="none";auto lease=store_.storageLock();if(!lease){lastSealFailure_="storage_lease";detailTrace("seal","lease",lastSealFailure_);return false;}if(!store_.canWrite(12)){lastSealFailure_="marker_capacity_or_mount";detailTrace("seal","capacity",lastSealFailure_);return false;}File f=store_.open(path(entry),FILE_READ);if(!f){lastSealFailure_="active_open";detailTrace("seal","active_open",lastSealFailure_);return false;}const size_t expectedSize=HeaderBytes+size_t(counts_[entry])*RecordBytes;if(f.size()!=expectedSize){f.close();lastSealFailure_="active_size";detailTrace("seal","active_size",lastSealFailure_);return false;}uint8_t h[HeaderBytes]{};if(f.read(h,sizeof(h))!=sizeof(h)||get32(h)!=0x50504432u||get32(h+4)!=session_||h[8]!=entry){f.close();lastSealFailure_="active_header";detailTrace("seal","active_header",lastSealFailure_);return false;}uint32_t hash=2166136261u;uint8_t b[RecordBytes]{};for(uint32_t i=0;i<counts_[entry];++i){if(f.read(b,sizeof(b))!=sizeof(b)||b[36]>1){f.close();lastSealFailure_="active_record";detailTrace("seal","active_record",lastSealFailure_);return false;}hash=hashRecord(hash,b);}f.close();File out=store_.open(markerPath(entry),FILE_WRITE);if(!out){lastSealFailure_="marker_open";detailTrace("seal","marker_open",lastSealFailure_);return false;}uint8_t marker[12]{};put32(marker,0x504f4b32u);put32(marker+4,counts_[entry]);put32(marker+8,hash);const bool ok=out.write(marker,sizeof(marker))==sizeof(marker);out.flush();out.close();if(!ok){lastSealFailure_="marker_write";detailTrace("seal","marker_write",lastSealFailure_);return false;}if(!verifyFile(entry)){lastSealFailure_="verify";detailTrace("seal","verify",lastVerifyFailure_);return false;}return true;}
   bool verifyFile(uint8_t entry) const {lastVerifyFailure_="none";auto lease=store_.storageLock();if(!lease){lastVerifyFailure_="storage_lease";detailTrace("verify","lease",lastVerifyFailure_);return false;}File f=store_.open(path(entry),FILE_READ);if(!f){lastVerifyFailure_="active_open";detailTrace("verify","active_open",lastVerifyFailure_);return false;}if(f.size()!=HeaderBytes+size_t(counts_[entry])*RecordBytes){f.close();lastVerifyFailure_="active_size";detailTrace("verify","active_size",lastVerifyFailure_);return false;}uint8_t h[HeaderBytes]{};if(f.read(h,sizeof(h))!=sizeof(h)||get32(h)!=0x50504432u||get32(h+4)!=session_||h[8]!=entry){f.close();lastVerifyFailure_="active_header";detailTrace("verify","active_header",lastVerifyFailure_);return false;}uint32_t hash=2166136261u;uint8_t b[RecordBytes]{};for(uint32_t i=0;i<counts_[entry];++i){if(f.read(b,sizeof(b))!=sizeof(b)||b[36]>1){f.close();lastVerifyFailure_="active_record";detailTrace("verify","active_record",lastVerifyFailure_);return false;}hash=hashRecord(hash,b);}f.close();File marker=store_.open(markerPath(entry),FILE_READ);if(!marker){lastVerifyFailure_="marker_open";detailTrace("verify","marker_open",lastVerifyFailure_);return false;}uint8_t m[12]{};const bool ok=marker.read(m,sizeof(m))==sizeof(m)&&get32(m)==0x504f4b32u&&get32(m+4)==counts_[entry]&&get32(m+8)==hash;if(marker)marker.close();if(!ok)lastVerifyFailure_="marker_invalid";if(!ok)detailTrace("verify","marker",lastVerifyFailure_);return ok;}
   void cleanupOrphans(){auto lease=store_.storageLock();if(!lease||!mounted())return;File root=store_.open("/pp-p1",FILE_READ);if(!root||!root.isDirectory()){if(root)root.close();return;}for(;;){File file=root.openNextFile();if(!file)break;String path=file.path();const bool orphan=path.indexOf("/active-")>=0&&(path.endsWith(".tmp")||path.endsWith(".ok"));file.close();if(orphan)store_.remove(path);}root.close();}

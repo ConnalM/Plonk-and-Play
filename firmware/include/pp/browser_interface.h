@@ -114,7 +114,8 @@ public:
   void setDiagnosticTrace(diagnostic::ControllerOperationTrace* trace) { diagnosticTrace_ = trace; }
   void setDiagnosticBuildIdentity(const char* identity) {
     diagnosticBuildIdentity_ = identity && *identity ? identity : "unknown";
-  }  void setDiagnosticBuildProvenance(const char* sourceCommit, const char* environment,
+  }
+  void setDiagnosticBuildProvenance(const char* sourceCommit, const char* environment,
                                     const char* appElfSha256) {
     diagnosticSourceCommit_ = sourceCommit && *sourceCommit ? sourceCommit : "unknown";
     diagnosticBuildEnvironment_ = environment && *environment ? environment : "unknown";
@@ -1325,8 +1326,29 @@ private:
     for(uint8_t i=0;i<count&&ok;++i){const auto&e=r.entries[i];ok=appendJson(out,cap,n,"%s{\"raceEntryId\":%lu,\"mugId\":%lu,\"name\":",i?",":"",(unsigned long)e.raceEntryId,(unsigned long)e.mugId)&&ok;ok=appendJsonString(out,cap,n,e.mugName)&&ok;ok=appendJson(out,cap,n,",\"lane\":%u,\"laps\":%lu,\"rank\":%lu,\"records\":[",unsigned(e.lane),(unsigned long)e.laps,(unsigned long)e.rank)&&ok;for(uint32_t j=0;j<e.recordCount;++j){const auto&lap=e.records[j];ok=appendJson(out,cap,n,"%s{\"lapNumber\":%lu,\"startTime\":%llu,\"finishTime\":%llu,\"lapTime\":%llu,\"valid\":%s}",j?",":"",(unsigned long)lap.lapNumber,(unsigned long long)lap.startTime,(unsigned long long)lap.finishTime,(unsigned long long)lap.lapTime,lap.valid?"true":"false")&&ok;}ok=appendJson(out,cap,n,"]}")&&ok;}
     ok=appendJson(out,cap,n,"]}")&&ok;length=n;return ok;
   }
-  static bool serializeRecords(TrackRecordStore* records,uint8_t count,char*out,size_t cap,size_t&length){
-    size_t n=0;const uint32_t era=records?records->era():0;const Time lane1=records?records->lanePb(1):0;const Time lane2=records?records->lanePb(2):0;const Time track=records?records->trackRecord():0;bool ok=appendJson(out,cap,n,"{\"track\":\"DEFAULT TRACK\",\"era\":%lu,\"lane1Pb\":%llu,\"lane2Pb\":%llu,\"trackRecord\":%llu,\"entries\":[",(unsigned long)era,(unsigned long long)lane1,(unsigned long long)lane2,(unsigned long long)track);if(count>PP_MAX_ENTRIES)ok=false;const uint8_t bounded=count>PP_MAX_ENTRIES?PP_MAX_ENTRIES:count;for(uint8_t i=1;i<=bounded;++i){const Time pb=records?records->lanePb(i):0;ok=appendJson(out,cap,n,"%s{\"lane\":%u,\"pb\":%llu}",i==1?"":",",unsigned(i),(unsigned long long)pb)&&ok;}ok=appendJson(out,cap,n,"]}")&&ok;length=n;return ok;
+  static bool serializeRecords(const TrackRecordStore::Snapshot& value, uint8_t count,
+                               char* out, size_t cap, size_t& length) {
+    if (count > PP_MAX_ENTRIES) return false;
+    size_t n = 0;
+    bool ok = appendJson(out, cap, n,
+        "{\"track\":\"DEFAULT TRACK\",\"era\":%lu,\"lane1Pb\":%llu,\"lane2Pb\":%llu,\"trackRecord\":%llu,\"entries\":[",
+        static_cast<unsigned long>(value.era),
+        static_cast<unsigned long long>(value.lanePb[0]),
+        static_cast<unsigned long long>(PP_MAX_ENTRIES >= 2 ? value.lanePb[1] : 0),
+        static_cast<unsigned long long>(value.trackRecord));
+    for (uint8_t i = 0; i < count && ok; ++i) {
+      ok = appendJson(out, cap, n, "%s{\"lane\":%u,\"pb\":%llu}", i ? "," : "",
+          static_cast<unsigned>(i + 1), static_cast<unsigned long long>(value.lanePb[i]));
+    }
+    ok = ok && appendJson(out, cap, n, "]}");
+    length = n;
+    return ok;
+  }
+  static bool serializeRecords(TrackRecordStore* records, uint8_t count,
+                               char* out, size_t cap, size_t& length) {
+    TrackRecordStore::Snapshot value{};
+    if (records && !records->snapshot(value)) return false;
+    return serializeRecords(value, count, out, cap, length);
   }
   static bool serializePracticeSummary(const RaceEngineModule::PracticeSummary& value,char*out,size_t cap,size_t&length){
     size_t n=0;bool ok=appendJson(out,cap,n,"{\"formatVersion\":%u,\"available\":%s,\"sessionId\":%lu,\"endedAt\":%llu,\"sessionFastestLap\":%llu,\"sessionFastestEntryId\":%lu,\"entries\":[",unsigned(value.formatVersion),value.available?"true":"false",(unsigned long)value.sessionId,(unsigned long long)value.endedAt,(unsigned long long)value.sessionFastestLap,(unsigned long)value.sessionFastestEntryId);
@@ -1430,31 +1452,54 @@ private:
   }
   static esp_err_t historyRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/history"); client(request); BrowserInterface* browser=instance();
+    auto* history = browser->history_;
+    const uint8_t total = history ? history->count() : 0;
+    const auto health = history ? history->health() : StoreHealth::Unavailable;
+    const bool degraded = health == StoreHealth::Unavailable || health == StoreHealth::Corrupt;
+    if (total == 0 && degraded) {
+      const esp_err_t sent = httpd_resp_set_status(request, "503 Service Unavailable") == ESP_OK
+          ? httpd_resp_sendstr(request, "History storage unavailable") : ESP_FAIL;
+      trace.complete(sent);
+      return sent;
+    }
     auto* stored=static_cast<RaceEngineModule::CompletedRaceResult*>(calloc(1,sizeof(RaceEngineModule::CompletedRaceResult)));
     if(!stored){httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"history buffer unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL;}
     httpd_resp_set_type(request,"application/json");httpd_resp_set_hdr(request,"Cache-Control","no-store");
     esp_err_t sent=httpd_resp_send_chunk(request,"{\"entries\":[",HTTPD_RESP_USE_STRLEN);
-    const uint8_t total=browser->history_?browser->history_->count():0;
+    unsigned unreadable = 0;
     for(uint8_t i=0;i<total&&sent==ESP_OK;++i){
       size_t bytes=0;uint32_t sequence=0;
-      if(!browser->history_->loadNewest(i,reinterpret_cast<uint8_t*>(stored),sizeof(*stored),bytes,sequence)||bytes!=sizeof(*stored)||!stored->sealed||stored->formatVersion!=RaceEngineModule::ResultFormatVersion){sent=ESP_ERR_INVALID_SIZE;break;}
+      if(!history->loadNewest(i,reinterpret_cast<uint8_t*>(stored),sizeof(*stored),bytes,sequence)||bytes!=sizeof(*stored)||!stored->sealed||stored->formatVersion!=RaceEngineModule::ResultFormatVersion||stored->entryCount>PP_MAX_ENTRIES){
+        ++unreadable;
+        continue;
+      }
       char chunk[1536];const char* mode=stored->mode==SessionMode::Endurance?"ENDURANCE":stored->mode==SessionMode::OpenPractice?"OPEN_PRACTICE":"LAP_RACE";
       const uint64_t overtimeUs=stored->overtime&&stored->finishTime>stored->expiryTime?stored->finishTime-stored->expiryTime:0;
-      const int n=snprintf(chunk,sizeof(chunk),"%s{\"sequence\":%lu,\"sealed\":true,\"mode\":\"%s\",\"durationMinutes\":%u,\"lapTarget\":%lu,\"finishBehaviour\":\"%s\",\"winningTime\":%llu,\"finishTime\":%llu,\"expiryTime\":%llu,\"overtime\":%s,\"overtimeUs\":%llu,\"fastestLap\":%llu,\"entryCount\":%u,\"entries\":[",i?",":"",(unsigned long)sequence,mode,unsigned(stored->durationMinutes),(unsigned long)stored->lapTarget,finishBehaviour(stored->behaviour),(unsigned long long)stored->winningTime,(unsigned long long)stored->finishTime,(unsigned long long)stored->expiryTime,stored->overtime?"true":"false",(unsigned long long)overtimeUs,(unsigned long long)stored->fastestLap,unsigned(stored->entryCount));
+      const int n=snprintf(chunk,sizeof(chunk),"%s{\"sequence\":%lu,\"sealed\":true,\"mode\":\"%s\",\"durationMinutes\":%u,\"lapTarget\":%lu,\"finishBehaviour\":\"%s\",\"winningTime\":%llu,\"finishTime\":%llu,\"expiryTime\":%llu,\"overtime\":%s,\"overtimeUs\":%llu,\"fastestLap\":%llu,\"entryCount\":%u,\"entries\":[",i>unreadable?",":"",(unsigned long)sequence,mode,unsigned(stored->durationMinutes),(unsigned long)stored->lapTarget,finishBehaviour(stored->behaviour),(unsigned long long)stored->winningTime,(unsigned long long)stored->finishTime,(unsigned long long)stored->expiryTime,stored->overtime?"true":"false",(unsigned long long)overtimeUs,(unsigned long long)stored->fastestLap,unsigned(stored->entryCount));
       if(n<0||static_cast<size_t>(n)>=sizeof(chunk)){sent=ESP_ERR_INVALID_SIZE;break;}
       sent=httpd_resp_send_chunk(request,chunk,n);
       for(uint8_t j=0;j<stored->entryCount&&sent==ESP_OK;++j){const auto&e=stored->entries[j];const int m=snprintf(chunk,sizeof(chunk),"%s{\"raceEntryId\":%lu,\"mugId\":%lu,\"name\":",j?",":"",(unsigned long)e.raceEntryId,(unsigned long)e.mugId);if(m<0||static_cast<size_t>(m)>=sizeof(chunk)){sent=ESP_ERR_INVALID_SIZE;break;}sent=httpd_resp_send_chunk(request,chunk,m);size_t nameLength=0;appendJsonString(chunk,sizeof(chunk),nameLength,e.mugName);if(sent==ESP_OK)sent=httpd_resp_send_chunk(request,chunk,static_cast<int>(nameLength));const int tail=snprintf(chunk,sizeof(chunk),",\"lane\":%u,\"laps\":%lu,\"classifiedLaps\":%lu,\"lapPenalty\":%lu,\"rank\":%lu,\"lapsBehind\":%lu,\"completed\":%s}",unsigned(e.lane),(unsigned long)e.laps,(unsigned long)e.classifiedLaps,(unsigned long)e.lapPenalty,(unsigned long)e.rank,(unsigned long)e.lapsBehind,e.completed?"true":"false");if(tail<0||static_cast<size_t>(tail)>=sizeof(chunk)){sent=ESP_ERR_INVALID_SIZE;break;}if(sent==ESP_OK)sent=httpd_resp_send_chunk(request,chunk,tail);}
       if(sent==ESP_OK)sent=httpd_resp_send_chunk(request,"]}",2);
     }
-    if(sent==ESP_OK)sent=httpd_resp_send_chunk(request,"]}",2);
+    if (sent == ESP_OK) {
+      char tail[72];
+      std::snprintf(tail, sizeof(tail), "],\"unreadableEntries\":%u,\"degraded\":%s}",
+                    unreadable, degraded ? "true" : "false");
+      sent = httpd_resp_send_chunk(request, tail, HTTPD_RESP_USE_STRLEN);
+    }
     if(sent==ESP_OK)sent=httpd_resp_send_chunk(request,nullptr,0);
     RaceEngineModule::clearResult(*stored);free(stored);trace.complete(sent);return sent;
   }
   static esp_err_t recordsRoute(httpd_req_t* request) {
     client(request); BrowserInterface* browser=instance();
+    TrackRecordStore::Snapshot value{};
+    if (!browser->records_ || !browser->records_->snapshot(value)) {
+      httpd_resp_set_status(request, "503 Service Unavailable");
+      return httpd_resp_sendstr(request, "Track Record storage unavailable");
+    }
     char* json=static_cast<char*>(malloc(RecordsJsonCapacity));size_t length=0;
     if(!json){httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"records buffer unavailable");return ESP_FAIL;}
-    if(!serializeRecords(browser->records_,browser->noticeboard_.current().entryCount,json,RecordsJsonCapacity,length)){free(json);httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"record entry count exceeds capacity");return ESP_FAIL;}
+    if(!serializeRecords(value,browser->noticeboard_.current().entryCount,json,RecordsJsonCapacity,length)){free(json);httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"record entry count exceeds capacity");return ESP_FAIL;}
     httpd_resp_set_type(request,"application/json");httpd_resp_set_hdr(request,"Cache-Control","no-store");const esp_err_t sent=httpd_resp_sendstr(request,json);free(json);return sent;
   }
   static esp_err_t notice(httpd_req_t* request) {
