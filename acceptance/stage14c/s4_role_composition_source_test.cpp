@@ -159,8 +159,12 @@ int main() {
   // Core injects no update endpoint; every Browser update route checks that
   // boundary before it can perform an update operation.
   assert(count(browser,"if (!browser->firmwareUpdate_)")==7);
+  assert(has(browser,"enum class NetworkMode"));
+  assert(has(browser,"NetworkMode::AccessPointAndStation"));
+  assert(has(browser,"stationNetworkEnabled_"));
+  assert(has(browser,"authorizesNetworkConfiguration"));
+  assert(has(coreRuntime,"BrowserInterface::NetworkMode::AccessPointAndStation"));
   assert(has(browser,"network_.beginAccessPointOnly()"));
-  assert(has(browser,"#if defined(PP_S4_PRODUCTION_CORE)"));
   assert(has(externalWifi,"void beginAccessPointOnly()"));
   assert(has(externalWifi,"WiFi.mode(WIFI_AP)"));
   assert(has(externalWifi,"staState_ = StaState::Unconfigured"));

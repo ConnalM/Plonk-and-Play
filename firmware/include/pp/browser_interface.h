@@ -8,6 +8,7 @@
 #include <new>
 #include "noticeboard.h"
 #include "system_time.h"
+#include "normal_browser_page.h"
 #include "diagnostic_trace.h"
 #include "diagnostic_browser.h"
 #include "diagnostic_retrieval.h"
@@ -57,6 +58,14 @@ private:
 };
 class BrowserInterface : public StartAuthority {
 public:
+  // The default retains the selected build profile's existing network policy.
+  // The independent Core bench must opt in explicitly before it may read or
+  // change persisted station credentials.
+  enum class NetworkMode : uint8_t {
+    ProfileDefault,
+    AccessPointOnly,
+    AccessPointAndStation,
+  };
   // This is an acceptance-only bridge, not a Browser control role.  It asks
   // the physical Taster adapter to publish its normal local request so Race
   // Control still decides standalone authority and frozen record policy.
@@ -109,13 +118,19 @@ public:
     diagnosticAppElfSha256_ = appElfSha256 && *appElfSha256 ? appElfSha256 : "unknown";
   }
 
-  void begin() {
+  void begin(NetworkMode networkMode = NetworkMode::ProfileDefault) {
 #if defined(PP_BROWSER_AP_NETWORK)
+    const bool profileAllowsStation =
 #if defined(PP_S4_PRODUCTION_CORE)
-    network_.beginAccessPointOnly();
+      false;
 #else
-    network_.begin();
+      true;
 #endif
+    stationNetworkEnabled_ = networkMode == NetworkMode::AccessPointAndStation ||
+      (networkMode == NetworkMode::ProfileDefault && profileAllowsStation);
+    if (networkMode == NetworkMode::AccessPointOnly) stationNetworkEnabled_ = false;
+    if (stationNetworkEnabled_) network_.begin();
+    else network_.beginAccessPointOnly();
     apStarted_ = networkApStarted();
     wifiConnected_ = apStarted_;
     lastWifiAttemptMs_ = millis();
@@ -484,55 +499,56 @@ public:
 #endif
   }
   struct NetworkStatus { ExternalWifiManager::Status value; };
-  void networkStatus(NetworkStatus& value) const {
+  void networkStatus(NetworkStatus& value, WifiScanState::Rows* rows = nullptr) const {
 #if defined(PP_BROWSER_AP_NETWORK)
-    network_.status(value.value);
+    network_.status(value.value, rows);
 #else
     value.value = ExternalWifiManager::Status{};
+    if (rows) *rows = {};
 #endif
   }
   bool networkConnect(const char* ssid, const char* password) {
-#if defined(PP_S4_PRODUCTION_CORE)
-    (void)ssid; (void)password; return false;
-#elif defined(PP_BROWSER_AP_NETWORK)
-    return network_.connect(ssid, password);
+#if defined(PP_BROWSER_AP_NETWORK)
+    return stationNetworkEnabled_ && network_.connect(ssid, password);
 #else
     (void)ssid; (void)password; return false;
 #endif
   }
   bool networkReconnect() {
-#if defined(PP_S4_PRODUCTION_CORE)
-    return false;
-#elif defined(PP_BROWSER_AP_NETWORK)
-    return network_.reconnect();
+#if defined(PP_BROWSER_AP_NETWORK)
+    return stationNetworkEnabled_ && network_.reconnect();
 #else
     return false;
 #endif
   }
   bool networkDisconnect() {
-#if defined(PP_S4_PRODUCTION_CORE)
-    return false;
-#elif defined(PP_BROWSER_AP_NETWORK)
-    return network_.disconnect();
+#if defined(PP_BROWSER_AP_NETWORK)
+    return stationNetworkEnabled_ && network_.disconnect();
 #else
     return false;
 #endif
   }
   bool networkForget() {
-#if defined(PP_S4_PRODUCTION_CORE)
-    return false;
-#elif defined(PP_BROWSER_AP_NETWORK)
-    return network_.forget();
+#if defined(PP_BROWSER_AP_NETWORK)
+    return stationNetworkEnabled_ && network_.forget();
 #else
     return false;
 #endif
   }
   bool networkStartScan() {
-#if defined(PP_S4_PRODUCTION_CORE)
-    return false;
-#elif defined(PP_BROWSER_AP_NETWORK)
-    return network_.startScan();
+#if defined(PP_BROWSER_AP_NETWORK)
+    return stationNetworkEnabled_ && network_.startScan();
 #else
+    return false;
+#endif
+  }
+  // A displayed role is advisory. Sensitive radio reconfiguration requires
+  // the currently connected lease owner, not merely a retained owner record.
+  bool authorizesNetworkConfiguration(uint64_t token) const {
+#if defined(PP_BROWSER_AP_NETWORK)
+    return stationNetworkEnabled_ && authorizesStart(token);
+#else
+    (void)token;
     return false;
 #endif
   }
@@ -738,6 +754,7 @@ private:
   bool hasFact_ = false;
   bool started_ = false;
   bool wifiConnected_ = false;
+  bool stationNetworkEnabled_ = false;
   bool contextTraceValid_ = false;
   static constexpr size_t ContextClientTagCapacity = 16;
   uint64_t contextClientFingerprints_[ContextClientTagCapacity]{};
@@ -1195,13 +1212,14 @@ private:
       const bool known=builtin||(catalog&&catalog->find(id,entry,true));
       const bool selectable=builtin||(known&&!entry.archived);
       const bool reconciliation=!selectable;
+      const char* status = !known ? "UNKNOWN" : (!builtin && entry.archived ? "ARCHIVED" : "ACTIVE");
       const char* name=nullptr;
       if (builtin) { snprintf(fallback,sizeof(fallback),"MUG %lu",static_cast<unsigned long>(id)); name=fallback; }
       else if (known) name=entry.name;
       else { snprintf(fallback,sizeof(fallback),"MUG %lu",static_cast<unsigned long>(id)); name=fallback; }
       ok=appendJson(out,cap,n,"%s{\"lane\":%u,\"mugId\":%lu,\"name\":",i?",":"",unsigned(i+1),static_cast<unsigned long>(id))&&ok;
       ok=appendJsonString(out,cap,n,name)&&ok;
-      ok=appendJson(out,cap,n,",\"selectable\":%s,\"reconciliationRequired\":%s,\"status\":\"%s\"}",selectable?"true":"false",reconciliation?"true":"false",builtin||(!known?"UNKNOWN":(entry.archived?"ARCHIVED":"ACTIVE")))&&ok;
+      ok=appendJson(out,cap,n,",\"selectable\":%s,\"reconciliationRequired\":%s,\"status\":\"%s\"}",selectable?"true":"false",reconciliation?"true":"false",status)&&ok;
     }
     ok=appendJson(out,cap,n,"]}")&&ok;length=n;return ok;
   }
@@ -2637,6 +2655,13 @@ async function poll(){if(polling)return;polling=true;try{const oldRevision=revis
 window.pendingMode='LAP_RACE';window.pendingModeDirty=false;window.modeSelectionListeners=[];window.onPendingModeChange=fn=>{window.modeSelectionListeners.push(fn);fn(window.pendingMode,window.pendingModeDirty)};window.setPendingMode=(mode,dirty)=>{window.pendingMode=mode;window.pendingModeDirty=!!dirty;window.modeSelectionListeners.forEach(fn=>fn(window.pendingMode,window.pendingModeDirty))};window.reconcileModeFromState=v=>{if(!v||v.lifecycle==='READY')return;const mode=v.sessionMode||'LAP_RACE';if(window.pendingModeDirty&&window.pendingMode===mode)window.pendingModeDirty=false;if(!window.pendingModeDirty)window.setPendingMode(mode,false)};window.startRequestWithBody=async(body,name)=>{const id=nextCorrelation++,started=performance.now();body.correlationId=id;const r=await fetch('/request/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(r.status!==202){$('#request').textContent='Request '+name+' was not accepted for submission.';return}const timer=setInterval(async()=>{const x=await get('/request-result?correlationId='+id);if(x){$('#request').textContent=(x.result==='ACCEPTED'?'Accepted: ':'Rejected: ')+(x.reason||'')+' ('+((performance.now()-started)/1000).toFixed(2)+' s; correlation '+id+')';clearInterval(timer)}},100)};window.dispatchStart=()=>{const mode=window.pendingMode||'LAP_RACE';if(mode==='OPEN_PRACTICE')return window.startRequestWithBody({mode:'OPEN_PRACTICE'},'START');if(mode==='ENDURANCE'){const p=window.enduranceProposalValues?window.enduranceProposalValues():{durationMinutes:1,finishPolicy:0};return window.startRequestWithBody({mode:'ENDURANCE',durationMinutes:p.durationMinutes,finishPolicy:p.finishPolicy},'START')}return operation('/request/start','START')};async function operation(path,name){const id=nextCorrelation++,started=performance.now();const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({correlationId:id})});if(r.status!==202){$('#request').textContent='Request '+name+' was not accepted for submission.';return}const timer=setInterval(async()=>{const x=await get('/request-result?correlationId='+id);if(x){$('#request').textContent=(x.result==='ACCEPTED'?'Accepted: ':'Rejected: ')+(x.reason||'')+' ('+((performance.now()-started)/1000).toFixed(2)+' s; correlation '+id+')';clearInterval(timer)}},100)}$('#bootstrap').onclick=async()=>{await fetch('/bootstrap',{method:'POST'});poll()};$('#start').onclick=()=>window.dispatchStart();$('#pause').onclick=()=>operation('/request/pause','PAUSE');$('#honour').onclick=()=>operation('/request/honour-restart','Honour Restart');$('#grid').onclick=()=>operation('/request/grid-restart','Grid Restart');$('#raceAgain').onclick=()=>operation('/request/race-again','Race Again');function rank(e){return(e.tied?'=':'')+e.rank}async function showResults(){const r=await get('/results');let h='<h2>Results</h2>';if(!r.sealed){h+='<p>No completed result.</p>'}else{if(r.mode==='ENDURANCE'){h+='<p>Endurance '+r.durationMinutes+' min; '+(r.finishBehaviour==='IMMEDIATE'?'Stop at Zero':'Finish Current Lap')+'. '+(r.expiryTime?'Duration boundary reached.':'')+'</p>';}else h+='<p>Winning time '+sec(r.winningTime)+'; finish settled '+sec(r.finishTime)+'.</p>';h+='<p>Fastest lap: '+(r.fastestLap?sec(r.fastestLap)+(r.fastestLapTied?' (tie)':''):'—')+'</p>';r.entries.forEach((e,i)=>h+='<p><b>'+rank(e)+' — Lane '+e.lane+'</b>: '+e.laps+' laps'+(e.classifiedLaps!==e.laps?' ('+e.classifiedLaps+' classified)':'')+(e.lapsBehind?' ('+e.lapsBehind+' behind)':'')+'; finish '+(e.completionTime?sec(e.completionTime):'—')+'; best lap '+(e.bestLap?sec(e.bestLap):'—')+'</p>')}$('#resultView').innerHTML=h;$('#resultView').hidden=false}async function showDetails(){const r=await get('/details');let h='<h2>Lap details</h2>';r.entries.forEach((e,i)=>{h+='<h3>Lane '+e.lane+' — entry '+e.raceEntryId+'</h3>';h+=e.records.length?'<ol>'+e.records.map(x=>'<li>Lap '+x.lapNumber+': '+sec(x.lapTime)+'</li>').join('')+'</ol>':'<p>No valid completed laps.</p>'});$('#resultView').innerHTML=h;$('#resultView').hidden=false}$('#results').onclick=showResults;$('#details').onclick=showDetails;$('#back').onclick=()=>{$('#resultView').hidden=true};$('#home').onclick=()=>{$('#resultView').hidden=true;$('#request').textContent='Home — race result remains available.'};async function fixture(action,name){const r=await fetch('/fixture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})});$('#request').textContent=r.ok?(action==='lane1'?'Lane 1 lap triggered':action==='lane2'?'Lane 2 lap triggered':action==='target3'?'Next race set to 3 laps.':'TEST RESET complete'):(action==='lane1'||action==='lane2'?'An active session is required before triggering a simulated car.':name+' unavailable')}$('#lane1').onclick=()=>fixture('lane1','Lane 1 passage');$('#lane2').onclick=()=>fixture('lane2','Lane 2 passage');$('#resetTest').onclick=()=>fixture('reset','TEST RESET');$('#target3').onclick=()=>fixture('target3','Next-race setup');poll();setInterval(()=>poll(),250)</script>)HTML";
     static const char destructiveControls[] = R"HTML(<script>async function destructive(open,confirmPath,label){const id=Date.now()%4294967295;const opened=await fetch(open,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({correlationId:id})});if(!opened.ok){document.querySelector('#request').textContent=label+' is unavailable.';return}if(!confirm('Confirm '+label+'?')){document.querySelector('#request').textContent=label+' cancelled.';return}const r=await fetch(confirmPath,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({correlationId:id})});document.querySelector('#request').textContent=r.status===202?label+' submitted.':label+' was not accepted for submission.'}document.querySelector('#restartRace').onclick=()=>destructive('/request/restart-race','/request/restart-race/confirm','Restart Race');document.querySelector('#endRace').onclick=()=>destructive('/request/end-race','/request/end-race/confirm','End Race');document.querySelector('#history').onclick=async()=>{const r=await fetch('/history');const h=await r.json();const v=document.querySelector('#resultView');const historyMode=x=>x.mode==='ENDURANCE'?'Endurance':x.mode==='OPEN_PRACTICE'?'Open Practice':'Lap Race';v.innerHTML='<h2>History</h2>'+(h.entries.length?h.entries.map(x=>{const rows=(x.entries||[]).map(e=>'Lane '+e.lane+': '+e.laps+' laps'+(e.classifiedLaps!==e.laps?' ('+e.classifiedLaps+' classified)':'')).join('; ');const end=x.mode==='ENDURANCE'?(' — '+x.durationMinutes+' min, '+(x.finishBehaviour==='IMMEDIATE'?'Stop at Zero':'Finish Current Lap')+(x.overtime?' — overtime':'')+(rows?'; '+rows:'')):(' — winning time '+(Number(x.winningTime)/1000000).toFixed(2)+' s');return '<p>Race '+x.sequence+': '+historyMode(x)+end+'</p>';}).join(''):'<p>No completed races.</p>');v.hidden=false};async function stage13Fact(){try{const f=await get('/fact');const old=document.querySelector('#stage13Fact');if(old)old.remove();if(f.type==='FALSE_START'){const msg=document.createElement('div');msg.id='stage13Fact';msg.className='status';msg.textContent='False start — Lane '+f.raceEntryId+' ('+f.policy+').';document.querySelector('#human').appendChild(msg)}}catch(e){}}function stage13Lights(){try{if(!lastState)return;const p=lastState.startPresentation||{};let line=document.querySelector('#stage13Lights');if(!line){line=document.createElement('div');line.id='stage13Lights';line.className='status';document.querySelector('#human').appendChild(line)}const phase=p.phase||'NONE';line.textContent=phase==='GO'?(p.green?'GO — GREEN':'GO — LIGHTS OUT'):phase==='COUNTDOWN'?'Start sequence — '+(Number(p.redLightsLit||0))+' of '+(Number(p.redLightCount||0))+' red lights':phase==='RESUME_COUNTDOWN'?'Resume sequence — '+(Number(p.redLightsLit||0))+' of '+(Number(p.redLightCount||0))+' red lights':'';}catch(e){}}setInterval(stage13Lights,100);setInterval(stage13Fact,300);</script>)HTML";
     static const char recordControls[] = R"HTML(<script>const recordButton=document.createElement('button');recordButton.id='records';recordButton.textContent='RECORDS';document.querySelector('#history').after(recordButton);function recordTime(v){return v?sec(v):'—'}async function showRecords(){const r=await get('/records');const v=document.querySelector('#resultView');v.innerHTML='<h2>Records — '+r.track+'</h2><p>Record era '+r.era+'. '+r.entries.map(e=>'Lane '+e.lane+' PB: '+recordTime(e.pb)).join('; ')+ '; Track Record: '+recordTime(r.trackRecord)+'.</p><p><button id="clearHistory">CLEAR HISTORY</button><button id="clearLane1">CLEAR LANE 1 PB</button><button id="clearLane2">CLEAR LANE 2 PB</button><button id="clearTrack">CLEAR TRACK RECORD</button><button id="clearAll">CLEAR ALL RECORDS</button></p>';v.hidden=false;document.querySelector('#clearHistory').onclick=()=>destructive('/request/clear-history','/request/clear-history/confirm','Clear History');document.querySelector('#clearLane1').onclick=()=>destructive('/request/clear-lane-1-records','/request/clear-lane-1-records/confirm','Clear Lane 1 PB');document.querySelector('#clearLane2').onclick=()=>destructive('/request/clear-lane-2-records','/request/clear-lane-2-records/confirm','Clear Lane 2 PB');document.querySelector('#clearTrack').onclick=()=>destructive('/request/clear-track-record','/request/clear-track-record/confirm','Clear Track Record');document.querySelector('#clearAll').onclick=()=>destructive('/request/clear-all-records','/request/clear-all-records/confirm','Clear All Records')}recordButton.onclick=showRecords;</script>)HTML";
+#if defined(PP_S4_PRODUCTION_CORE)
+    // This intentionally small Core-only form keeps house credentials in the
+    // POST body.  It never places them in a URL, page diagnostics or log.
+    static const char networkControls[] = R"HTML(<script>(function(){const host=document.querySelector('#state');const box=document.createElement('section');box.id='coreNetwork';box.className='summary';box.innerHTML='<h2>House Wi-Fi</h2><p id="networkStatus">Loading network status…</p><label>Network name <input id="networkSsid" maxlength="32" autocomplete="username"></label> <label>Password <input id="networkPassword" type="password" maxlength="64" autocomplete="current-password"></label><button id="networkConnect">CONNECT</button><button id="networkReconnect">RECONNECT</button><button id="networkDisconnect">DISCONNECT</button><button id="networkForget">FORGET SAVED WI-FI</button><p id="networkRequest" class="muted"></p>';host.before(box);const status=document.querySelector('#networkStatus'),note=document.querySelector('#networkRequest'),ssid=document.querySelector('#networkSsid'),password=document.querySelector('#networkPassword');const buttons=['networkConnect','networkReconnect','networkDisconnect','networkForget'].map(id=>document.querySelector('#'+id));let authorized=false;function setEnabled(){buttons.forEach(button=>button.disabled=!authorized)}function address(value){return value&&value!=='0.0.0.0'?value:'not assigned'}async function refresh(){try{const [network,context]=await Promise.all([get('/network/status'),get('/context')]);authorized=!!context.isMaster&&!!context.ownerConnected;setEnabled();const ap=network.ap||{},sta=network.sta||{};status.textContent='Direct P&P AP: '+(ap.started?address(ap.ip):'unavailable')+'; house Wi-Fi: '+(sta.connected?address(sta.ip):sta.state||'UNCONFIGURED')+(sta.configured?' (saved)':'')+'. mDNS: disabled.';if(!authorized)note.textContent='A connected Race Director must control this Browser before Wi-Fi can be changed.'}catch(e){status.textContent='Network status unavailable.';authorized=false;setEnabled()}}async function mutate(path,body){if(!authorized){note.textContent='Connected Race Director authority is required.';return}const options={method:'POST',headers:{'Content-Type':'application/json'}};if(body)options.body=JSON.stringify(body);try{const response=await fetch(path,options);note.textContent=response.ok?'Request accepted; the direct P&P AP remains available while connection is attempted.':'Request was not accepted.';if(response.ok&&path==='/network/connect')password.value='';await refresh()}catch(e){note.textContent='Network request could not be sent.'}}document.querySelector('#networkConnect').onclick=()=>mutate('/network/connect',{ssid:ssid.value,password:password.value});document.querySelector('#networkReconnect').onclick=()=>mutate('/network/reconnect');document.querySelector('#networkDisconnect').onclick=()=>mutate('/network/disconnect');document.querySelector('#networkForget').onclick=()=>mutate('/network/forget');refresh();setInterval(refresh,2000)})();</script>)HTML";
+#else
+    static const char networkControls[] = "";
+#endif
     // The sampled browser monotonic instant is presentation-only.  It lets a
     // reconnecting Browser animate the already-authoritative schedule without
     // deciding GO or sending a timing value back to P&P.
@@ -2659,14 +2684,39 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
 #endif
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-    if (httpd_resp_send_chunk(request, html, sizeof(html) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, destructiveControls, sizeof(destructiveControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, recordControls, sizeof(recordControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, stage13Presentation, sizeof(stage13Presentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, stage14bPresentation, sizeof(stage14bPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, stage14cPresentation, sizeof(stage14cPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
-    if (httpd_resp_send_chunk(request, authorityPresentation, sizeof(authorityPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    const auto sendOptionalChunk = [request](const char* content, size_t length) {
+      return length == 0 ? ESP_OK : httpd_resp_send_chunk(request, content, length);
+    };
+    if (sendOptionalChunk(html, sizeof(html) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(destructiveControls, sizeof(destructiveControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(recordControls, sizeof(recordControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(networkControls, sizeof(networkControls) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(stage13Presentation, sizeof(stage13Presentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(stage14bPresentation, sizeof(stage14bPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(stage14cPresentation, sizeof(stage14cPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+    if (sendOptionalChunk(authorityPresentation, sizeof(authorityPresentation) - 1) != ESP_OK) { trace.complete(ESP_FAIL); return ESP_FAIL; }
     const esp_err_t sent = httpd_resp_send_chunk(request, nullptr, 0); trace.complete(sent); return sent;
+  }
+  static esp_err_t normalPage(httpd_req_t* request) {
+    RequestTrace trace(instance(), "/normal");
+    client(request);
+    httpd_resp_set_type(request, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    constexpr size_t NormalBrowserChunkSize = 4096;
+    const size_t length = strlen(kNormalBrowserHtml);
+    for (size_t offset = 0; offset < length; offset += NormalBrowserChunkSize) {
+      const size_t count = (length - offset) < NormalBrowserChunkSize ?
+        (length - offset) : NormalBrowserChunkSize;
+      const esp_err_t chunkResult = httpd_resp_send_chunk(
+        request, kNormalBrowserHtml + offset, count);
+      if (chunkResult != ESP_OK) {
+        trace.complete(chunkResult);
+        return chunkResult;
+      }
+    }
+    const esp_err_t sent = httpd_resp_send_chunk(request, nullptr, 0);
+    trace.complete(sent);
+    return sent;
   }
   static esp_err_t bootstrapDiagnostic(httpd_req_t* request) {
     RequestTrace trace(instance(), "/diag/bootstrap");
@@ -3013,7 +3063,8 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
     RequestTrace trace(instance(), "/network/status");
     BrowserInterface* browser = instance();
     NetworkStatus network{};
-    browser->networkStatus(network);
+    WifiScanState::Rows rows{};
+    browser->networkStatus(network, &rows);
     const auto& v = network.value;
     char staSsid[40]{};
     for (size_t i = 0; i + 1 < sizeof(staSsid) && i < v.staSsid.length(); ++i) {
@@ -3035,24 +3086,19 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
       static_cast<unsigned long>(v.scanCompleted), static_cast<unsigned long>(v.scanUnavailable),
       static_cast<int>(v.scanLastResult)));
     if (used >= sizeof(json)) { httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "network status unavailable"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL; }
-#if defined(PP_PHASE8B_REAL_SD)
-    if (v.scanCount > 0) {
-      for (int16_t i = 0; i < v.scanCount; ++i) {
-        String ssid = WiFi.SSID(static_cast<uint8_t>(i));
-        char safeSsid[40]{};
-        for (size_t n = 0; n + 1 < sizeof(safeSsid) && n < ssid.length(); ++n) {
-          const char c = ssid[n];
-          safeSsid[n] = (c == '\"' || c == '\\' || static_cast<unsigned char>(c) < 0x20) ? '_' : c;
+    if (v.scanState == ExternalWifiManager::ScanState::Complete && v.scanCount > 0) {
+      for (int16_t i = 0; i < v.scanCount && static_cast<size_t>(i) < rows.size(); ++i) {
+        const auto& row = rows[i];
+        if (!appendJson(json, sizeof(json), used, "%s{\"ssid\":", i ? "," : "") ||
+            !appendJsonString(json, sizeof(json), used, row.ssid) ||
+            !appendJson(json, sizeof(json), used, ",\"rssi\":%ld,\"secure\":%s}",
+                        static_cast<long>(row.rssi), row.secure ? "true" : "false")) {
+          httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "network status unavailable");
+          trace.complete(ESP_ERR_INVALID_SIZE);
+          return ESP_FAIL;
         }
-        const int written = snprintf(json + used, sizeof(json) - used,
-          "%s{\"ssid\":\"%s\",\"rssi\":%ld,\"secure\":%s}", i ? "," : "", safeSsid,
-          static_cast<long>(WiFi.RSSI(static_cast<uint8_t>(i))),
-          WiFi.encryptionType(static_cast<uint8_t>(i)) == WIFI_AUTH_OPEN ? "false" : "true");
-        if (written < 0 || static_cast<size_t>(written) >= sizeof(json) - used) { httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "network status unavailable"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL; }
-        used += static_cast<size_t>(written);
       }
     }
-#endif
     const int written = snprintf(json + used, sizeof(json) - used, "]}}");
     if (written < 0 || static_cast<size_t>(written) >= sizeof(json) - used) { httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "network status unavailable"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL; }
     httpd_resp_set_type(request, "application/json");
@@ -3063,6 +3109,11 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   }
   static esp_err_t networkScanRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/network/scan");
+    if (!instance()->authorizesNetworkConfiguration(client(request))) {
+      httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Connected Race Director required");
+      trace.complete(ESP_ERR_INVALID_STATE);
+      return ESP_FAIL;
+    }
     Serial.println("[WIFI] SCAN_REQUEST route_received=true");
     const bool accepted = instance()->networkStartScan();
     httpd_resp_set_type(request, "application/json");
@@ -3075,17 +3126,13 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   static esp_err_t networkConnectRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/network/connect");
     const uint64_t owner = client(request);
-    const bool hasMaster = instance()->hasMaster();
-    const bool isMaster = instance()->isControlOwner(owner);
-    const bool ownerConnected = instance()->controlOwnerConnected();
-    const ClientContext context = instance()->context(owner);
-    Serial.printf("[WIFI] RECONFIGURE_REQUEST route_received=true has_master=%s is_master=%s owner_connected=%s context=%s\n",
-                  hasMaster ? "true" : "false", isMaster ? "true" : "false",
-                  ownerConnected ? "true" : "false",
-                  context == ClientContext::RaceDirectorSmug ? "RACE_DIRECTOR" : "SPECTATOR");
-    if (context != ClientContext::RaceDirectorSmug) {
-      Serial.println("[WIFI] RECONFIGURE_REJECTED reason=RACE_DIRECTOR_REQUIRED");
-      httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Race Director required");
+    const bool configured = instance()->authorizesNetworkConfiguration(owner);
+    Serial.printf("[WIFI] RECONFIGURE_REQUEST route_received=true configured=%s connected_owner=%s\n",
+                  configured ? "true" : "false",
+                  instance()->controlOwnerConnected() ? "true" : "false");
+    if (!configured) {
+      Serial.println("[WIFI] RECONFIGURE_REJECTED reason=CONNECTED_RACE_DIRECTOR_REQUIRED");
+      httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Connected Race Director required");
       trace.complete(ESP_ERR_INVALID_STATE);
       return ESP_FAIL;
     }
@@ -3117,8 +3164,8 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   }
   static esp_err_t networkReconnectRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/network/reconnect");
-    if (instance()->context(client(request)) != ClientContext::RaceDirectorSmug) {
-      httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Race Director required");
+    if (!instance()->authorizesNetworkConfiguration(client(request))) {
+      httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Connected Race Director required");
       trace.complete(ESP_ERR_INVALID_STATE);
       return ESP_FAIL;
     }
@@ -3132,7 +3179,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   }
   static esp_err_t networkDisconnectRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/network/disconnect");
-    if (instance()->context(client(request)) != ClientContext::RaceDirectorSmug) { httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Race Director required"); trace.complete(ESP_ERR_INVALID_STATE); return ESP_FAIL; }
+    if (!instance()->authorizesNetworkConfiguration(client(request))) { httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Connected Race Director required"); trace.complete(ESP_ERR_INVALID_STATE); return ESP_FAIL; }
     const bool accepted = instance()->networkDisconnect();
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_status(request, accepted ? "200 OK" : "409 Conflict");
@@ -3142,7 +3189,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   }
   static esp_err_t networkForgetRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/network/forget");
-    if (instance()->context(client(request)) != ClientContext::RaceDirectorSmug) { httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Race Director required"); trace.complete(ESP_ERR_INVALID_STATE); return ESP_FAIL; }
+    if (!instance()->authorizesNetworkConfiguration(client(request))) { httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Connected Race Director required"); trace.complete(ESP_ERR_INVALID_STATE); return ESP_FAIL; }
     const bool accepted = instance()->networkForget();
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_status(request, accepted ? "200 OK" : "409 Conflict");
@@ -3494,7 +3541,9 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   void startServer() {
     instance() = this;
     static const httpd_uri_t routes[] = {
-      {"/", HTTP_GET, page, nullptr},
+      {"/", HTTP_GET, normalPage, nullptr},
+      {"/normal", HTTP_GET, normalPage, nullptr},
+      {"/diagnostic", HTTP_GET, page, nullptr},
       {"/state", HTTP_GET, state, nullptr},
       {"/noticeboard", HTTP_GET, notice, nullptr},
       {"/events", HTTP_GET, events, nullptr},

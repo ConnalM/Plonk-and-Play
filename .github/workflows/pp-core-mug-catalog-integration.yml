@@ -1,0 +1,34 @@
+name: Core saved Racer catalogue integration
+on:
+  push:
+    branches: [codex/core-sd-mug-catalog-integration]
+  pull_request:
+    branches: [codex/core-sd-detect-diagnostic]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: ConnalM/Plonk-and-Play/.github/workflows/pp-core-linux-build.yml@53b5168b3bfb91c90ec5c982dc3bccd496136ded
+    with:
+      source_sha: ${{ github.sha }}
+  mug-host-regressions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Saved MUG catalog unit test
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage7/mug_catalog_test.cpp -o /tmp/mug-catalog
+          /tmp/mug-catalog
+      - name: Saved MUG controller integration test
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage7/mug_catalog_integration_test.cpp -o /tmp/mug-catalog-integration
+          /tmp/mug-catalog-integration
+      - name: Frozen MUG history test
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage7/frozen_mug_history_test.cpp -o /tmp/frozen-mug-history
+          /tmp/frozen-mug-history
+      - name: Racer Browser contract and generated JavaScript parse
+        run: |
+          python acceptance/stage7/racer_browser_contract.py
+          node acceptance/stage7/racer_browser_parse.js firmware/include/pp/normal_browser_page.inc

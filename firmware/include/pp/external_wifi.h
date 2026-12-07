@@ -6,6 +6,7 @@
 #include <ESPmDNS.h>
 #endif
 #include <esp_wifi.h>
+#include "wifi_scan_state.h"
 
 namespace pp {
 
@@ -31,12 +32,7 @@ public:
     ConnectionLost,
   };
 
-  enum class ScanState : uint8_t {
-    Idle,
-    Running,
-    Complete,
-    Unavailable,
-  };
+  using ScanState = WifiScanState::State;
 
   static const char* staStateName(StaState state) {
     switch (state) {
@@ -61,6 +57,7 @@ public:
   static const char* scanStateName(ScanState state) {
     switch (state) {
       case ScanState::Idle: return "IDLE";
+      case ScanState::Queued: return "QUEUED";
       case ScanState::Running: return "RUNNING";
       case ScanState::Complete: return "COMPLETE";
       case ScanState::Unavailable: return "UNAVAILABLE";
@@ -132,7 +129,6 @@ public:
     stationConfigured_ = false;
     staFailure_ = StaFailure::None;
     staState_ = StaState::Unconfigured;
-    scanState_ = ScanState::Unavailable;
     scanDeferred_ = false;
     scanPauseReconnect_ = false;
     startMdns();
@@ -160,15 +156,13 @@ public:
     // A deferred request has not started a new driver scan yet.  Do not let
     // WiFi.scanComplete() report a stale result from the previous attempt.
     if (!scanDeferred_) refreshScanState();
+    if (scan_.takeRequest()) prepareScan();
     refreshStaState();
     if (scanDeferred_ && static_cast<int32_t>(now - scanNotBeforeMs_) >= 0) {
-      const wl_status_t status = WiFi.status();
-      if (!stationConfigured_ || (status != WL_IDLE_STATUS)) {
-        scanDeferred_ = false;
-        beginScan();
-      }
+      scanDeferred_ = false;
+      beginScan();
     }
-    if (scanPauseReconnect_) return;
+    if (scan_.busy()) return;
     if (!stationConfigured_ || suppressed_ || WiFi.status() == WL_CONNECTED) return;
     if (static_cast<uint32_t>(now - lastAttemptMs_) < 5000U) return;
     ++reconnectAttempts_;
@@ -181,6 +175,7 @@ public:
 
   bool connect(const char* ssid, const char* password) {
     if (!stationOperationsAllowed()) return false;
+    if (scan_.busy()) return false;
     if (!ssid || !*ssid || strlen(ssid) > 32 || !password || strlen(password) > 64) return false;
     WiFi.persistent(true);
     WiFi.mode(WIFI_AP_STA);
@@ -207,6 +202,7 @@ public:
   // WiFi.begin(), so it cannot overwrite the stored credentials.
   bool reconnect() {
     if (!stationOperationsAllowed()) return false;
+    if (scan_.busy()) return false;
     if (!(WiFi.getMode() & WIFI_MODE_STA) || !stationConfigured_) return false;
     WiFi.setAutoReconnect(true);
     suppressed_ = false;
@@ -219,6 +215,7 @@ public:
 
   bool disconnect() {
     if (!stationOperationsAllowed()) return false;
+    if (scan_.busy()) return false;
     if (!(WiFi.getMode() & WIFI_MODE_STA)) return false;
     WiFi.setAutoReconnect(false);
     const bool ok = WiFi.disconnect(false, false);
@@ -232,6 +229,7 @@ public:
 
   bool forget() {
     if (!stationOperationsAllowed()) return false;
+    if (scan_.busy()) return false;
     if (!(WiFi.getMode() & WIFI_MODE_STA)) return false;
     WiFi.setAutoReconnect(false);
     const bool disconnected = WiFi.disconnect(false, true);
@@ -244,15 +242,13 @@ public:
   }
 
   bool startScan() {
-    if (!stationOperationsAllowed()) return false;
-    ++scanRequests_;
-    if (scanState_ == ScanState::Running) {
-      Serial.println("[WIFI] SCAN_ALREADY_RUNNING accepted=true");
-      return true;
-    }
+    return stationOperationsAllowed() && scan_.request();
+  }
+
+private:
+  void prepareScan() {
     const wl_status_t staStatus = WiFi.status();
-    scanState_ = ScanState::Running;
-    const bool staDriverBusy = stationConfigured_ &&
+    const bool staDriverBusy = stationConfigured_ && !suppressed_ &&
       (staStatus == WL_DISCONNECTED || staStatus == WL_IDLE_STATUS ||
        staStatus == WL_NO_SSID_AVAIL);
     if (staDriverBusy) {
@@ -263,36 +259,45 @@ public:
       scanNotBeforeMs_ = millis() + 100U;
       Serial.printf("[WIFI] SCAN_DEFERRED reason=STA_DRIVER_BUSY status=%d\n",
                     static_cast<int>(staStatus));
-      return true;
+      return;
     }
-    return beginScan();
+    beginScan();
   }
 
-private:
-  bool beginScan() {
+  void beginScan() {
+    static_assert(WIFI_SCAN_RUNNING == WifiScanState::DriverRunning);
+    static_assert(WIFI_SCAN_FAILED == WifiScanState::DriverFailed);
+    // The loop owns all scan API calls. Discard the previous driver's buffer
+    // before assigning any result to this request.
+    WiFi.scanDelete();
     const int16_t result = WiFi.scanNetworks(true, true);
-    scanLastResult_ = result;
     if (result == WIFI_SCAN_RUNNING) {
-      ++scanAccepted_;
-      Serial.printf("[WIFI] SCAN_ACCEPTED state=RUNNING result=%d accepted=%lu\n",
-                    static_cast<int>(result), static_cast<unsigned long>(scanAccepted_));
-      return true;
+      scan_.started(result);
+      Serial.println("[WIFI] SCAN_ACCEPTED state=RUNNING result=-1");
+      return;
     }
+    publishScanResult(result);
+  }
+
+  void publishScanResult(int16_t result) {
+    WifiScanState::Rows rows{};
     if (result >= 0) {
-      scanState_ = ScanState::Complete;
-      ++scanAccepted_;
-      ++scanCompleted_;
-      finishScan();
-      Serial.printf("[WIFI] SCAN_COMPLETE count=%d completed=%lu\n",
-                    static_cast<int>(result), static_cast<unsigned long>(scanCompleted_));
-      return true;
+      for (size_t i = 0; i < rows.size() && i < static_cast<size_t>(result); ++i) {
+        const auto index = static_cast<uint8_t>(i);
+        const String ssid = WiFi.SSID(index);
+        const size_t length = ssid.length();
+        const size_t limit = sizeof(rows[i].ssid) - 1;
+        memcpy(rows[i].ssid, ssid.c_str(), length < limit ? length : limit);
+        rows[i].rssi = WiFi.RSSI(index);
+        rows[i].secure = WiFi.encryptionType(index) != WIFI_AUTH_OPEN;
+      }
+      Serial.printf("[WIFI] SCAN_COMPLETE count=%d\n", static_cast<int>(result));
+    } else {
+      Serial.printf("[WIFI] SCAN_UNAVAILABLE result=%d\n", static_cast<int>(result));
     }
-    scanState_ = ScanState::Unavailable;
-    ++scanUnavailable_;
+    WiFi.scanDelete();
     finishScan();
-    Serial.printf("[WIFI] SCAN_UNAVAILABLE result=%d failures=%lu\n",
-                  static_cast<int>(result), static_cast<unsigned long>(scanUnavailable_));
-    return false;
+    scan_.finished(result, rows);
   }
 
   void finishScan() {
@@ -352,14 +357,13 @@ private:
 
 public:
 
-  void status(Status& value) const {
+  void status(Status& value, WifiScanState::Rows* rows = nullptr) const {
     if (accessPointOnly_) {
       value = Status{};
       value.apStarted = apStarted_;
       value.mdnsStarted = mdnsStarted_;
       value.scanState = ScanState::Unavailable;
-      value.scanCount = -2;
-      value.scanLastResult = -2;
+      if (rows) *rows = {};
       value.apClients = WiFi.softAPgetStationNum();
       value.apIp = WiFi.softAPIP().toString();
       return;
@@ -370,14 +374,17 @@ public:
     value.staConnected = connected;
     value.reconnectSuppressed = suppressed_;
     value.mdnsStarted = mdnsStarted_;
-    value.scanCount = WiFi.scanComplete();
-    value.scanRunning = value.scanCount == WIFI_SCAN_RUNNING;
-    value.scanState = scanState_;
-    value.scanRequests = scanRequests_;
-    value.scanAccepted = scanAccepted_;
-    value.scanCompleted = scanCompleted_;
-    value.scanUnavailable = scanUnavailable_;
-    value.scanLastResult = scanLastResult_;
+    WifiScanState::Snapshot scan;
+    scan_.read(scan);
+    value.scanState = scan.state;
+    value.scanCount = scan.count;
+    value.scanRunning = scan.state == ScanState::Running;
+    value.scanRequests = scan.requests;
+    value.scanAccepted = scan.accepted;
+    value.scanCompleted = scan.completed;
+    value.scanUnavailable = scan.unavailable;
+    value.scanLastResult = scan.lastResult;
+    if (rows) *rows = scan.rows;
     value.apClients = WiFi.softAPgetStationNum();
     value.staRssi = value.staConnected ? WiFi.RSSI() : 0;
     value.reconnectAttempts = reconnectAttempts_;
@@ -434,35 +441,17 @@ private:
   }
 
   void refreshScanState() {
-    if (scanState_ != ScanState::Running) return;
+    if (!scan_.isRunning()) return;
+    // Arduino reports -1 while running, and -2 on timeout or failure.
     const int16_t result = WiFi.scanComplete();
-    if (result == WIFI_SCAN_RUNNING) return;
-    scanLastResult_ = result;
-    if (result >= 0) {
-      scanState_ = ScanState::Complete;
-      ++scanCompleted_;
-      finishScan();
-      Serial.printf("[WIFI] SCAN_COMPLETE count=%d completed=%lu\n",
-                    static_cast<int>(result), static_cast<unsigned long>(scanCompleted_));
-      return;
-    }
-    scanState_ = ScanState::Unavailable;
-    ++scanUnavailable_;
-    finishScan();
-    Serial.printf("[WIFI] SCAN_UNAVAILABLE result=%d failures=%lu\n",
-                  static_cast<int>(result), static_cast<unsigned long>(scanUnavailable_));
+    if (result != WIFI_SCAN_RUNNING) publishScanResult(result);
   }
 
-  ScanState scanState_ = ScanState::Idle;
+  WifiScanState scan_;
   bool scanDeferred_ = false;
   bool scanPauseReconnect_ = false;
   bool eventHandlerRegistered_ = false;
   uint32_t scanNotBeforeMs_ = 0;
-  uint32_t scanRequests_ = 0;
-  uint32_t scanAccepted_ = 0;
-  uint32_t scanCompleted_ = 0;
-  uint32_t scanUnavailable_ = 0;
-  int16_t scanLastResult_ = -2;
 
   void startMdns() {
 #if defined(PP_CORE_BENCH_DISABLE_MDNS)
