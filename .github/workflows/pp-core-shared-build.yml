@@ -80,6 +80,13 @@ jobs:
           print('Exact owner Arduino dependency verified.')
           PY
           ln -s "$PLATFORMIO_CORE_DIR/packages/framework-arduinoespressif32" "$RUNNER_TEMP/pp-components/arduino"
+      - name: Retrieve pinned mDNS responder
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch mdns-v1.11.2 https://github.com/espressif/esp-protocols.git "$RUNNER_TEMP/pp-protocols"
+          test "$(git -C "$RUNNER_TEMP/pp-protocols" rev-parse HEAD)" = 4fb97b209fbc695cc3019e0f1ef7937f766e6503
+          ln -s "$RUNNER_TEMP/pp-protocols/components/mdns" "$RUNNER_TEMP/pp-components/mdns"
       - name: Retrieve and install pinned ESP-IDF
         shell: bash
         run: |
@@ -91,7 +98,7 @@ jobs:
       - name: Configure and compile independent Core
         shell: bash
         env:
-          IDF_COMPONENT_MANAGER: '1'
+          IDF_COMPONENT_MANAGER: '0'
           CORE_PROFILE: ${{ matrix.profile }}
         run: |
           set -eo pipefail

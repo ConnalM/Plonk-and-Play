@@ -23,6 +23,7 @@ idf_component_register(
     fatfs
     freertos
     mbedtls
+    mdns
     nvs_flash
     sdmmc
     spi_flash)
