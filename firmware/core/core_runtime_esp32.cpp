@@ -8,6 +8,12 @@
 #include <Preferences.h>
 #include "esp_log.h"
 
+#if defined(PP_CORE_ENGINEERING_SIMULATION)
+#include <fcntl.h>
+#include <unistd.h>
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
+
 #include "pp/browser_interface.h"
 #include "pp/core_runtime_contract.h"
 #include "pp/core_runtime_wiring.h"
@@ -143,6 +149,18 @@ class CoreRuntime {
     // credentials. The Browser defaults remain fail-closed for other roles.
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
     fixtureRuntime_ = this;
+    // The bench uses UART0 as the primary console. COM12 is the native
+    // USB Serial/JTAG peripheral, whose secondary console only mirrors output.
+#if !CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    const auto registered = usb_serial_jtag_vfs_register();
+    if (registered != ESP_OK) {
+      ESP_LOGW("CORE", "Engineering USB input registration failed: %s", esp_err_to_name(registered));
+    }
+#endif
+    engineeringInputFd_ = open("/dev/usbserjtag", O_RDONLY | O_NONBLOCK);
+    if (engineeringInputFd_ < 0) {
+      ESP_LOGW("CORE", "Engineering USB input unavailable");
+    }
     browser_.setFixtureCallbacks(
         [](uint8_t lane) { return fixtureRuntime_->passage(lane); }, nullptr,
         [] { return fixtureRuntime_->raceControl_.armSimulatedSession(); });
@@ -164,15 +182,7 @@ class CoreRuntime {
     raceControl_.setRequiredCapabilityAvailable(
         raceControl_.simulatedSessionArmed() && setup &&
         pp::requiredDetectorCapabilitiesHealthy(*setup, detectors_));
-    for (unsigned budget = 0; budget < 16 && Serial.available(); ++budget) {
-      const int key = Serial.read();
-      if (key == 'a') {
-        Serial.println(raceControl_.armSimulatedSession()
-            ? "[CORE TEST] simulation armed" : "[CORE TEST] simulation rejected");
-      } else if (key == '1' || key == '2') {
-        passage(static_cast<uint8_t>(key - '0'));
-      }
-    }
+    readEngineeringKeys();
 #else
     raceControl_.setRequiredCapabilityAvailable(false);
 #endif
@@ -192,6 +202,22 @@ class CoreRuntime {
   inline static CoreRuntime* fixtureRuntime_ = nullptr;
   pp::Time releaseA_ = 0;
   pp::Time releaseB_ = 0;
+  int engineeringInputFd_ = -1;
+
+  void readEngineeringKeys() {
+    if (engineeringInputFd_ < 0) return;
+    char input[16];
+    const auto count = read(engineeringInputFd_, input, sizeof(input));
+    for (int i = 0; i < count; ++i) {
+      const char key = input[i];
+      if (key == 'a') {
+        ESP_LOGI("CORE", "[CORE TEST] simulation %s",
+                 raceControl_.armSimulatedSession() ? "armed" : "rejected");
+      } else if (key == '1' || key == '2') {
+        passage(static_cast<uint8_t>(key - '0'));
+      }
+    }
+  }
 
   bool passage(uint8_t lane) {
     return pp::acceptSimulatedPassage(raceControl_, input_, lane, pp::systemTime(),

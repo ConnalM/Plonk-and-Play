@@ -33,6 +33,7 @@ idf_component_register(
 option(PP_CORE_ENGINEERING_SIMULATION "Enable the protected Core engineering input profile" OFF)
 if(PP_CORE_ENGINEERING_SIMULATION)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE PP_CORE_ENGINEERING_SIMULATION=1)
+  target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_driver_usb_serial_jtag)
 else()
   target_compile_definitions(${COMPONENT_LIB} PRIVATE PP_S4_PRODUCTION_CORE=1)
 endif()
