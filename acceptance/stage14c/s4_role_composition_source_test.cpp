@@ -148,7 +148,7 @@ int main() {
   assert(has(coreRuntime,"StartupCleanup::PreserveSlotTemps"));
   assert(has(sdStore,"StartupCleanup cleanup = StartupCleanup::CleanSlotTemps"));
   assert(has(coreRuntime,"ESP_LOGI(\"CORE\", \"SD owner=%s"));
-  assert(has(coreRuntime,"MaintenanceApiResult::Failed"));
+  assert(has(coreRuntime,"CustomerMaintenanceService maintenance_{memory_, history_, records_, raceControl_}"));
   assert(has(coreRuntime,"void setup()"));
   assert(has(coreRuntime,"void loop()"));
   assert(has(coreRuntime,"#if defined(PP_CORE_ENGINEERING_SIMULATION)\n  pp::SimulatedDetectorProvider detectors_;\n#else\n  pp::core_runtime::UnavailableDetectorProvider detectors_;"));

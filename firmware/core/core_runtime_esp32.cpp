@@ -14,6 +14,7 @@
 #include "pp/noticeboard.h"
 #include "pp/persistent_storage.h"
 #include "pp/controller_cycle.h"
+#include "pp/customer_maintenance_esp32.h"
 #include "pp/physical_sd_owner.h"
 #include "pp/sd_store_arduino.h"
 #include "pp/mug_catalog.h"
@@ -73,25 +74,6 @@ class CoreAuthorityStore final : public pp::AuthorityStore {
  private:
   Preferences preferences_;
   bool ready_ = false;
-};
-
-// Storage destructive maintenance is deliberately unavailable until the SD
-// owner and recovery path are wired to a reviewed Core board profile.
-class CoreBenchMaintenance final : public pp::MaintenanceEndpoint {
- public:
-  pp::MaintenanceApiResult restart(uint64_t,
-                                   const pp::MaintenanceRequestContext&) override {
-    return pp::MaintenanceApiResult::Failed;
-  }
-  pp::MaintenanceApiResult resetSettings(
-      uint64_t, const pp::MaintenanceRequestContext&) override {
-    return pp::MaintenanceApiResult::Failed;
-  }
-  pp::MaintenanceApiResult eraseEverything(
-      uint64_t, const pp::MaintenanceRequestContext&) override {
-    return pp::MaintenanceApiResult::Failed;
-  }
-  bool consumeRebootRequest() override { return false; }
 };
 
 class CoreRuntime {
@@ -295,7 +277,7 @@ class CoreRuntime {
   pp::RaceControlModule& raceControl_ = controller_.control;
   pp::RaceEngineModule& raceEngine_ = controller_.engine;
   pp::Noticeboard& noticeboard_ = controller_.noticeboard;
-  CoreBenchMaintenance maintenance_;
+  pp::CustomerMaintenanceService maintenance_{memory_, history_, records_, raceControl_};
   pp::BrowserInterface browser_;
   pp::MemoryModule memoryModule_;
   bool initialized_ = false;
