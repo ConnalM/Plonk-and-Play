@@ -1,0 +1,154 @@
+name: Isolated Core Linux bench build
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: 'Exact reviewed P&P commit (40 hexadecimal characters)'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  core-linux-bench:
+    if: github.repository == 'ConnalM/Plonk-and-Play' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [production, engineering]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Require exact source revision
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare exact inputs
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git merge-base --is-ancestor 7ae86bdb2af6499a835a58280e3005c0b5472b78 HEAD
+          git show 5cb66bbf9c4078c75bab742ebb29618c9bf97c5e:core-cloud-sdkconfig > "$RUNNER_TEMP/core-cloud-sdkconfig.input"
+          printf '%s\n' "$SOURCE_SHA" > "$RUNNER_TEMP/core-source-sha.txt"
+          mkdir -p "$RUNNER_TEMP/pp-core/main" "$RUNNER_TEMP/pp-components"
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, os
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          p = Path(os.environ['RUNNER_TEMP']) / 'pp-core'
+          config = (Path(os.environ['RUNNER_TEMP'])/'core-cloud-sdkconfig.input').read_bytes()
+          assert sha(config.replace(b'\r\n', b'\n')) == '91025e5ec4f6b0f036dd893f2a67ddc1077bd93f8b10649bf0bdb4d6333a0d06', 'Unexpected SDK input'
+          (p/'sdkconfig').write_bytes(config.replace(b'\r\n',b'\n'))
+          (p/'sdkconfig.input').write_bytes(config.replace(b'\r\n',b'\n'))
+          csv = Path('firmware/wp7_idf_arduino_dbuf/partitions_16mb.csv').read_bytes().replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')
+          assert sha(csv) == '8675080f7869cd8c3555a7ee77b3911d422a12e341e74a7a065c813275acbf7e', 'Unexpected partition input'
+          (p/'partitions_16mb.csv').write_bytes(csv)
+          core = Path.cwd()/'firmware/core'
+          deps = Path(os.environ['RUNNER_TEMP'])/'pp-components'
+          (p/'CMakeLists.txt').write_text(f'cmake_minimum_required(VERSION 3.16)\nset(CMAKE_NINJA_FORCE_RESPONSE_FILE ON CACHE BOOL "Force response files" FORCE)\nset(ENV{{IDF_TARGET}} esp32s3)\nset(EXTRA_COMPONENT_DIRS "{core}" "{deps}")\ninclude($ENV{{IDF_PATH}}/tools/cmake/project.cmake)\nproject(pp_core_config)\n')
+          (p/'main/CMakeLists.txt').write_text('idf_component_register()\n')
+          print('Verified owner SDK config (canonical LF) and exact partition CSV; standalone Core wrapper prepared.')
+          PY
+      - name: Retrieve and verify Arduino dependency
+        shell: bash
+        env:
+          PLATFORMIO_CORE_DIR: ${{ runner.temp }}/pp-pio
+          PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'No'
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/pp-venv"
+          "$RUNNER_TEMP/pp-venv/bin/pip" install 'platformio==6.1.18'
+          "$RUNNER_TEMP/pp-venv/bin/pio" pkg install --global --tool 'platformio/framework-arduinoespressif32@4.30312.261024'
+          python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          root = Path(os.environ['PLATFORMIO_CORE_DIR'])/'packages/framework-arduinoespressif32'
+          rows = []
+          for p in sorted((p for p in root.rglob('*') if p.is_file()),key=lambda p:p.relative_to(root).as_posix()):
+              b=p.read_bytes()
+              rows.append(f'{p.relative_to(root).as_posix()}\t{len(b)}\t{hashlib.sha256(b).hexdigest()}\n')
+          assert len(rows)==2175 and hashlib.sha256(''.join(rows).encode()).hexdigest()=='5845813ae3f67fba6c5134b5cee754d0453a5fb44929171585adfaa25b47fa25'
+          print('Exact owner Arduino dependency verified.')
+          PY
+          ln -s "$PLATFORMIO_CORE_DIR/packages/framework-arduinoespressif32" "$RUNNER_TEMP/pp-components/arduino"
+      - name: Retrieve and install pinned ESP-IDF
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v5.5.5 --recurse-submodules --shallow-submodules https://github.com/espressif/esp-idf.git "$RUNNER_TEMP/esp-idf"
+          test "$(git -C "$RUNNER_TEMP/esp-idf" rev-parse HEAD)" = b774170ff46c393eeb5e495ea37936038d3f4f4f
+          git -C "$RUNNER_TEMP/esp-idf" submodule status --recursive
+          "$RUNNER_TEMP/esp-idf/install.sh" esp32s3
+      - name: Configure and compile independent Core
+        shell: bash
+        env:
+          IDF_COMPONENT_MANAGER: '1'
+          CORE_PROFILE: ${{ matrix.profile }}
+        run: |
+          set -eo pipefail
+          source "$RUNNER_TEMP/esp-idf/export.sh"
+          xtensa-esp32s3-elf-g++ --version | tee "$RUNNER_TEMP/pp-core/compiler.txt"
+          grep -q '14\.2\.0' "$RUNNER_TEMP/pp-core/compiler.txt"
+          p="$RUNNER_TEMP/pp-core"
+          b="$RUNNER_TEMP/pp-core-build"
+          engineering=OFF
+          if [[ "$CORE_PROFILE" == engineering ]]; then engineering=ON; fi
+          idf.py -C "$p" -B "$b" -D "PP_CORE_ENGINEERING_SIMULATION=$engineering" -D "SDKCONFIG=$p/sdkconfig" -D CMAKE_EXPORT_COMPILE_COMMANDS=ON -D CMAKE_NINJA_FORCE_RESPONSE_FILE=ON reconfigure 2>&1 | tee "$p/configure.log"
+          python3 - <<'PY'
+          import os, json, re
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'pp-core'
+          b=Path(os.environ['RUNNER_TEMP'])/'pp-core-build'
+          def cfg(path):
+              d={}
+              for line in path.read_text().splitlines():
+                  if line.startswith('CONFIG_') and '=' in line:
+                      k,v=line.split('=',1);d[k]=v
+                  elif line.startswith('# CONFIG_') and line.endswith(' is not set'):
+                      d[line[2:-11]]='n'
+              return d
+          original, actual=cfg(p/'sdkconfig.input'),cfg(p/'sdkconfig')
+          changes=[(k, v, actual.get(k)) for k,v in original.items() if actual.get(k)!=v]
+          print('Original config settings changed or missing:', len(changes))
+          for row in changes: print(row)
+          if changes:
+              raise SystemExit('Effective configuration differs; review before compilation.')
+          for k,v in {'CONFIG_IDF_TARGET':'"esp32s3"','CONFIG_LWIP_MAX_SOCKETS':'13','CONFIG_ESPTOOLPY_FLASHSIZE_16MB':'y','CONFIG_SPIRAM_MODE_OCT':'y','CONFIG_AUTOSTART_ARDUINO':'y'}.items():
+              assert actual.get(k)==v,(k,actual.get(k))
+          commands=json.loads((b/'compile_commands.json').read_text())
+          project=[x for x in commands if '/firmware/' in x['file'].replace(chr(92),'/')]
+          sources={Path(x['file']).name for x in project}
+          print('Project compilation sources:',sources)
+          assert sources=={'core_runtime_esp32.cpp','system_time.cpp'},sources
+          for c in project:
+              cmd=c.get('command',' '.join(c.get('arguments',[])))
+              assert 's4_production_role_guard.h' in cmd,cmd
+              if os.environ['CORE_PROFILE'] == 'engineering':
+                  assert 'PP_CORE_ENGINEERING_SIMULATION=1' in cmd and 'PP_S4_PRODUCTION_CORE=1' not in cmd,cmd
+              else:
+                  assert 'PP_S4_PRODUCTION_CORE=1' in cmd and 'PP_CORE_ENGINEERING_SIMULATION=1' not in cmd,cmd
+          print('Effective input settings and Core compile boundary verified.')
+          PY
+          idf.py -C "$p" -B "$b" build 2>&1 | tee "$p/build.log"
+          mkdir -p "$RUNNER_TEMP/pp-core-artifacts"
+          out="$RUNNER_TEMP/pp-core-artifacts"
+          cp "$b/pp_core_config.bin" "$b/pp_core_config.elf" "$b/pp_core_config.map" "$b/bootloader/bootloader.bin" "$b/partition_table/partition-table.bin" "$b/flasher_args.json" "$p/sdkconfig" "$p/build.log" "$p/configure.log" "$p/compiler.txt" "$RUNNER_TEMP/core-source-sha.txt" "$out/"
+          if test -f "$b/ota_data_initial.bin"; then cp "$b/ota_data_initial.bin" "$out/"; fi
+          (cd "$out"; sha256sum * > SHA256SUMS.txt; cat SHA256SUMS.txt)
+      - name: Retain experimental build evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: core-linux-${{ matrix.profile }}-${{ inputs.source_sha }}-NOT-approved-for-flash
+          path: ${{ runner.temp }}/pp-core-artifacts/
+          retention-days: 7
+          if-no-files-found: error
