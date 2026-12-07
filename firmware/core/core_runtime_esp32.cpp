@@ -6,8 +6,6 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
-#include <SD.h>
-#include <SPI.h>
 #include "esp_log.h"
 
 #include "pp/browser_interface.h"
@@ -15,6 +13,9 @@
 #include "pp/core_runtime_wiring.h"
 #include "pp/noticeboard.h"
 #include "pp/persistent_storage.h"
+#include "pp/physical_sd_owner.h"
+#include "pp/sd_store_arduino.h"
+#include "pp/mug_catalog.h"
 #include "pp/race_control.h"
 #include "pp/race_engine.h"
 #include "pp/system_time.h"
@@ -105,18 +106,33 @@ class CoreRuntime {
         trackConfiguration_(storage_),
         input_(bus_, inputEndpoint_, detectors_),
         raceControl_(bus_, raceControlEndpoint_, activeSession_, &history_, &records_,
-                     &detectors_, &trackConfiguration_, &memory_),
+                     &detectors_, &trackConfiguration_, &memory_, &mugCatalog_),
         raceEngine_(bus_, raceEngineEndpoint_, activeSession_, &history_, &records_),
         noticeboard_(raceControl_, raceEngine_, activeSession_),
         browser_(bus_, presentationEndpoint_, noticeboard_, &authority_, &history_,
-                 &records_, &raceEngine_, nullptr, nullptr, &maintenance_,
-                 &detectors_),
+                 &records_, &raceEngine_, &physicalSdOwner_, nullptr, &maintenance_,
+                 &detectors_, &mugCatalog_, &raceControl_),
         memoryModule_(bus_, memoryEndpoint_, memory_) {}
 
   void begin() {
     Serial.begin(115200);
-    probeSdCardReadOnly();
     storage_.begin();
+    physicalSdOwner_.setLifecycle(raceControl_.state());
+    const bool physicalSdReady = physicalSdOwner_.begin();
+    const bool sdStoreReady = sdPersistence_.begin(
+        "/pp-p1", pp::Esp32SpiSdStore::StartupCleanup::PreserveSlotTemps);
+    const auto mugCatalogLoad = mugCatalog_.load();
+    const char* mugCatalogState =
+        mugCatalogLoad == pp::MugCatalog::LoadResult::Remembered ? "REMEMBERED" :
+        mugCatalogLoad == pp::MugCatalog::LoadResult::Empty ? "EMPTY" :
+        mugCatalogLoad == pp::MugCatalog::LoadResult::Corrupt ? "CORRUPT" :
+        mugCatalogLoad == pp::MugCatalog::LoadResult::MemoryUnavailable ? "NO_MEMORY" :
+        "UNAVAILABLE";
+    ESP_LOGI("CORE", "SD owner=%s store=%s MUG catalog=%s count=%u active=%u",
+             physicalSdReady ? "READY" : "UNAVAILABLE",
+             sdStoreReady ? "READY" : "UNAVAILABLE", mugCatalogState,
+             static_cast<unsigned>(mugCatalog_.count()),
+             static_cast<unsigned>(mugCatalog_.activeCount()));
     authority_.begin();
     (void)trackConfiguration_.load(track_);
     browser_.restorePersistedAuthority();
@@ -145,6 +161,7 @@ class CoreRuntime {
 
   void tick() {
     if (!initialized_) return;
+    physicalSdOwner_.setLifecycle(raceControl_.state());
     memoryModule_.tick();
     receiveConfiguration();
     raceControl_.setRequiredCapabilityAvailable(false);
@@ -155,30 +172,6 @@ class CoreRuntime {
   }
 
  private:
-  // One-shot, read-only hardware probe for the independent Core bench.
-  // SD.begin mounts the FAT volume but this diagnostic performs no file
-  // operations and never formats or changes the card contents.
-  void probeSdCardReadOnly() {
-    ESP_LOGI("SD DIAG", "begin read-only detection");
-    ESP_LOGI("SD DIAG", "SPI pins CS=10 MOSI=11 SCK=12 MISO=13; clock=4MHz");
-    sdSpi_.begin(12, 13, 11, 10);
-    if (!SD.begin(10, sdSpi_, 4000000U)) {
-      ESP_LOGI("SD DIAG", "SD.begin=FAILED");
-      ESP_LOGI("SD DIAG", "card type/capacity unavailable");
-      return;
-    }
-
-    const uint8_t type = SD.cardType();
-    const char* typeName = type == CARD_MMC ? "MMC"
-                         : type == CARD_SD ? "SDSC"
-                         : type == CARD_SDHC ? "SDHC/SDXC"
-                         : type == CARD_NONE ? "NONE" : "UNKNOWN";
-    ESP_LOGI("SD DIAG", "SD.begin=OK card_type=%s(%u) capacity_bytes=%llu",
-             typeName, static_cast<unsigned>(type),
-             static_cast<unsigned long long>(SD.cardSize()));
-    ESP_LOGI("SD DIAG", "no files opened; no writes/formats performed");
-  }
-
   bool subscribe() {
     return pp::core_runtime::subscribeRuntime(
         bus_, {lifecycle_, memoryEndpoint_, inputEndpoint_, raceControlEndpoint_,
@@ -225,9 +218,11 @@ class CoreRuntime {
   pp::Bus::Endpoint raceControlEndpoint_;
   pp::Bus::Endpoint raceEngineEndpoint_;
   pp::Bus::Endpoint presentationEndpoint_;
-  SPIClass sdSpi_{FSPI};
   CoreNvsStore storage_;
   CoreAuthorityStore authority_;
+  pp::PhysicalSdOwner physicalSdOwner_{4000000U};
+  pp::Esp32SpiSdStore sdPersistence_{physicalSdOwner_};
+  pp::MugCatalog mugCatalog_{sdPersistence_};
   pp::Memory memory_;
   pp::TrackConfigurationMemory trackConfiguration_;
   pp::TrackConfiguration track_{};
