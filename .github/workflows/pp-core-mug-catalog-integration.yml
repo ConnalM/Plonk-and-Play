@@ -16,6 +16,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+      - name: FAT 8.3 SD Store slot names
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/persistent_storage/sd_slot_filename_test.cpp -o /tmp/sd-slot-filename
+          /tmp/sd-slot-filename
       - name: Saved MUG catalog unit test
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage7/mug_catalog_test.cpp -o /tmp/mug-catalog

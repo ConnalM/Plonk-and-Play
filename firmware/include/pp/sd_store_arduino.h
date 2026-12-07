@@ -11,6 +11,7 @@
 #include "core.h"
 #include "race_engine.h"
 #include "physical_sd_owner.h"
+#include "sd_slot_filename.h"
 
 namespace pp {
 
@@ -168,8 +169,7 @@ private:
     if (replaceUnreferenced && owner_.exists(target.c_str()) && !owner_.remove(target)) {
       return false;
     }
-    String temporary = target;
-    temporary += ".tmp";
+    const String temporary = path(slot, sd_slot_filename::Kind::Temporary);
     owner_.remove(temporary);
     File file = owner_.open(temporary, FILE_WRITE);
     if (!file) { Serial.printf("[P8-P1] history_store_write stage=temp_open slot=%u size=%lu\n", static_cast<unsigned>(slot), static_cast<unsigned long>(size)); return false; }
@@ -236,11 +236,16 @@ private:
     return free == 0 ? StoreHealth::Insufficient : (free <= ProvisionalLowFreeBytes ? StoreHealth::Low : StoreHealth::Healthy);
   }
 
-  String path(unsigned slot) const {
+  String path(unsigned slot, sd_slot_filename::Kind kind = sd_slot_filename::Kind::Committed) const {
+    char filename[sd_slot_filename::Capacity]{};
+    sd_slot_filename::format(filename, slot, kind);
+    return pathInRoot(filename);
+  }
+
+  String pathInRoot(const char* filename) const {
     String value(root_);
-    value += "/slot-";
-    value += String(slot);
-    value += ".bin";
+    value += '/';
+    value += filename;
     return value;
   }
   void cleanupSlotTemps() {
@@ -250,10 +255,14 @@ private:
     for (;;) {
       File file = root.openNextFile();
       if (!file) break;
-      String name = file.name();
-      const bool temporary = name.indexOf("slot-") >= 0 && name.endsWith(".bin.tmp");
+      const char* name = file.name();
+      String temporary;
+      if (!file.isDirectory() && sd_slot_filename::isTemporary(name)) {
+        const char* slash = std::strrchr(name, '/');
+        temporary = pathInRoot(slash ? slash + 1 : name);
+      }
       file.close();
-      if (temporary) (void)owner_.remove(name);
+      if (temporary.length()) (void)owner_.remove(temporary);
     }
     root.close();
   }
