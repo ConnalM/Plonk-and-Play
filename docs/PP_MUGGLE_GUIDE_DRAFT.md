@@ -13,9 +13,9 @@ With power disconnected, connect Sensor 1 to Lane 1 and Sensor 2 to Lane 2 using
 
 [Photograph: actual labelled connections and supplied power connection.]
 
-Switch on and wait for **READY**.
+Switch on Core. If you have the optional Taster, switch it on and let it connect to Core; wait for **READY**. Without a Taster, follow the Browser connection steps on page 2 and race using the Browser controls and selected start signal.
 
-### 3. PLAY — race!
+### 3. PLAY — race with the optional connected Taster!
 - Choose **LAPS** or **ENDURANCE** on the touchscreen.
 - Set the distance or duration. The factory choices are 10 laps and 5 minutes.
 - Position the cars and press **START**.
@@ -26,11 +26,11 @@ Switch on and wait for **READY**.
 
 **Need to stop?** Hold PAUSE for at least 0.7 seconds and release. Choose RESUME or ABANDON RACE.
 
-No phone, Internet, racer registration or track profile is needed for this basic two-lane installation.
+With Core and connected Taster, no phone is needed. Neither setup requires Internet, racer registration or a track profile.
 
 ---
 
-## Page 2 — Want more? Connect to Race Control.
+## Page 2 — Core-only racing or more options: connect to Race Control.
 
 ### 4. CONNECT — use your phone, tablet or computer
 

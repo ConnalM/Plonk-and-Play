@@ -1,5 +1,7 @@
 # WP8 Core build preparation
 
+**Historical preparation reference.** The independent Core has since compiled and passed bounded physical acceptance. Current source/build identity and outstanding work belong to the [Master Project Plan](MASTER_PROJECT_PLAN.md) and [Core acceptance record](CORE_SD_MUG_CATALOG_INTEGRATION.md). Earlier unproven/proposed statements below describe preparation, not current status.
+
 The recovered Arduino component is untracked and has no Git metadata. Its
 CMake manifest SHA-256 is
 `846B520B224EB4EDE376C399DBFF533F840A6575E46EACE9EB2CC0B88FCF67D6`.
