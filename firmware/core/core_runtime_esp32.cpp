@@ -1,6 +1,6 @@
 #include "pp/s4_production_role_guard.h"
 
-#if !defined(PP_S4_PRODUCTION_CORE)
+#if !defined(PP_S4_PRODUCTION_CORE) && !defined(PP_CORE_ENGINEERING_SIMULATION)
 #error "core_runtime_esp32.cpp must only be compiled as the Core role"
 #endif
 
