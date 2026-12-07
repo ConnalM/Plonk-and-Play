@@ -7,7 +7,7 @@ on:
       - acceptance/**
       - .github/workflows/pp-core-mug-catalog-integration.yml
   pull_request:
-    branches: [codex/core-runtime-bench]
+    branches: [codex/core-runtime-bench, codex/core-sd-race-history-records]
     types: [opened, synchronize, reopened]
 permissions:
   contents: read

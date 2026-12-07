@@ -13,6 +13,7 @@
 #include "pp/core_runtime_wiring.h"
 #include "pp/noticeboard.h"
 #include "pp/persistent_storage.h"
+#include "pp/controller_cycle.h"
 #include "pp/physical_sd_owner.h"
 #include "pp/sd_store_arduino.h"
 #include "pp/mug_catalog.h"
@@ -105,10 +106,8 @@ class CoreRuntime {
         memory_(storage_),
         trackConfiguration_(storage_),
         input_(bus_, inputEndpoint_, detectors_),
-        raceControl_(bus_, raceControlEndpoint_, activeSession_, &history_, &records_,
-                     &detectors_, &trackConfiguration_, &memory_, &mugCatalog_),
-        raceEngine_(bus_, raceEngineEndpoint_, activeSession_, &history_, &records_, &activeDetail_),
-        noticeboard_(raceControl_, raceEngine_, activeSession_),
+        controller_(bus_, raceControlEndpoint_, raceEngineEndpoint_, history_, records_,
+                    detectors_, trackConfiguration_, &memory_, &mugCatalog_, &activeDetail_),
         browser_(bus_, presentationEndpoint_, noticeboard_, &authority_, &history_,
                  &records_, &raceEngine_, &physicalSdOwner_, nullptr, &maintenance_,
                  &detectors_, &mugCatalog_, &raceControl_),
@@ -159,6 +158,12 @@ class CoreRuntime {
     // The independent Core bench deliberately keeps its direct P&P access
     // point while also restoring or accepting locally authorised house Wi-Fi
     // credentials. The Browser defaults remain fail-closed for other roles.
+#if defined(PP_CORE_ENGINEERING_SIMULATION)
+    fixtureRuntime_ = this;
+    browser_.setFixtureCallbacks(
+        [](uint8_t lane) { return fixtureRuntime_->passage(lane); }, nullptr,
+        [] { return fixtureRuntime_->raceControl_.armSimulatedSession(); });
+#endif
     browser_.begin(pp::BrowserInterface::NetworkMode::AccessPointAndStation);
     initialized_ = true;
   }
@@ -168,10 +173,27 @@ class CoreRuntime {
     physicalSdOwner_.setLifecycle(raceControl_.state());
     memoryModule_.tick();
     receiveConfiguration();
+#if defined(PP_CORE_ENGINEERING_SIMULATION)
+    browser_.processFixtureCommands();
+    pp::releaseSimulatedPassages(input_, pp::systemTime(), releaseA_, releaseB_);
+    // No real detector is present. Only an explicitly armed proposal may start.
+    const auto* setup = raceControl_.proposedRaceSetup();
+    raceControl_.setRequiredCapabilityAvailable(
+        raceControl_.simulatedSessionArmed() && setup &&
+        pp::requiredDetectorCapabilitiesHealthy(*setup, detectors_));
+    for (unsigned budget = 0; budget < 16 && Serial.available(); ++budget) {
+      const int key = Serial.read();
+      if (key == 'a') {
+        Serial.println(raceControl_.armSimulatedSession()
+            ? "[CORE TEST] simulation armed" : "[CORE TEST] simulation rejected");
+      } else if (key == '1' || key == '2') {
+        passage(static_cast<uint8_t>(key - '0'));
+      }
+    }
+#else
     raceControl_.setRequiredCapabilityAvailable(false);
-    raceControl_.tick(pp::systemTime());
-    input_.tick(pp::systemTime());
-    raceEngine_.tick();
+#endif
+    pp::advanceController(raceControl_, input_, raceEngine_);
     if (raceEngine_.historyEligible()) activeDetail_.drain();
     if (records_.hasPending()) {
       auto lease = sdPersistence_.storageLock();
@@ -183,6 +205,16 @@ class CoreRuntime {
   }
 
  private:
+#if defined(PP_CORE_ENGINEERING_SIMULATION)
+  inline static CoreRuntime* fixtureRuntime_ = nullptr;
+  pp::Time releaseA_ = 0;
+  pp::Time releaseB_ = 0;
+
+  bool passage(uint8_t lane) {
+    return pp::acceptSimulatedPassage(raceControl_, input_, lane, pp::systemTime(),
+                                      lane == 1 ? releaseA_ : releaseB_);
+  }
+#endif
   bool subscribe() {
     return pp::core_runtime::subscribeRuntime(
         bus_, {lifecycle_, memoryEndpoint_, inputEndpoint_, raceControlEndpoint_,
@@ -198,6 +230,14 @@ class CoreRuntime {
     }
   }
 
+  static pp::InputIdentity laneIdentity(uint8_t lane) {
+#if defined(PP_CORE_ENGINEERING_SIMULATION)
+    return pp::InputModule::simulatedDetectorIdentity(lane - 1);
+#else
+    return pp::core_runtime::UnavailableDetectorProvider::laneIdentity(lane);
+#endif
+  }
+
   void configureProposal(const pp::Configuration& configuration) {
     pp::ProposedRaceSetup setup{};
     setup.activeLanes = 2;
@@ -209,9 +249,9 @@ class CoreRuntime {
     setup.finish = setup.mode == pp::SessionMode::Endurance
                      ? pp::LapFinishBehaviour::CompleteCurrentLap
                      : pp::LapFinishBehaviour::CompleteFullRaceDistance;
-    setup.entries[0].startFinish = {pp::core_runtime::UnavailableDetectorProvider::laneIdentity(1),
+    setup.entries[0].startFinish = {laneIdentity(1),
                                     1, pp::InputRole::StartFinish};
-    setup.entries[1].startFinish = {pp::core_runtime::UnavailableDetectorProvider::laneIdentity(2),
+    setup.entries[1].startFinish = {laneIdentity(2),
                                     2, pp::InputRole::StartFinish};
     setup.entries[0].mugId = configuration.lane1MugId ? configuration.lane1MugId : 1;
     setup.entries[1].mugId = configuration.lane2MugId ? configuration.lane2MugId : 2;
@@ -237,17 +277,21 @@ class CoreRuntime {
   pp::Memory memory_;
   pp::TrackConfigurationMemory trackConfiguration_;
   pp::TrackConfiguration track_{};
+#if defined(PP_CORE_ENGINEERING_SIMULATION)
+  pp::SimulatedDetectorProvider detectors_;
+#else
   pp::core_runtime::UnavailableDetectorProvider detectors_;
+#endif
   pp::SlotHistoryStore rawHistory_{sdPersistence_};
   pp::VersionedHistoryStore history_{rawHistory_};
   pp::VersionedTrackRecordStore records_{
       sdPersistence_, pp::VersionedTrackRecordStore::Publication::Deferred};
   pp::SdActiveDetailStore activeDetail_{sdPersistence_, pp::SdActiveDetailStore::Names::FatShort};
-  pp::ActiveSessionDefinition activeSession_;
   pp::InputModule input_;
-  pp::RaceControlModule raceControl_;
-  pp::RaceEngineModule raceEngine_;
-  pp::Noticeboard noticeboard_;
+  pp::Controller controller_;
+  pp::RaceControlModule& raceControl_ = controller_.control;
+  pp::RaceEngineModule& raceEngine_ = controller_.engine;
+  pp::Noticeboard& noticeboard_ = controller_.noticeboard;
   CoreBenchMaintenance maintenance_;
   pp::BrowserInterface browser_;
   pp::MemoryModule memoryModule_;

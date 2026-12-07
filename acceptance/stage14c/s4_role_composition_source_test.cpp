@@ -151,7 +151,10 @@ int main() {
   assert(has(coreRuntime,"MaintenanceApiResult::Failed"));
   assert(has(coreRuntime,"void setup()"));
   assert(has(coreRuntime,"void loop()"));
-  assert(!has(coreRuntime,"SimulatedDetectorProvider"));
+  assert(has(coreRuntime,"#if defined(PP_CORE_ENGINEERING_SIMULATION)\n  pp::SimulatedDetectorProvider detectors_;\n#else\n  pp::core_runtime::UnavailableDetectorProvider detectors_;"));
+  assert(has(coreRuntime,"raceControl_.simulatedSessionArmed() && setup"));
+  assert(has(coreRuntime,"browser_.processFixtureCommands()"));
+  assert(has(coreCmake,"Enable the protected Core engineering input profile\" OFF"));
   assert(!has(coreRuntime,"Wp7PhysicalRacingUi"));
   assert(!has(coreRuntime,"LocalTasterAuthority"));
   assert(has(coreContract,"startPermitted"));

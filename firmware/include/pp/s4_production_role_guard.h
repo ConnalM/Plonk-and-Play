@@ -9,6 +9,9 @@
 #endif
 
 #if defined(PP_S4_PRODUCTION_CORE) || defined(PP_S4_PRODUCTION_TASTER)
+#if defined(PP_CORE_ENGINEERING_SIMULATION)
+#error "S4 production role rejects PP_CORE_ENGINEERING_SIMULATION"
+#endif
 #if defined(PP_PHASE8B_P1_TEST)
 #error "S4 production role rejects PP_PHASE8B_P1_TEST"
 #endif

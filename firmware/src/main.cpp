@@ -13,6 +13,7 @@
 #include "pp/mug_catalog.h"
 #include "pp/race_control.h"
 #include "pp/race_engine.h"
+#include "pp/controller_cycle.h"
 #include "pp/history_store.h"
 #include "pp/record_store.h"
 #include "pp/noticeboard.h"
@@ -240,28 +241,24 @@ void tasterLaneStimulus(uint8_t lane, bool active) {
   else if (lane == 2) input.setSimulatedSourceB(active);
 }
 #endif
-pp::ActiveSessionDefinition activeSession;
 const auto raceControlEndpoint=bus.attach(pp::Role::RaceControl);
-pp::RaceControlModule raceControl(bus,raceControlEndpoint,activeSession,&history,&records,&simulatedDetectorProvider,&trackConfigurationMemory,
-#if defined(PP_WP7_PHYSICAL_RACING_TEST)
-  &wp7PersistenceDiagnostics,
-#else
-  &memory,
-#endif
-#if defined(PP_PHASE8B_REAL_SD)
-  &mugCatalog
-#else
-  nullptr
-#endif
-);
 const auto raceEngineEndpoint=bus.attach(pp::Role::RaceEngine);
-pp::RaceEngineModule raceEngine(bus,raceEngineEndpoint,activeSession,&history,&records,
-#if defined(PP_PHASE8B_REAL_SD)
-  &activeDetail
+pp::Controller controller(bus, raceControlEndpoint, raceEngineEndpoint,
+                          history, records, simulatedDetectorProvider, trackConfigurationMemory,
+#if defined(PP_WP7_PHYSICAL_RACING_TEST)
+                          &wp7PersistenceDiagnostics,
 #else
-  nullptr
+                          &memory,
+#endif
+#if defined(PP_PHASE8B_REAL_SD)
+                          &mugCatalog, &activeDetail
+#else
+                          nullptr, nullptr
 #endif
 );
+auto& activeSession = controller.session;
+auto& raceControl = controller.control;
+auto& raceEngine = controller.engine;
 class CustomerMaintenanceService final : public pp::MaintenanceEndpoint {
 public:
   CustomerMaintenanceService(pp::Memory& memory, pp::HistoryStore& history,
@@ -314,7 +311,7 @@ private:
 CustomerMaintenanceService customerMaintenance(memory,history,records,raceControl);
 pp::OutputModule output{bus.attach(pp::Role::Output)};
 const auto presentationEndpoint=bus.attach(pp::Role::Presentation);
-pp::Noticeboard noticeboard(raceControl,raceEngine,activeSession);
+auto& noticeboard = controller.noticeboard;
 #if defined(PP_WP7_PHYSICAL_RACING_TEST)
 const auto tasterEndpoint=bus.attach(pp::Role::Presentation);
 pp::LocalTasterAuthority localTasterAuthority(raceControl,noticeboard,bus,tasterEndpoint,
@@ -447,9 +444,11 @@ bool browserFixturePass(uint8_t lane){
     diagnostics.log("[INPUT] fixture_pass lane=%u disposition=REJECTED reason=UNSUPPORTED_SESSION_MODE",unsigned(lane));
     return false;
   }
-  if(lane==1){input.setSimulatedSource(true);simulatedARelease=systemTime()+150000;}
-  else if(lane==2){input.setSimulatedSourceB(true);simulatedBRelease=systemTime()+150000;}
-  else { diagnostics.log("[INPUT] fixture_pass lane=%u disposition=REJECTED reason=INVALID_LANE",unsigned(lane)); return false; }
+  auto& release = lane == 1 ? simulatedARelease : simulatedBRelease;
+  if (!pp::acceptSimulatedPassage(raceControl, input, lane, systemTime(), release)) {
+    diagnostics.log("[INPUT] fixture_pass lane=%u disposition=REJECTED reason=INVALID_OR_BUSY", unsigned(lane));
+    return false;
+  }
   diagnostics.log("[INPUT] fixture_pass lane=%u disposition=SOURCE_ASSERTED mode=%u release_us=%llu",unsigned(lane),unsigned(mode),static_cast<unsigned long long>(lane==1?simulatedARelease:simulatedBRelease));
   return true;
 }
@@ -1133,8 +1132,7 @@ void loop(){
 #endif
 #if defined(PP_PHASE8B_P1_TEST) || defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
   const pp::Time fixtureNow=systemTime();
-  if(simulatedARelease&&fixtureNow>=simulatedARelease){input.setSimulatedSource(false);simulatedARelease=0;}
-  if(simulatedBRelease&&fixtureNow>=simulatedBRelease){input.setSimulatedSourceB(false);simulatedBRelease=0;}
+  pp::releaseSimulatedPassages(input, fixtureNow, simulatedARelease, simulatedBRelease);
 #endif
   // Race Control owns authoritative time boundaries.  Publish an Endurance
   // expiry before sampling a same-loop detector passage so Race Engine sees
@@ -1144,9 +1142,7 @@ void loop(){
   // required detector becomes missing, faulted or unreconciled, while leaving
   // unassigned/optional provider entries non-blocking.
   refreshRequiredDetectorReadiness();
-  raceControl.tick(systemTime());
-  input.tick(systemTime());
-  raceEngine.tick();
+  pp::advanceController(raceControl, input, raceEngine);
 #if defined(PP_WP7_PHYSICAL_RACING_TEST)
   wp7PhysicalUi.tick(systemTime());
 #endif
