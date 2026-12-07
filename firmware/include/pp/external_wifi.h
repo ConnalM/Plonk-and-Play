@@ -2,7 +2,9 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
-#if !defined(PP_CORE_BENCH_DISABLE_MDNS)
+#if defined(PP_CORE_IDF_MDNS)
+#include <mdns.h>
+#else
 #include <ESPmDNS.h>
 #endif
 #include <esp_wifi.h>
@@ -454,14 +456,17 @@ private:
   uint32_t scanNotBeforeMs_ = 0;
 
   void startMdns() {
-#if defined(PP_CORE_BENCH_DISABLE_MDNS)
-    // The isolated AP-only Core bench has no enabled ESP-IDF mDNS component.
-    // Direct SMUGLAND access remains available at the AP IP logged by begin().
-    mdnsStarted_ = false;
-    return;
+    if (mdnsStarted_ || (!apStarted_ && WiFi.status() != WL_CONNECTED)) return;
+#if defined(PP_CORE_IDF_MDNS)
+    if (mdns_init() != ESP_OK) return;
+    if (mdns_hostname_set("plonk-and-play") != ESP_OK ||
+        mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0) != ESP_OK) {
+      mdns_free();
+      return;
+    }
+    mdnsStarted_ = true;
+    Serial.printf("[WIFI] mDNS STARTED host=%s\n", MdnsHost);
 #else
-    if (mdnsStarted_) return;
-    if (!apStarted_ && WiFi.status() != WL_CONNECTED) return;
     if (MDNS.begin("plonk-and-play")) {
       MDNS.addService("http", "tcp", 80);
       mdnsStarted_ = true;

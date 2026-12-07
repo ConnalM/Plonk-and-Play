@@ -163,7 +163,7 @@ int main() {
   assert(has(coreWiring,"bool subscribeRuntime"));
   assert(has(coreWiring,"subscribed = bus.subscribe"));
   assert(has(coreCmake,"core_runtime_esp32.cpp ../src/system_time.cpp"));
-  assert(has(coreCmake,"PP_CORE_BENCH_DISABLE_MDNS=1"));
+  assert(has(coreCmake,"PP_CORE_IDF_MDNS=1"));
   assert(has(coreCmake,"-Wno-error=misleading-indentation"));
   assert(has(browser,"PP_BROWSER_AP_NETWORK"));
   assert(has(browser,"#include \"firmware_update_api.h\""));
@@ -188,8 +188,10 @@ int main() {
   assert(has(externalWifi,"if (accessPointOnly_) return;"));
   assert(has(externalWifi,"bool stationOperationsAllowed() const"));
   assert(has(externalWifi,"if (!stationOperationsAllowed()) return false;"));
-  assert(has(externalWifi,"PP_CORE_BENCH_DISABLE_MDNS"));
-  assert(has(externalWifi,"Direct SMUGLAND access remains available at the AP IP logged by begin()."));
+  assert(has(externalWifi,"mdns_hostname_set"));
+  assert(has(externalWifi,"mdns_service_add"));
+  assert(has(externalWifi,"WiFi.softAP(FactoryApSsid)"));
+  assert(has(externalWifi,"WiFi.softAPIP()"));
   assert(has(profiles,"taster-scaffold-not-linkable"));
   assert(has(profiles,"PP_WP7_ACCEPTANCE_SIMULATION"));
   assert(has(profiles,"PP_SIMULATED_RACING_TEST"));
