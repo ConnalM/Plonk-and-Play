@@ -231,6 +231,9 @@ public:
   bool persistencePending()const{return historyEligible_&&result_.sealed&&!persisted_;} bool persistenceFault()const{return historyEligible_&&(persistenceFault_||recordPersistenceFault_);}
   bool simulatedSession()const{return definition_&&definition_->simulatedSession();}
   bool recordsEligible()const{return recordEligible_;}
+  void reportRecordPersistenceFailure(Time at) {
+    latchPersistenceFault(at, true, PersistenceFailureReason::RecordObservation);
+  }
   bool historyEligible()const{return historyEligible_;}
   bool settlementSeen()const{return settlementSeen_;} bool settlementPublished()const{return settlementPublished_;}
 #if defined(PP_STAGE14C_ACCEPTANCE)

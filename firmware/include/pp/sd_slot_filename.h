@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
 
 namespace pp::sd_slot_filename {
@@ -38,3 +39,15 @@ inline bool isTemporary(const char* name) {
 }
 
 }  // namespace pp::sd_slot_filename
+
+namespace pp::sd_detail_filename {
+
+inline constexpr char Directory[] = "/pp-p1/ppactive";
+inline constexpr size_t Capacity = sizeof("ACTIVE.TFF");
+
+inline void format(char (&name)[Capacity], uint8_t entry, bool seal) {
+  std::snprintf(name, sizeof(name), "ACTIVE.%c%02X", seal ? 'S' : 'T',
+                static_cast<unsigned>(entry));
+}
+
+}  // namespace pp::sd_detail_filename

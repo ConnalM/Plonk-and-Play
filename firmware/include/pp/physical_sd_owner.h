@@ -27,6 +27,7 @@ public:
 
   class Lease final {
   public:
+    Lease() = default;
     explicit Lease(PhysicalSdOwner& owner) : owner_(&owner), held_(owner.take()) {}
     Lease(const Lease&) = delete;
     Lease& operator=(const Lease&) = delete;

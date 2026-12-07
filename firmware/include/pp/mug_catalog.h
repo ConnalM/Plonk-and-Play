@@ -125,7 +125,7 @@ public:
     // commission that older snapshot as writable authority while the newest
     // namespace is only partially observable.  Leave loaded_ false so an
     // explicit recovery/reload can retry once storage is healthy again.
-    if (readFailure) {
+    if (readFailure || firstRead == Store::ReadResult::Busy || secondRead == Store::ReadResult::Busy) {
       free(first); free(second); free(firstEntries); free(secondEntries);
       return LoadResult::StorageUnavailable;
     }

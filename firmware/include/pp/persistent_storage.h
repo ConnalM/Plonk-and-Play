@@ -133,6 +133,7 @@ public:
     return decodedOk;
   }
   uint8_t count() override{return backend_.count();}
+  bool snapshotIndex(IndexSnapshot& out) override { return backend_.snapshotIndex(out); }
   bool loadSequence(uint32_t wanted,uint8_t* bytes,size_t capacity,size_t& length,uint32_t& sequence) override {
     length=0; sequence=0; if(!bytes||capacity<sizeof(RaceEngineModule::CompletedRaceResult))return false;
     const size_t encodedCapacity=backend_.maximumPayloadBytes()>VersionedResultCodec::MaxBytes?backend_.maximumPayloadBytes():VersionedResultCodec::MaxBytes;
@@ -163,23 +164,125 @@ public:
   // successor copy; legacy slot 7 remains readable and is never migrated
   // destructively.
   static constexpr unsigned AlternateSlot=209;
-  explicit VersionedTrackRecordStore(Store&store):store_(store){}
-  bool observe(uint8_t lane,Time lap) override {
-    if(lane<1||lane>PP_MAX_ENTRIES||!lap||!ensure())return false;
-    Data candidate=data_; bool changed=false;
-    if(!candidate.pb[lane-1]||lap<candidate.pb[lane-1]){candidate.pb[lane-1]=lap;changed=true;}
-    if(!candidate.track||lap<candidate.track){candidate.track=lap;candidate.trackLane=lane;changed=true;}
-    return !changed||publish(candidate);
+  enum class Publication { Immediate, Deferred };
+  explicit VersionedTrackRecordStore(Store& store, Publication publication = Publication::Immediate)
+      : store_(store), publication_(publication) {}
+
+  bool reconstruct() {
+    OperationGuard guard(operationBusy_);
+    return guard && ensure();
   }
-  Time lanePb(uint8_t lane)override{return lane>=1&&lane<=PP_MAX_ENTRIES&&ensure()?data_.pb[lane-1]:0;}
-  Time trackRecord()override{return ensure()?data_.track:0;}
-  uint32_t era()override{return ensure()?data_.era:0;}
-  bool clearLane(uint8_t lane)override{if(lane<1||lane>PP_MAX_ENTRIES||!ensure())return false;Data candidate=data_;candidate.pb[lane-1]=0;recompute(candidate);++candidate.era;return publish(candidate);}
-  bool clearTrack()override{if(!ensure())return false;Data candidate=data_;candidate.track=0;candidate.trackLane=0;++candidate.era;return publish(candidate);}
-  bool clearAll()override{if(!ensure())return false;Data candidate=data_;for(uint8_t i=0;i<PP_MAX_ENTRIES;++i)candidate.pb[i]=0;candidate.track=0;candidate.trackLane=0;++candidate.era;return publish(candidate);}
+
+  bool observe(uint8_t lane,Time lap) override {
+    if (lane < 1 || lane > PP_MAX_ENTRIES || !lap) return false;
+    if (publication_ == Publication::Deferred) {
+      // The Core reconstructs at startup. Only the controller loop observes
+      // and drains pending improvements. An eligible lap performs no SD I/O.
+      if (!scanned_ || !metadataWritable_ || writeFault_ || !store_.available()) return false;
+      if (!pending_) pendingData_ = data_;
+      if (improve(pendingData_, lane, lap)) pending_ = true;
+      return true;
+    }
+    OperationGuard guard(operationBusy_);
+    if (!guard || !ensure() || !metadataWritable_) return false;
+    Data candidate = data_;
+    return !improve(candidate, lane, lap) || publish(candidate);
+  }
+
+  bool hasPending() const { return pending_; }
+
+  bool flushPending() {
+    if (!pending_) return true;
+    OperationGuard guard(operationBusy_);
+    if (!guard) return true;
+    pending_ = false;
+    if (store_.available() && publish(pendingData_)) return true;
+    writeFault_ = true;
+    return false;
+  }
+
+  bool snapshot(Snapshot& out) override {
+    OperationGuard guard(operationBusy_);
+    if (!guard || (publication_ == Publication::Deferred && !scanned_) || !ensure()) return false;
+    for (uint8_t i = 0; i < PP_MAX_ENTRIES; ++i) out.lanePb[i] = data_.pb[i];
+    out.trackRecord = data_.track;
+    out.era = data_.era;
+    return true;
+  }
+  Time lanePb(uint8_t lane) override {
+    Snapshot value{};
+    return lane >= 1 && lane <= PP_MAX_ENTRIES && snapshot(value) ? value.lanePb[lane-1] : 0;
+  }
+  Time trackRecord() override { Snapshot value{}; return snapshot(value) ? value.trackRecord : 0; }
+  uint32_t era() override { Snapshot value{}; return snapshot(value) ? value.era : 0; }
+  bool clearLane(uint8_t lane) override {
+    OperationGuard guard(operationBusy_);
+    if (!guard || lane < 1 || lane > PP_MAX_ENTRIES || !canClear()) return false;
+    Data candidate = data_;
+    candidate.pb[lane - 1] = 0;
+    recompute(candidate);
+    ++candidate.era;
+    return publish(candidate);
+  }
+  bool clearTrack() override {
+    OperationGuard guard(operationBusy_);
+    if (!guard || !canClear()) return false;
+    Data candidate = data_;
+    candidate.track = 0;
+    candidate.trackLane = 0;
+    ++candidate.era;
+    return publish(candidate);
+  }
+  bool clearAll() override {
+    OperationGuard guard(operationBusy_);
+    if (!guard || !canClear()) return false;
+    Data candidate{};
+    candidate.era = data_.era + 1;
+    return publish(candidate);
+  }
 private:
   struct Data{uint32_t era=1;Time pb[PP_MAX_ENTRIES]{};Time track=0;uint8_t trackLane=0;};
-  Store&store_;Data data_{};uint32_t generation_=0;unsigned activeSlot_=Slot;bool loaded_=false;
+  class OperationGuard final {
+  public:
+    explicit OperationGuard(std::atomic_flag& flag)
+        : flag_(flag), held_(!flag_.test_and_set(std::memory_order_acquire)) {}
+    ~OperationGuard() { if (held_) flag_.clear(std::memory_order_release); }
+    explicit operator bool() const { return held_; }
+  private:
+    std::atomic_flag& flag_;
+    bool held_;
+  };
+  enum class Copy { Missing, Valid, Corrupt, Unavailable, Busy };
+  Store& store_;
+  const Publication publication_;
+  Data data_{};
+  Data pendingData_{};
+  uint32_t generation_ = 0;
+  unsigned activeSlot_ = Slot;
+  bool scanned_ = false;
+  bool metadataReadable_ = false;
+  bool metadataWritable_ = false;
+  bool pending_ = false;
+  bool writeFault_ = false;
+  std::atomic_flag operationBusy_ = ATOMIC_FLAG_INIT;
+
+  bool canClear() {
+    return ensure() && metadataWritable_ && !pending_ && !writeFault_ && data_.era < UINT32_MAX;
+  }
+
+  static bool improve(Data& candidate, uint8_t lane, Time lap) {
+    bool changed = false;
+    if (!candidate.pb[lane - 1] || lap < candidate.pb[lane - 1]) {
+      candidate.pb[lane - 1] = lap;
+      changed = true;
+    }
+    if (!candidate.track || lap < candidate.track) {
+      candidate.track = lap;
+      candidate.trackLane = lane;
+      changed = true;
+    }
+    return changed;
+  }
   static uint32_t sum(const uint8_t*p,size_t n){uint32_t h=2166136261u;while(n--)h=(h^*p++)*16777619u;return h;}
   static constexpr size_t LegacyEncodedBytes=4+4+4+PP_MAX_ENTRIES*8+8+1+4;
   static constexpr size_t EncodedBytes=4+4+4+4+PP_MAX_ENTRIES*8+8+1+4;
@@ -195,30 +298,46 @@ private:
     if(!u64(out.track)||p>=size)return false;
     out.trackLane=bytes[p++];
     if(!u32(checksum))return false;
-    if(checksum!=sum(bytes,size-4)||out.era==0)return false;
+    if(checksum!=sum(bytes,size-4)||out.era==0||generation==0)return false;
     return true;
   }
   static void encode(const Data&value,uint32_t generation,uint8_t*bytes){
     size_t p=0;auto put32=[&](uint32_t v){bytes[p++]=uint8_t(v);bytes[p++]=uint8_t(v>>8);bytes[p++]=uint8_t(v>>16);bytes[p++]=uint8_t(v>>24);};auto put64=[&](uint64_t v){for(unsigned i=0;i<8;++i)bytes[p++]=uint8_t(v>>(i*8));};put32(Magic);put32(Version);put32(generation);put32(value.era);for(uint8_t i=0;i<PP_MAX_ENTRIES;++i)put64(value.pb[i]);put64(value.track);bytes[p++]=value.trackLane;put32(sum(bytes,EncodedBytes-4));
   }
-  bool readCopy(unsigned slot,uint32_t&generation,Data&out){
+  Copy readCopy(unsigned slot,uint32_t&generation,Data&out){
+    using Read = Store::ReadResult;
     uint8_t bytes[EncodedBytes]{};
-    if(store_.read(slot,bytes,sizeof(bytes))&&decode(bytes,sizeof(bytes),generation,out))return true;
-    if(slot!=Slot)return false;
-    uint8_t legacy[LegacyEncodedBytes]{};
-    if(store_.read(slot,legacy,sizeof(legacy))&&decode(legacy,sizeof(legacy),generation,out))return true;
-    return false;
+    const auto current = store_.readResult(slot, bytes, sizeof(bytes));
+    if (current == Read::Busy) return Copy::Busy;
+    if (current == Read::Failed) return Copy::Unavailable;
+    if (current == Read::Readable && decode(bytes, sizeof(bytes), generation, out)) return Copy::Valid;
+    auto legacyStatus = Read::Missing;
+    if (slot == Slot) {
+      uint8_t legacy[LegacyEncodedBytes]{};
+      legacyStatus = store_.readResult(slot, legacy, sizeof(legacy));
+      if (legacyStatus == Read::Busy) return Copy::Busy;
+      if (legacyStatus == Read::Failed) return Copy::Unavailable;
+      if (legacyStatus == Read::Readable && decode(legacy, sizeof(legacy), generation, out)) return Copy::Valid;
+    }
+    return current == Read::Missing && legacyStatus == Read::Missing ? Copy::Missing : Copy::Corrupt;
   }
-  bool ensure(){
-    if(loaded_)return store_.available();
-    loaded_=true;
-    if(!store_.available())return false;
+  bool ensure() {
+    if (!store_.available()) return false;
+    if (scanned_) return metadataReadable_;
     Data primary{},alternate{};uint32_t primaryGeneration=0,alternateGeneration=0;
-    const bool primaryValid=readCopy(Slot,primaryGeneration,primary);
-    const bool alternateValid=readCopy(AlternateSlot,alternateGeneration,alternate);
+    const auto primaryStatus = readCopy(Slot, primaryGeneration, primary);
+    const auto alternateStatus = readCopy(AlternateSlot, alternateGeneration, alternate);
+    if (primaryStatus == Copy::Busy || alternateStatus == Copy::Busy) return false;
+    const bool primaryValid = primaryStatus == Copy::Valid;
+    const bool alternateValid = alternateStatus == Copy::Valid;
     if(primaryValid&&(!alternateValid||primaryGeneration>=alternateGeneration)){data_=primary;generation_=primaryGeneration;activeSlot_=Slot;}
     else if(alternateValid){data_=alternate;generation_=alternateGeneration;activeSlot_=AlternateSlot;}
-    return true;
+    metadataReadable_ = primaryValid || alternateValid ||
+        (primaryStatus == Copy::Missing && alternateStatus == Copy::Missing);
+    metadataWritable_ = metadataReadable_ &&
+        primaryStatus != Copy::Unavailable && alternateStatus != Copy::Unavailable;
+    scanned_ = true;
+    return metadataReadable_;
   }
   bool publish(const Data&candidate){
     if(generation_==0xffffffffu)return false;

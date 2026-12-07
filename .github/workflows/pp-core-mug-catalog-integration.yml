@@ -53,7 +53,11 @@ jobs:
           python acceptance/stage7/racer_serialization_test.py
       - name: History and Track Record storage foundation
         run: |
-          for test in transactional_test production_history_test reconstruction_readiness_test track_record_ab_test; do
+          for test in transactional_test production_history_test reconstruction_readiness_test track_record_ab_test core_sd_records_test active_detail_stream_test active_detail_stream_failure_test active_detail_recovery_test; do
             g++ -std=c++17 -Wall -Wextra -Ifirmware/include "acceptance/persistent_storage/$test.cpp" -o "/tmp/$test"
             "/tmp/$test"
           done
+      - name: Frozen standalone, simulated and official race eligibility
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Ifirmware/include acceptance/archie_standalone_record_matrix_test.cpp -o /tmp/core-record-matrix
+          /tmp/core-record-matrix
