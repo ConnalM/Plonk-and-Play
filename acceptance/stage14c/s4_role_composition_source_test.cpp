@@ -154,9 +154,9 @@ int main() {
   assert(has(coreRuntime,"#if defined(PP_CORE_ENGINEERING_SIMULATION)\n  pp::SimulatedDetectorProvider detectors_;\n#else\n  pp::core_runtime::UnavailableDetectorProvider detectors_;"));
   assert(has(coreRuntime,"raceControl_.simulatedSessionArmed() && setup"));
   assert(has(coreRuntime,"browser_.processFixtureCommands()"));
-  assert(has(coreRuntime,"usb_serial_jtag_vfs_register()"));
-  assert(has(coreRuntime,"open(\"/dev/usbserjtag\", O_RDONLY | O_NONBLOCK)"));
-  assert(has(coreRuntime,"read(engineeringInputFd_, input, sizeof(input))"));
+  assert(has(coreRuntime,"usb_serial_jtag_driver_install(&config)"));
+  assert(has(coreRuntime,"engineeringInputReady_ = usb_serial_jtag_is_driver_installed()"));
+  assert(has(coreRuntime,"usb_serial_jtag_read_bytes(input, sizeof(input), 0)"));
   assert(!has(coreRuntime,"Serial.read()"));
   assert(has(coreCmake,"Enable the protected Core engineering input profile\" OFF"));
   assert(!has(coreRuntime,"Wp7PhysicalRacingUi"));

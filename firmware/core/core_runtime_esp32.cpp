@@ -9,9 +9,7 @@
 #include "esp_log.h"
 
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
-#include <fcntl.h>
-#include <unistd.h>
-#include "driver/usb_serial_jtag_vfs.h"
+#include "driver/usb_serial_jtag.h"
 #endif
 
 #include "pp/browser_interface.h"
@@ -151,16 +149,14 @@ class CoreRuntime {
     fixtureRuntime_ = this;
     // The bench uses UART0 as the primary console. COM12 is the native
     // USB Serial/JTAG peripheral, whose secondary console only mirrors output.
-#if !CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-    const auto registered = usb_serial_jtag_vfs_register();
-    if (registered != ESP_OK) {
-      ESP_LOGW("CORE", "Engineering USB input registration failed: %s", esp_err_to_name(registered));
+    if (!usb_serial_jtag_is_driver_installed()) {
+      usb_serial_jtag_driver_config_t config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+      const auto status = usb_serial_jtag_driver_install(&config);
+      if (status != ESP_OK) {
+        ESP_LOGW("CORE", "Engineering USB input unavailable: %s", esp_err_to_name(status));
+      }
     }
-#endif
-    engineeringInputFd_ = open("/dev/usbserjtag", O_RDONLY | O_NONBLOCK);
-    if (engineeringInputFd_ < 0) {
-      ESP_LOGW("CORE", "Engineering USB input unavailable");
-    }
+    engineeringInputReady_ = usb_serial_jtag_is_driver_installed();
     browser_.setFixtureCallbacks(
         [](uint8_t lane) { return fixtureRuntime_->passage(lane); }, nullptr,
         [] { return fixtureRuntime_->raceControl_.armSimulatedSession(); });
@@ -202,12 +198,12 @@ class CoreRuntime {
   inline static CoreRuntime* fixtureRuntime_ = nullptr;
   pp::Time releaseA_ = 0;
   pp::Time releaseB_ = 0;
-  int engineeringInputFd_ = -1;
+  bool engineeringInputReady_ = false;
 
   void readEngineeringKeys() {
-    if (engineeringInputFd_ < 0) return;
+    if (!engineeringInputReady_) return;
     char input[16];
-    const auto count = read(engineeringInputFd_, input, sizeof(input));
+    const int count = usb_serial_jtag_read_bytes(input, sizeof(input), 0);
     for (int i = 0; i < count; ++i) {
       const char key = input[i];
       if (key == 'a') {
