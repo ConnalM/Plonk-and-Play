@@ -44,28 +44,27 @@ integrated product owner's existing 20 MHz default is unchanged.
 - No MUG profile is created or changed by startup. Loading reads the existing
   catalogue; the normal Browser create operation is controller-authorised by
   Race Control and writes through the established catalogue transaction.
-- No firmware is flashed and no physical saved-profile write/reboot test is
-  claimed by this change.
 
-## Required verification
+## Physical acceptance and recovery
 
-Software:
-- Exact-commit independent Core cloud build.
-- Existing `mug_catalog_integration_test`,
-  `frozen_mug_history_test`, catalogue unit tests and Racer Browser contract.
-- Browser V21 regression and existing Core runtime checks.
-- Review startup handling for all `MugCatalog::LoadResult` values.
+**Bench acceptance passed on 7 December 2026.** PR #46 verified read-only card detection. PR #48 accepted a Browser-created saved Racer named `Test` as permanent ID 3. Core startup reconstructed that same entry after a power cycle. MUG 1 and MUG 2 remained ACTIVE and Race Director authority was retained.
 
-Hardware acceptance, only after the candidate is reviewed and explicitly
-approved for installation:
-- Confirm startup reports SD owner/store ready and catalogue EMPTY or
-  REMEMBERED as appropriate.
-- Create one harmless named test Racer through the controlling Browser.
-- Confirm it appears in `/racers` and remains after a power cycle.
-- Confirm archived/unknown identities remain non-selectable and are reported
-  as reconciliation states.
-- Verify no regression to the built-in Racer assignments, Browser/AP or
-  existing Core NVS configuration.
+| Item | Verified bench configuration |
+| --- | --- |
+| Core | ESP32-S3-N16R8 module on the carrier marked `2025-V1.4`, 16 MB flash and 8 MB Octal PSRAM |
+| Identification | MAC `14:C1:9F:3A:91:50`, native USB Serial/JTAG on COM12 at 115200 baud |
+| SD breakout | 3.3 V and common ground, CS GPIO10, MOSI/DI GPIO11, SCK GPIO12, MISO/DO GPIO13 |
+| SD operating point | FSPI at 4 MHz, card reported SDHC/SDXC with 15,931,539,456 bytes, firmware uses FAT 8.3 slot and staging names |
+| Browser and application | Direct `Plonk-and-Play` AP at `192.168.4.1`; `app0` at `0x10000` |
+| Installed firmware | `8896d0afc01957e80cfd134c122fbe2a87067a37`, 1,257,728 bytes, readback SHA-256 `3cd401c9bdf73ad271cc75bcfa7d60421dcfac299a6a9c4299500a01c63b865a` |
 
-The read-only SD diagnostic pass proves card initialisation at 4 MHz; it does
-not prove this catalogue integration or persistent write/reconstruction path.
+The combined Core development baseline is `f40e0d5dc22b3881ab87380b0d0c9d67d5200a63` before the documentation and CI checkpoint. Its tree matches the installed image's source tree. The independent Core bench acceptance does not extend to a production carrier, real detectors, a wireless Taster, History or Track Records.
+
+The local recovery folder `%USERPROFILE%\Documents\P&P Backups\2026-12-07-Core-PR46-PR48` holds the accepted PR #46 and PR #48 applications, the earlier Racers and PR #48 rollback images, the installed SDK and partition configuration, and filtered COM12 and catalogue evidence. The recovery manifest records the length and SHA-256 of each retained file. The original evidence and firmware images are retained separately.
+
+- [PR #46 detection evidence](https://github.com/ConnalM/Plonk-and-Play/pull/46#issuecomment-7462126908)
+- [PR #48 creation and power-cycle evidence](https://github.com/ConnalM/Plonk-and-Play/pull/48#issuecomment-7488661730)
+- [Exact accepted Core build and catalogue regressions](https://github.com/ConnalM/Plonk-and-Play/actions/runs/47837808185)
+- [Browser Chromium](https://github.com/ConnalM/Plonk-and-Play/actions/runs/47837808216) and [S4 host contracts](https://github.com/ConnalM/Plonk-and-Play/actions/runs/47837808139)
+
+Archived and unknown Racer rejections have host coverage. Their physical verification and broader hardware qualification remain open. See the [next storage increment](CORE_SD_HISTORY_TRACK_RECORDS_PLAN.md).

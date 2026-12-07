@@ -1,7 +1,13 @@
 name: Core saved Racer catalogue integration
 on:
+  push:
+    branches: [codex/core-runtime-bench]
+    paths:
+      - firmware/**
+      - acceptance/**
+      - .github/workflows/pp-core-mug-catalog-integration.yml
   pull_request:
-    branches: [codex/core-sd-detect-diagnostic]
+    branches: [codex/core-runtime-bench]
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
@@ -9,13 +15,13 @@ jobs:
   build:
     uses: ConnalM/Plonk-and-Play/.github/workflows/pp-core-linux-build.yml@53b5168b3bfb91c90ec5c982dc3bccd496136ded
     with:
-      source_sha: ${{ github.event.pull_request.head.sha }}
+      source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
   mug-host-regressions:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: FAT 8.3 SD Store slot names
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/persistent_storage/sd_slot_filename_test.cpp -o /tmp/sd-slot-filename
@@ -40,3 +46,14 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror acceptance/stage14c/s4_role_composition_source_test.cpp -o /tmp/core-role-composition
           /tmp/core-role-composition
+      - name: Core Wi-Fi scan state and Racer serialization
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread -Ifirmware/include acceptance/stage15/wifi_scan_state_test.cpp -o /tmp/wifi-scan-state
+          /tmp/wifi-scan-state
+          python acceptance/stage7/racer_serialization_test.py
+      - name: History and Track Record storage foundation
+        run: |
+          for test in transactional_test production_history_test reconstruction_readiness_test track_record_ab_test; do
+            g++ -std=c++17 -Wall -Wextra -Ifirmware/include "acceptance/persistent_storage/$test.cpp" -o "/tmp/$test"
+            "/tmp/$test"
+          done
