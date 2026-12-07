@@ -19,6 +19,18 @@ Every known requirement or unresolved obligation must have exactly one dispositi
 
 No separate Stage/WP/gap list may become a competing execution plan. The owner-approved documentation structure (19 November 2026) requires all outstanding work, including later-v1 obligations and v2 candidates, to have a single home in this plan. Record release disposition, WP/dependency, priority, owner and status for each item as applicable; reference the governing design and acceptance criteria rather than restating them. The deferred post-v1 register below is not a commitment to ship any particular v2 feature.
 
+### Mandatory Definition of Done — documentation and design gate
+
+Applies to every PR, including fixes, documentation-only work and intermediate increments. Before closure, Al records and Archie independently checks:
+
+1. Governing Constitution, System Requirements and Design Specification clauses affected; no silent design change. Owner approval and canonical design amendment are required for changed product behaviour or architecture.
+2. Master Project Plan disposition and evidence links updated in the same increment, or an explicit reviewed explanation why no delivery status changed. Distinguish source/host/build evidence from physical acceptance; do not close a wider gate on narrow evidence.
+3. Check existing documents before adding one. Classify each added or changed document as governing, supporting, evidence or superseded. Supporting documents reference canonical requirements and the sole backlog; they must not create competing requirements or roadmaps.
+4. Reconcile affected contradictory/stale statements, retire superseded material with canonical links, and preserve historical evidence. Record unresolved conflicts under DOC-01, with owner, scope and next action.
+5. Record exact candidate, test results, outstanding obligations and relevant rollback evidence. Archie verifies documentation and software before approving closure. A CI pass is necessary where applicable, not proof of semantic compliance.
+
+Use the repository PR template and documentation gate. A missing declaration or failed check blocks closure; an honest N/A with rationale is allowed when genuinely inapplicable. Do not ask Connal to perform routine documentation reconciliation. Archie owns continuing enforcement; the residual repository-wide audit remains DOC-01, not a separate backlog. Apply this rule to the active Core development branch and carry it into the final integration baseline.
+
 ### Development rhythm
 
 **Frozen behaviour/product decision → implementation + automated tests → PC/Wokwi integration → semantic review → software gate → one hardware candidate → concentrated hardware validation.**
