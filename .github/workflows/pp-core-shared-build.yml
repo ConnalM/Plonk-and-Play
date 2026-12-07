@@ -54,7 +54,7 @@ jobs:
           (p/'partitions_16mb.csv').write_bytes(csv)
           core = Path.cwd()/'firmware/core'
           deps = Path(os.environ['RUNNER_TEMP'])/'pp-components'
-          (p/'CMakeLists.txt').write_text(f'cmake_minimum_required(VERSION 3.16)\nset(CMAKE_NINJA_FORCE_RESPONSE_FILE ON CACHE BOOL "Force response files" FORCE)\nset(ENV{{IDF_TARGET}} esp32s3)\nset(EXTRA_COMPONENT_DIRS "{core}" "{deps}")\ninclude($ENV{{IDF_PATH}}/tools/cmake/project.cmake)\nproject(pp_core_config)\n')
+          (p/'CMakeLists.txt').write_text(f'cmake_minimum_required(VERSION 3.16)\nset(CMAKE_NINJA_FORCE_RESPONSE_FILE ON CACHE BOOL "Force response files" FORCE)\nset(ENV{{IDF_TARGET}} esp32s3)\nset(EXTRA_COMPONENT_DIRS "{core}" "{deps}")\ninclude($ENV{{IDF_PATH}}/tools/cmake/project.cmake)\nproject(pp_core_config)\nidf_component_get_property(arduino_lib arduino COMPONENT_LIB)\ntarget_link_libraries(${{arduino_lib}} PUBLIC idf::mdns)\n')
           (p/'main/CMakeLists.txt').write_text('idf_component_register()\n')
           print('Verified owner SDK config (canonical LF) and exact partition CSV; standalone Core wrapper prepared.')
           PY
