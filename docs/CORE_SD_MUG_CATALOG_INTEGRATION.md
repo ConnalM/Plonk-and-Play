@@ -18,8 +18,7 @@ Startup order:
 1. Start the existing Core NVS store.
 2. Set the SD owner's lifecycle from Race Control and mount the physical card.
 3. Start the shared SD Store. Create its directory on first use, require a
-   readable directory, and preserve temporary slot files left by other
-   consumers of the shared namespace.
+   readable directory, and follow the configured temporary-file cleanup scope.
 4. Load the MUG catalogue. `EMPTY` is a valid first-use state;
    `CORRUPT`, `NO_MEMORY` and `UNAVAILABLE` must not be treated as empty.
 5. Report the outcome on the ESP-IDF console captured by COM12. Browser
@@ -68,3 +67,12 @@ The local recovery folder `%USERPROFILE%\Documents\P&P Backups\2026-12-07-Core-P
 - [Browser Chromium](https://github.com/ConnalM/Plonk-and-Play/actions/runs/47837808216) and [S4 host contracts](https://github.com/ConnalM/Plonk-and-Play/actions/runs/47837808139)
 
 Archived and unknown Racer rejections have host coverage. Their physical verification and broader hardware qualification remain open. See the [next storage increment](CORE_SD_HISTORY_TRACK_RECORDS_PLAN.md).
+
+
+## Accepted evidence — 7 December 2026
+
+- [PR #46](https://github.com/ConnalM/Plonk-and-Play/pull/46): SD detection at 4 MHz, CS GPIO10, MOSI GPIO11, SCK GPIO12, MISO GPIO13, 3.3 V bench supply; merged into Core bench baseline.
+- [PR #48](https://github.com/ConnalM/Plonk-and-Play/pull/48): merged into Core bench baseline as `f40e0d5dc22b3881ab87380b0d0c9d67d5200a63`. Installed candidate `8896d0afc01957e80cfd134c122fbe2a87067a37`, [build artifact](https://github.com/ConnalM/Plonk-and-Play/actions/runs/47837808185/artifacts/16066983799), 1,257,728 bytes, SHA-256 `3cd401c9bdf73ad271cc75bcfa7d60421dcfac299a6a9c4299500a01c63b865a`; app0-only readback matched, rollback retained.
+- Browser draft loss and stale-list defects corrected; creation result shown inline. FAT 8.3 temporary filename corrected to `slot-212.tmp`; committed filenames unchanged. Exact-commit build, host catalogue/authority/history/filename/Browser checks, S4 and Chromium passed.
+- [Physical acceptance](https://github.com/ConnalM/Plonk-and-Play/pull/48#issuecomment-7488661730): new Core MAC `14:C1:9F:3A:91:50`, COM12; empty catalogue, built-ins ACTIVE; controlling Browser created Test / ID 3, accepted by Race Control, reconstructed after verified power cycle. Existing Race Director retained.
+- Physical archived/unknown selection, absent/corrupt card, interrupted writes, wider recovery and full production qualification are not claimed. Remaining delivery obligations are governed only by the Master Project Plan.
