@@ -110,12 +110,13 @@ class CoreRuntime {
                     detectors_, trackConfiguration_, &memory_, &mugCatalog_, &activeDetail_),
         browser_(bus_, presentationEndpoint_, noticeboard_, &authority_, &history_,
                  &records_, &raceEngine_, &physicalSdOwner_, nullptr, &maintenance_,
-                 &detectors_, &mugCatalog_, &raceControl_),
+                 &detectors_, &mugCatalog_, &raceControl_, &presentationPreferences_),
         memoryModule_(bus_, memoryEndpoint_, memory_) {}
 
   void begin() {
     Serial.begin(115200);
     storage_.begin();
+    (void)presentationPreferences_.load();
     physicalSdOwner_.setLifecycle(raceControl_.state());
     const bool physicalSdReady = physicalSdOwner_.begin();
     const bool sdStoreReady = sdPersistence_.begin(
@@ -276,6 +277,8 @@ class CoreRuntime {
   pp::MugCatalog mugCatalog_{sdPersistence_};
   pp::Memory memory_;
   pp::TrackConfigurationMemory trackConfiguration_;
+  pp::TasterPresentationPreferencesMemory presentationPreferencesMemory_{storage_};
+  pp::TasterPresentationPreferencesController presentationPreferences_{presentationPreferencesMemory_};
   pp::TrackConfiguration track_{};
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
   pp::SimulatedDetectorProvider detectors_;
