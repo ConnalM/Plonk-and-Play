@@ -1,0 +1,30 @@
+name: Documentation closure gate
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  declarations:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify closure declarations
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          body = os.environ.get("PR_BODY", "")
+          labels = ["Design clauses", "Owner approval / design change", "Master plan disposition",
+                    "Documentation classification / supersession", "Conflicts / DOC-01",
+                    "Acceptance / rollback evidence"]
+          missing = []
+          for label in labels:
+              match = re.search(r"^\s*-\s*" + re.escape(label) + r":\s*([^\n]*)$", body, re.M)
+              if not match or not match.group(1).strip() or match.group(1).strip().lower() in {"n/a", "na", "none", "tbd", "todo", "-"}:
+                  missing.append(label)
+          if missing:
+              print("Missing substantive declarations: " + ", ".join(missing))
+              sys.exit(1)
+          print("Declarations present; independent semantic review is still required.")
+          PY

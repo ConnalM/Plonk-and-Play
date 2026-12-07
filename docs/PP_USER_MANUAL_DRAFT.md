@@ -4,7 +4,7 @@
 
 *Plonk. Plug. Play.*
 
-Welcome to Plonk & Play (P&P), a slot-car racing system designed to get you racing quickly and give you more control when you want it. You can run a straightforward two-lane race on the built-in touchscreen or use Race Control on a phone, tablet or computer for more choices and race records. You do not need an Internet connection to race.
+Welcome to Plonk & Play (P&P), a slot-car racing system designed to get you racing quickly and give you more control when you want it. You can run a straightforward two-lane race using the optional wireless Taster connected to Core or use Race Control on a phone, tablet or computer for more choices and race records. You do not need an Internet connection to race.
 
 **About this draft:** The instructions describe the approved V1 product design, not a claim that the current test firmware implements every feature. Editorial verification notes are collected at the end. Customer-facing terminology follows the provisional governing specification: Integrated Display (Taster), Racer (MUG), Race Control (SMUGLAND). Final packaging terminology remains subject to owner approval.
 
@@ -24,12 +24,12 @@ Welcome to Plonk & Play (P&P), a slot-car racing system designed to get you raci
 
 ## 1. Meet P&P
 
-P&P measures the progress of slot cars as they pass the track sensors. The P&P unit runs the race and calculates the timing and results. The screen on the unit and any connected Browser show information from that same race.
+P&P measures the progress of slot cars as they pass the track sensors. The P&P unit runs the race and calculates the timing and results. The optional connected Taster and any connected Browser show information from that same race.
 
 | Part | What it does |
 |---|---|
-| P&P unit | Controls the race, receives detector signals and manages timing and results. |
-| Integrated Display (Taster) | Built-in colour touchscreen; lets you run basic races without another device. |
+| Core (required) | Controls the race, receives detector signals and manages timing and results. |
+| Integrated Display (Taster) | Optional wireless colour touchscreen; lets you run basic races with Core without a Browser. |
 | Track sensors | Detect the cars passing the relevant points on the track. |
 | Race Control (SMUGLAND) | Browser interface for race setup, control, viewing and settings. |
 | Removable storage | Supports persistent results and other saved information on the specified installation. |
@@ -44,7 +44,7 @@ Use the illustrated MUGGLE Guide supplied with P&P for the physical arrangement.
 
 1. **PLONK:** Position the two sensors in their recommended positions before the Start/Finish line, one for each lane.
 2. **PLUG:** With the equipment switched off, connect Sensor 1 for Lane 1 and Sensor 2 for Lane 2 using the labelled connections. Connect the specified P&P power supply.
-3. Switch on and wait for **READY**.
+3. Switch on Core. If you have the optional Taster, switch it on and let it connect to Core; wait for **READY**. For Core-only operation, connect the Browser as in Chapter 5 and use its race setup and selected start signal instead of the touchscreen steps below.
 4. Leave **LAPS** selected and the factory distance of 10 laps, or select your preferred distance.
 5. Put both cars in their proper starting positions. Press **START**.
 6. Wait until the five red start lights turn green, then race.
@@ -79,7 +79,7 @@ If a sensor is missing or a required function is unavailable, correct the connec
 
 ### 4.1 Before the race
 
-The touchscreen is designed for uncomplicated two-lane racing.
+The optional touchscreen, connected to Core, is designed for uncomplicated two-lane racing.
 
 | Control | Purpose |
 |---|---|
@@ -114,7 +114,7 @@ The finish information remains visible until you choose **RACE AGAIN**. This pre
 
 ### 4.5 When a Browser takes control
 
-When Race Control becomes the controlling Browser, the Integrated Display changes to a supporting display rather than being a second race controller. Local race-control requests are disabled while that Browser holds control. If control returns to the unit, the local controls become available again where appropriate. You do not need to restart the race just because a Browser connects or disconnects.
+When Race Control becomes the controlling Browser, the Integrated Display changes to a supporting display rather than being a second race controller. Local race-control requests are disabled while that Browser holds control. If control returns to the connected Taster, the local controls become available again where appropriate. You do not need to restart the race just because a Browser connects or disconnects.
 
 [Screen references required: READY, countdown, RACING, PAUSED, FINISHED and Browser-controlled display.]
 
@@ -206,7 +206,7 @@ Timed Stage is a required V1 racing mode. Its approved design supports ordered s
 
 ### 6.6 Drag — V1 release chapter pending
 
-Basic V1 Drag uses a single lane with two sensors, one for Start and one for Finish; the approved design includes staging, the Christmas Tree, reaction and elapsed time, false starts and results. **Editorial checkpoint:** insert exact customer instructions only once Gina's consolidated Drag design passes final review and real firmware/sensors have passed physical tests. Dual-beam and REU-dependent specialist functions are not part of basic V1.
+Basic V1 Drag uses a single lane with two sensors, one for Start and one for Finish; the approved design includes staging, the Christmas Tree, reaction and elapsed time, false starts and results. **Editorial checkpoint:** insert exact customer instructions after the [frozen Drag design](https://github.com/ConnalM/Plonk-and-Play/issues/2#issuecomment-7085705598) has been implemented and real firmware/sensors have passed physical tests. Dual-beam and REU-dependent specialist functions are not part of basic V1.
 
 ## 7. Results, History and records
 
@@ -329,7 +329,7 @@ Timed Practice, specialist dual-beam or REU-dependent Drag functions, and additi
 | Term | Meaning |
 |---|---|
 | P&P | Plonk & Play, the racing system. |
-| Integrated Display / Taster | Built-in touchscreen for simple standalone races or auxiliary viewing. |
+| Integrated Display / Taster | Optional wireless touchscreen connected to Core for simple standalone races or auxiliary viewing. |
 | Race Control / SMUGLAND | Browser interface used to control and view P&P. |
 | Racer / MUG | Person racing; MUG also appears in historical project terminology for user interfaces. |
 | SMUG | Historical P&P term for the controlling user/interface. |

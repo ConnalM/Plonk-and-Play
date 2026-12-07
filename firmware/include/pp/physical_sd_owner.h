@@ -57,6 +57,9 @@ public:
     bool held_ = false;
   };
 
+  explicit PhysicalSdOwner(uint32_t spiFrequency = SpiFrequency)
+      : spiFrequency_(spiFrequency ? spiFrequency : SpiFrequency) {}
+
   Lease lock() { return Lease(*this); }
 
   bool begin() {
@@ -132,13 +135,14 @@ private:
     Serial.printf("[P8-P1] SD owner mount begin cs=%d mosi=%d sck=%d miso=%d\n",
                   CsPin, MosiPin, SckPin, MisoPin);
     spi_.begin(SckPin, MisoPin, MosiPin, CsPin);
-    mounted_ = SD.begin(CsPin, spi_, SpiFrequency);
+    mounted_ = SD.begin(CsPin, spi_, spiFrequency_);
     health_ = mounted_ ? Health::Mounted : Health::Unavailable;
     Serial.printf("[P8-P1] SD owner mount %s\n", mounted_ ? "OK" : "FAILED");
     return mounted_;
   }
 
   SPIClass spi_{FSPI};
+  const uint32_t spiFrequency_;
   SemaphoreHandle_t mutex_ = nullptr;
   volatile bool mounted_ = false;
   volatile Health health_ = Health::Unavailable;
