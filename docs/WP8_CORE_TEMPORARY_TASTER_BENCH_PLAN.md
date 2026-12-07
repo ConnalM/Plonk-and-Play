@@ -1,6 +1,8 @@
 # WP8 Core temporary touchscreen-board bench plan
 
-## Status
+**SUPERSEDED as an active bench plan (7 December 2026).** The independent Core is available and physically accepted for SD/Racer storage. Retain this historical contingency only; do not flash the accepted Taster for Core work. See [Master Project Plan](MASTER_PROJECT_PLAN.md) and [accepted Core checkpoint](CORE_SD_MUG_CATALOG_INTEGRATION.md).
+
+## Historical status
 
 Preparation and restoration plan only: no ESP configuration, build, image,
 flash, COM/SD access or hardware action is authorised by this document. The
