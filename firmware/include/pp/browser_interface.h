@@ -2,6 +2,9 @@
 #include <WiFi.h>
 #include <esp_http_server.h>
 #include <esp_system.h>
+#if defined(PP_CORE_BENCH_MUG_TRACE)
+#include <esp_log.h>
+#endif
 #include <stdlib.h>
 #include <stdarg.h>
 #include <atomic>
@@ -2454,6 +2457,9 @@ private:
     BrowserInterface* browser=instance(); const uint64_t owner=client(request);
     char name[MugCatalog::MaxNameBytes+1]{};
     if (!mugNameFromBody(request,name,sizeof(name))) {
+#if defined(PP_CORE_BENCH_MUG_TRACE)
+      ESP_LOGI("CORE MUG", "create rejected before Race Control: invalid request body");
+#endif
       httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"MUG name required");
       trace.complete(ESP_ERR_INVALID_ARG); return ESP_FAIL;
     }
@@ -2469,7 +2475,14 @@ private:
              result==MugCreateResult::Accepted?"true":"false",
              mugCreateResultText(result),static_cast<unsigned long>(id));
     httpd_resp_set_status(request,status); httpd_resp_set_type(request,"application/json");
-    const esp_err_t sent=httpd_resp_sendstr(request,json); trace.complete(sent); return sent;
+    const esp_err_t sent=httpd_resp_sendstr(request,json);
+#if defined(PP_CORE_BENCH_MUG_TRACE)
+    ESP_LOGI("CORE MUG", "create reached_race_control=%s result=%s id=%lu response=%s",
+             browser->mugAuthority_ ? "yes" : "no", mugCreateResultText(result),
+             static_cast<unsigned long>(id), esp_err_to_name(sent));
+#endif
+    trace.complete(sent);
+    return sent;
   }
   static esp_err_t practiceSummaryRoute(httpd_req_t* request){
     RequestTrace trace(instance(), "/practice-summary");client(request);BrowserInterface* browser=instance();char* json=static_cast<char*>(malloc(2048));size_t length=0;if(!json){httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"practice summary buffer unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL;}if(!serializePracticeSummary(browser->noticeboard_.practiceSummary(),json,2048,length)){free(json);httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"practice summary unavailable");trace.complete(ESP_ERR_INVALID_SIZE);return ESP_FAIL;}httpd_resp_set_type(request,"application/json");httpd_resp_set_hdr(request,"Cache-Control","no-store");const esp_err_t sent=httpd_resp_sendstr(request,json);free(json);trace.complete(sent);return sent;

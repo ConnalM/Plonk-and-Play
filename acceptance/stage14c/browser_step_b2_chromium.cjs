@@ -6,6 +6,8 @@ const { chromium } = require('playwright');
 
 const root = path.resolve(__dirname, '..', '..');
 const html = fs.readFileSync(path.join(root, 'firmware', 'browser', 'normal_browser.html'), 'utf8');
+const generated = fs.readFileSync(path.join(root, 'firmware', 'include', 'pp', 'normal_browser_page.inc'), 'utf8');
+const firmwareHtml = generated.match(/R"PPHTML\(([\s\S]*)\)PPHTML";\s*$/)[1];
 const evidence = path.join(__dirname, 'evidence', 'browser-step-b2');
 fs.mkdirSync(evidence, { recursive: true });
 
@@ -40,11 +42,25 @@ async function mockedPage(browser, viewport, model) {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     const json = body => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
-    if (pathname === '/') return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+    if (pathname === '/') return route.fulfill({ status: 200, contentType: 'text/html', body: model.useFirmwareHtml ? firmwareHtml : html });
     if (pathname === '/events') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'event: heartbeat\ndata: {}\n\n' });
     if (request.method() === 'POST') {
       model.posts.push({ pathname, method: request.method() });
       if (pathname.startsWith('/request/')) model.writes.push({ pathname, method: request.method() });
+      if (pathname === '/request/mug/create') {
+        const submitted = JSON.parse(request.postData() || '{}');
+        model.createBodies.push(submitted);
+        if (!context(model).isMaster) return route.fulfill({
+          status: 403, contentType: 'application/json', body: JSON.stringify({ accepted: false, result: 'PERMISSION_DENIED' }),
+        });
+        if (model.mugStorageUnavailable) return route.fulfill({
+          status: 503, contentType: 'application/json', body: JSON.stringify({ accepted: false, result: 'STORAGE_UNAVAILABLE' }),
+        });
+        model.racers.racers.push({ id: 3, builtin: false, name: submitted.name });
+        return route.fulfill({
+          status: 202, contentType: 'application/json', body: JSON.stringify({ accepted: true, result: 'ACCEPTED', id: 3 }),
+        });
+      }
       if (pathname === '/request/taster/preferences') {
         if (model.preferenceFailure) return json({ accepted: false, result: 'Storage unavailable' });
         model.preferences = JSON.parse(request.postData() || '{}');
@@ -141,6 +157,55 @@ async function assertTasterPresentation(browser, viewport) {
   await page.close();
 }
 
+async function assertSavedRacerCreation(browser) {
+  const model = {
+    revision: 7, posts: [], writes: [], trackRequests: 0, racerRequests: 0,
+    useFirmwareHtml: true, racers: fullRacers(''), createBodies: [],
+  };
+  const { page, errors } = await mockedPage(browser, { width: 1024, height: 768 }, model);
+  const name = 'PR48 Persistence Test';
+  const field = page.locator('#newMugName');
+  const create = page.getByRole('button', { name: 'Create named MUG' });
+  const output = page.locator('#mugCreateStatus');
+  const openRacers = async () => {
+    await page.locator('#racersNav').click();
+    await page.getByRole('heading', { name: 'Saved racers' }).waitFor();
+  };
+  const poll = () => page.evaluate(async () => { await window.poll('reconnect'); });
+
+  await page.locator('#setupNav').click();
+  await field.fill(name);
+  model.revision++;
+  await poll();
+  assert.equal(await field.inputValue(), name, 'proposal refresh discarded the typed Racer name');
+  model.isMaster = false;
+  await poll();
+  assert.equal(await create.isDisabled(), true, 'the spectator can create a Racer');
+  assert.equal(await field.inputValue(), name, 'authority loss discarded the typed Racer name');
+  assert.equal(model.createBodies.length, 0);
+  model.isMaster = true;
+  await poll();
+
+  // Prime the catalogue at the same proposal revision used after creation.
+  await openRacers();
+  await page.locator('#setupNav').click();
+  model.mugStorageUnavailable = true;
+  await create.click();
+  await page.waitForFunction(() => document.querySelector('#mugCreateStatus')?.textContent.includes('Storage is unavailable'));
+  assert.equal(await field.inputValue(), name, 'storage rejection discarded the typed Racer name');
+  model.mugStorageUnavailable = false;
+  await create.click();
+  await page.waitForFunction(() => document.querySelector('#mugCreateStatus')?.textContent === 'MUG 3 created.');
+  await poll();
+  assert.equal(await output.innerText(), 'MUG 3 created.', 'poll removed the create acknowledgement');
+  await openRacers();
+  await page.locator('#app').getByText(name, { exact: true }).waitFor();
+  assert.deepEqual(model.createBodies, [{ name }, { name }]);
+  assert.deepEqual(model.writes.map(write => write.pathname), ['/request/mug/create', '/request/mug/create']);
+  assertNoUnexpectedErrors(errors, 'saved-Racer Browser exception');
+  await page.close();
+}
+
 function assertNoUnexpectedErrors(errors, label) {
   const unexpected = errors.filter(error => !/Failed to load resource: the server responded with a status of 503 \(Service Unavailable\)/.test(error));
   assert.deepEqual(unexpected, [], label);
@@ -219,8 +284,9 @@ function assertNoUnexpectedErrors(errors, label) {
     assert.match(await delayedPage.page.locator('#app').innerText(), /Saved racers/);
     assertNoUnexpectedErrors(delayedPage.errors, 'in-flight navigation browser exception');
     await delayedPage.page.close();
+    await assertSavedRacerCreation(browser);
   } finally {
     await browser.close();
   }
-  console.log('V21 Chromium PASS: desktop/tablet/mobile Track and Racers plus C1 preferences, read-only routes, errors/retry, draft preservation, revision invalidation and in-flight navigation');
+  console.log('V21 Chromium PASS: desktop/tablet/mobile Track and Racers plus C1 preferences, read-only routes, errors/retry, draft preservation, revision invalidation, in-flight navigation and saved Racer creation');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
