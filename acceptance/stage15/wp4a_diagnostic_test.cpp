@@ -22,8 +22,13 @@ public:
 
   StorageResult begin(ControllerEpoch) override {
     if (!available) return StorageResult::Unavailable;
-    if (!reservation.reserve(boundaries, last, boundaries.virgin()))
+    const bool cleanInitialization = boundaries.virgin() &&
+        (!streamExists || legacyStream);
+    if (!reservation.reserve(boundaries, last, cleanInitialization))
       return StorageResult::Corrupt;
+    if (legacyStream) legacyUncertain = true;
+    streamExists = true;
+    legacyStream = false;
     floor = reservation.floor();
     open = true;
     health = (recoveredBackup || legacyUncertain) ? StorageHealth::Degraded
@@ -74,11 +79,16 @@ public:
       health = StorageHealth::Degraded;
       return StorageResult::Corrupt;
     }
-    if (!reservation.reserve(boundaries, last, boundaries.virgin())) {
+    const bool cleanInitialization = boundaries.virgin() &&
+        (!streamExists || legacyStream);
+    if (!reservation.reserve(boundaries, last, cleanInitialization)) {
       health = StorageHealth::Degraded;
       lastFailure = FailureReason::CorruptRecord;
       return StorageResult::Corrupt;
     }
+    if (legacyStream) legacyUncertain = true;
+    streamExists = true;
+    legacyStream = false;
     floor = reservation.floor();
     open = true;
     health = (recoveredBackup || legacyUncertain) ? StorageHealth::Degraded
@@ -97,6 +107,8 @@ public:
   bool available = true;
   bool recoveredBackup = false;
   bool legacyUncertain = false;
+  bool streamExists = false;
+  bool legacyStream = false;
   std::vector<Item> items;
   bool open = false;
   bool failWrites = false;
@@ -168,7 +180,8 @@ int main() {
   if (late.tryAppend(record(normal, 4), sequence) != RecorderResult::Fault) return 14;
   lateStorage.available = true;
   lateStorage.last = 41;
-  lateStorage.legacyUncertain = true;
+  lateStorage.streamExists = true;
+  lateStorage.legacyStream = true;
   if (!late.recoverStorage() || !late.status(normal) || normal.nextSequence != 41 ||
       normal.droppedRecords != 1 || !normal.evidenceIncomplete ||
       normal.lastFailure != FailureReason::LegacyMigration) return 15;
@@ -178,6 +191,11 @@ int main() {
   // Restoring an older record backup cannot move the durable sequence
   // watermark backwards: the next boot skips the previously reserved range.
   lateStorage.last = 40;
+  lateStorage.items.clear();
+  DurableTestStorage::Item olderBackup{};
+  olderBackup.envelope.controllerEpoch = epoch;
+  olderBackup.envelope.sequence = 40;
+  lateStorage.items.push_back(olderBackup);
   lateStorage.recoveredBackup = true;
   if (!late.recoverStorage()) return 17;
   if (late.tryAppend(record(normal, 6), sequence) != RecorderResult::Accepted ||
@@ -186,6 +204,9 @@ int main() {
       normal.storage != StorageHealth::Degraded) return 19;
 
   lateStorage.last = 41; // older backup restored again
+  lateStorage.items.clear();
+  olderBackup.envelope.sequence = 41;
+  lateStorage.items.push_back(olderBackup);
   ProductionDiagnosticRecorder cold(lateStorage);
   if (!cold.beginNormal(ControllerEpoch{43}, client) || !cold.status(normal) ||
       !normal.evidenceIncomplete) return 20;
@@ -201,5 +222,12 @@ int main() {
   if (cold.tryAppend(record(normal, 8), sequence) != RecorderResult::Dropped) return 23;
   if (!cold.status(normal) || !normal.evidenceIncomplete ||
       normal.lastFailure != FailureReason::SequenceReservationUnavailable) return 24;
+
+  // A v2 stream whose reservation metadata has vanished is not virgin media
+  // and must never be silently reinitialised above a partial records file.
+  DurableTestStorage missingMetadata;
+  missingMetadata.streamExists = true;
+  ProductionDiagnosticRecorder noSilentReset(missingMetadata);
+  if (noSilentReset.beginNormal(ControllerEpoch{44}, client)) return 25;
   return 0;
 }
