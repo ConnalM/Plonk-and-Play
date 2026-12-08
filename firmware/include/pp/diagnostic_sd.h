@@ -48,13 +48,13 @@ public:
         owner_(owner) {}
 
   StorageResult begin(ControllerEpoch epoch) override {
-    const bool hadDiagnosticFiles = !owner_.missing(filePath_) || !owner_.missing(backupPath_) || !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_);
     if (!epoch.valid())
       return fail(StorageResult::Invalid, FailureReason::InvalidRequest);
     epoch_ = epoch;
     auto lease = owner_.lock();
     if (!lease || !owner_.available())
       return fail(StorageResult::Unavailable, FailureReason::BackendUnavailable);
+    const bool hadDiagnosticFiles = !owner_.missing(filePath_) || !owner_.missing(backupPath_) || !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_);
     closeReadCursor();
     mounted_ = true;
     owner_.mkdir(rootPath_);
