@@ -79,7 +79,10 @@ public:
     SequenceBoundaryStore boundaryStore(*this);
     const auto a = boundaryStore.read(0);
     const auto b = boundaryStore.read(1);
-    const bool metadataVirgin = a.state == BoundaryState::Missing && b.state == BoundaryState::Missing;
+    const bool metadataVirgin = a.state == BoundaryState::Missing &&
+        b.state == BoundaryState::Missing &&
+        owner_.missing(sequenceATemporaryPath_) &&
+        owner_.missing(sequenceBTemporaryPath_);
     const bool legacyStream = fileFormatVersion_ == 1;
     const bool initializationAllowed = metadataVirgin &&
         (!hadDiagnosticFiles || createdFreshFile || legacyStream);
@@ -253,7 +256,9 @@ public:
     const auto a = boundaryStore.read(0);
     const auto b = boundaryStore.read(1);
     const bool metadataVirgin = a.state == BoundaryState::Missing &&
-                                b.state == BoundaryState::Missing;
+                                b.state == BoundaryState::Missing &&
+                                owner_.missing(sequenceATemporaryPath_) &&
+                                owner_.missing(sequenceBTemporaryPath_);
     const bool legacyStream = fileFormatVersion_ == 1;
     const bool legacyAllowed = metadataVirgin && legacyStream;
     if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)) {
