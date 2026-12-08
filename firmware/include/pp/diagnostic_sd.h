@@ -250,7 +250,7 @@ public:
       return StorageResult::WriteFailed;
     }
     open_ = true;
-    if (!backupRestored_ && !legacyStream) {
+    if (!backupRestored_ && !legacySequenceHistoryUncertain_) {
       health_ = StorageHealth::DurableSd;
       lastFailure_ = FailureReason::None;
     } else if (legacySequenceHistoryUncertain_) {
