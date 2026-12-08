@@ -270,6 +270,19 @@ public:
       normal_.evidenceIncomplete = true;
       normal_.droppedRecords++;
       if (developmentActive()) development_.evidenceIncomplete = true;
+      if (result == StorageResult::Busy) {
+        // Sequence reservation is exhausted or unavailable. Never perform SD
+        // metadata I/O from the append path; drop this observation and let a
+        // settled recovery/restart establish a fresh range.
+        normal_.storage = StorageHealth::Degraded;
+        normal_.lastFailure = FailureReason::StorageUnavailable;
+        if (developmentActive()) {
+          development_.storage = StorageHealth::Degraded;
+          development_.lastFailure = FailureReason::StorageUnavailable;
+          development_.droppedRecords++;
+        }
+        return RecorderResult::Dropped;
+      }
       if (result == StorageResult::Full) {
         normal_.storage = StorageHealth::Degraded;
         normal_.lastFailure = FailureReason::StorageFull;
