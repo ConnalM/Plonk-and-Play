@@ -55,6 +55,7 @@ public:
     if (!lease || !owner_.available())
       return fail(StorageResult::Unavailable, FailureReason::BackendUnavailable);
     const bool hadDiagnosticFiles = !owner_.missing(filePath_) || !owner_.missing(backupPath_) || !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_);
+    bool createdFreshFile = false;
     closeReadCursor();
     mounted_ = true;
     owner_.mkdir(rootPath_);
@@ -65,6 +66,7 @@ public:
         return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
       if (!createFile() || !scanExisting(filePath_, true))
         return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
+      createdFreshFile = true;
     }
     open_ = true;
     SequenceBoundaryStore boundaryStore(*this);
@@ -279,7 +281,7 @@ private:
   const char* const sequenceATemporaryPath_;
   const char* const sequenceBTemporaryPath_;
   static constexpr uint32_t HeaderMagic = 0x44494147U; // DIAG
-  static constexpr uint16_t FormatVersion = 1;
+  static constexpr uint16_t FormatVersion = 2;
 
   class SequenceBoundaryStore {
   public:
@@ -381,11 +383,55 @@ private:
     recordCount_ = 0;
     fileBytes_ = HeaderBytes;
     lastSequence_ = 0;
+    fileFormatVersion_ = FormatVersion;
     return ok;
   }
 
   bool discard(const char* path) const {
     return owner_.missing(path) || owner_.remove(path);
+  }
+
+  // Upgrade a validated v1 legacy stream only after the durable reservation
+  // pair is committed. The v2 header permanently distinguishes an allocator-
+  // managed stream from legacy data if both reservation files later vanish.
+  bool migrateLegacyFile() {
+    if (fileFormatVersion_ != 1) return true;
+    if (!discard(temporaryPath_)) return false;
+    File input = owner_.open(filePath_, FILE_READ);
+    File output = owner_.open(temporaryPath_, FILE_WRITE);
+    if (!input || !output) {
+      if (input) input.close();
+      if (output) output.close();
+      return false;
+    }
+    uint8_t header[HeaderBytes]{};
+    bool ok = input.read(header, sizeof(header)) == sizeof(header) &&
+              read32(header) == HeaderMagic && read16(header + 4) == 1;
+    if (ok) {
+      header[4] = uint8_t(FormatVersion);
+      header[5] = uint8_t(FormatVersion >> 8);
+      ok = output.write(header, sizeof(header)) == sizeof(header);
+    }
+    uint8_t chunk[256]{};
+    while (ok && input.available()) {
+      const int available = input.available();
+      const size_t wanted = available > static_cast<int>(sizeof(chunk))
+                                ? sizeof(chunk) : static_cast<size_t>(available);
+      const size_t got = input.read(chunk, wanted);
+      ok = got == wanted && output.write(chunk, got) == got;
+    }
+    input.close();
+    output.flush();
+    output.close();
+    if (!ok || !publishCompaction(owner_, filePath_, backupPath_, temporaryPath_,
+                                  [this](const char* path, bool publish) {
+                                    return scanExisting(path, publish);
+                                  })) {
+      (void)restorePrimary();
+      return false;
+    }
+    ++revision_;
+    return fileFormatVersion_ == FormatVersion;
   }
 
   bool restorePrimary() {
@@ -409,7 +455,8 @@ private:
       return false;
     uint8_t header[HeaderBytes]{};
     if (input.read(header, sizeof(header)) != sizeof(header) ||
-        read32(header) != HeaderMagic || read16(header + 4) != FormatVersion) {
+        read32(header) != HeaderMagic ||
+        (read16(header + 4) != 1 && read16(header + 4) != FormatVersion)) {
       input.close();
       return false;
     }
@@ -446,6 +493,7 @@ private:
       recordCount_ = records;
       fileBytes_ = bytes;
       lastSequence_ = sequence;
+      fileFormatVersion_ = read16(header + 4);
     }
     return true;
   }
@@ -545,6 +593,7 @@ private:
   mutable size_t recordCount_ = 0;
   mutable size_t fileBytes_ = 0;
   mutable uint64_t lastSequence_ = 0;
+  mutable uint16_t fileFormatVersion_ = FormatVersion;
   DurableSequenceReservation sequenceReservation_{};
   uint64_t sequenceFloor_ = 0;
   mutable uint64_t revision_ = 0;
