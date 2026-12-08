@@ -2,6 +2,8 @@ from pathlib import Path
 
 source = Path("firmware/include/pp/diagnostic_sd.h").read_text()
 contract = Path("firmware/include/pp/diagnostic_sequence_reservation.h").read_text()
+export = Path("firmware/include/pp/diagnostic_export.h").read_text()
+browser = Path("firmware/include/pp/browser_interface.h").read_text()
 
 required = [
     'static constexpr uint16_t FormatVersion = 2;',
@@ -25,6 +27,8 @@ for item in required:
 
 assert 'static constexpr uint64_t Block = 4096;' in contract
 assert 'newer.through != older.through + Block' in contract
+assert '"\\\"storageFailureReason\\\":%u"' in export
+assert 'metadata.storageFailureReason = static_cast<uint8_t>(storage.lastFailure);' in browser
 assert 'SequenceBoundaryCodec::decode' in source
 assert 'SequenceBoundaryCodec::encode' in source
 
