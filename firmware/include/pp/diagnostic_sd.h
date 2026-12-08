@@ -74,14 +74,15 @@ public:
     const auto a = boundaryStore.read(0);
     const auto b = boundaryStore.read(1);
     const bool metadataVirgin = a.state == BoundaryState::Missing && b.state == BoundaryState::Missing;
+    const bool legacyStream = fileFormatVersion_ == 1;
     const bool initializationAllowed = metadataVirgin &&
-        (!hadDiagnosticFiles || createdFreshFile || fileFormatVersion_ == 1);
+        (!hadDiagnosticFiles || createdFreshFile || legacyStream);
     if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, initializationAllowed))
       return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
     sequenceFloor_ = sequenceReservation_.floor();
-    if (fileFormatVersion_ == 1 && !migrateLegacyFile())
+    if (legacyStream && !migrateLegacyFile())
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
-    if (hadDiagnosticFiles && metadataVirgin) {
+    if (legacyStream) {
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::LegacyMigration; // historical reservations cannot be reconstructed
     } else if (health_ != StorageHealth::Degraded) {
@@ -235,23 +236,24 @@ public:
     const auto b = boundaryStore.read(1);
     const bool metadataVirgin = a.state == BoundaryState::Missing &&
                                 b.state == BoundaryState::Missing;
-    const bool legacyAllowed = metadataVirgin && fileFormatVersion_ == 1;
+    const bool legacyStream = fileFormatVersion_ == 1;
+    const bool legacyAllowed = metadataVirgin && legacyStream;
     if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)) {
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::CorruptRecord;
       return StorageResult::Corrupt;
     }
     sequenceFloor_ = sequenceReservation_.floor();
-    if (fileFormatVersion_ == 1 && !migrateLegacyFile()) {
+    if (legacyStream && !migrateLegacyFile()) {
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::WriteFailure;
       return StorageResult::WriteFailed;
     }
     open_ = true;
-    if (!backupRestored_ && !(metadataVirgin && legacyAllowed)) {
+    if (!backupRestored_ && !legacyStream) {
       health_ = StorageHealth::DurableSd;
       lastFailure_ = FailureReason::None;
-    } else if (metadataVirgin && legacyAllowed) {
+    } else if (legacyStream) {
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::LegacyMigration;
     }
