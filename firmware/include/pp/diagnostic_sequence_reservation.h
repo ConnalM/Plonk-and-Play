@@ -1,4 +1,5 @@
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 
 namespace pp::diagnostic {
@@ -9,6 +10,52 @@ namespace pp::diagnostic {
 struct SequenceBoundary {
   uint64_t generation = 0;
   uint64_t through = 0; // inclusive upper bound, never a record count
+};
+
+struct SequenceBoundaryCodec {
+  static constexpr size_t Size = 28;
+  static constexpr uint32_t Magic = 0x51534551U; // QSEQ
+  static constexpr uint16_t Version = 1;
+
+  static uint32_t checksum(const uint8_t* bytes, size_t length) {
+    uint32_t value = 2166136261U;
+    while (length--) value = (value ^ *bytes++) * 16777619U;
+    return value;
+  }
+  static void encode(SequenceBoundary value, uint8_t* out) {
+    for (size_t i = 0; i < Size; ++i) out[i] = 0;
+    put32(out, 0, Magic); put16(out, 4, Version);
+    put64(out, 8, value.generation); put64(out, 16, value.through);
+    put32(out, 24, checksum(out, 24));
+  }
+  static bool decode(const uint8_t* in, size_t length, SequenceBoundary& value) {
+    if (!in || length != Size || get32(in) != Magic ||
+        get16(in + 4) != Version || get16(in + 6) != 0 ||
+        get32(in + 24) != checksum(in, 24))
+      return false;
+    value = {get64(in + 8), get64(in + 16)};
+    return value.generation != 0;
+  }
+private:
+  static uint16_t get16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
+  static uint32_t get32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+           (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+  }
+  static uint64_t get64(const uint8_t* p) {
+    uint64_t value = 0;
+    for (unsigned i = 0; i < 8; ++i) value |= uint64_t(p[i]) << (i * 8);
+    return value;
+  }
+  static void put16(uint8_t* p, size_t at, uint16_t value) {
+    p[at] = uint8_t(value); p[at + 1] = uint8_t(value >> 8);
+  }
+  static void put32(uint8_t* p, size_t at, uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) p[at + i] = uint8_t(value >> (i * 8));
+  }
+  static void put64(uint8_t* p, size_t at, uint64_t value) {
+    for (unsigned i = 0; i < 8; ++i) p[at + i] = uint8_t(value >> (i * 8));
+  }
 };
 enum class BoundaryState { Missing, Valid, Invalid };
 struct BoundaryCopy {
