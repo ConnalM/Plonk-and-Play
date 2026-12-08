@@ -105,7 +105,7 @@ public:
         (record.payloadBytes != 0 && !record.payload))
       return fail(StorageResult::Invalid, FailureReason::PayloadFailure);
     if (sequenceReservationFaulted_)
-      return fail(StorageResult::Busy, FailureReason::StorageUnavailable);
+      return fail(StorageResult::Busy, FailureReason::SequenceReservationUnavailable);
     // The recorder allocates monotonically, but enforce the durable-stream
     // invariant at the storage boundary too. Legacy duplicates remain in place;
     // no new record may duplicate or regress behind the retained maximum.
@@ -113,7 +113,7 @@ public:
       return fail(StorageResult::Invalid, FailureReason::InvalidRequest);
     if (!sequenceReservation_.permits(sequence)) {
       sequenceReservationPending_ = true;
-      return fail(StorageResult::Busy, FailureReason::StorageUnavailable);
+      return fail(StorageResult::Busy, FailureReason::SequenceReservationUnavailable);
     }
     const size_t body = EnvelopeBytes + record.payloadBytes;
     const size_t frame = 4 + body + 4;
