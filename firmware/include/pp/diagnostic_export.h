@@ -26,6 +26,7 @@ struct DiagnosticExportMetadata {
   const char* backend = "unknown";
   const char* capability = "UNAVAILABLE";
   uint8_t storageHealth = static_cast<uint8_t>(StorageHealth::Fault);
+  uint8_t storageFailureReason = static_cast<uint8_t>(FailureReason::None);
   ControllerEpoch controllerEpoch{};
   SessionId normalSession{};
   SessionId developmentSession{};
@@ -77,7 +78,7 @@ public:
         "{\"type\":\"header\",\"schema\":\"%s\",\"product\":\"Plonk-and-Play\","
         "\"firmwareBuild\":\"%s\",\"sourceCommit\":\"%s\","
         "\"buildEnvironment\":\"%s\",\"appElfSha256\":\"%s\","
-        "\"backend\":\"%s\",\"storageHealth\":%u,"
+        "\"backend\":\"%s\",\"storageHealth\":%u,\"storageFailureReason\":%u,"
         "\"controllerEpoch\":%llu,\"normalSession\":%llu,\"developmentSession\":%llu,"
         "\"developmentLifecycle\":%u,\"exportCapability\":\"%s\","
         "\"evidenceVolatile\":%s,\"evidenceIncomplete\":%s,"
@@ -86,6 +87,7 @@ public:
         Schema, metadata.firmwareBuild, metadata.sourceCommit,
         metadata.buildEnvironment, metadata.appElfSha256, metadata.backend,
         static_cast<unsigned>(metadata.storageHealth),
+        static_cast<unsigned>(metadata.storageFailureReason),
         static_cast<unsigned long long>(metadata.controllerEpoch.value),
         static_cast<unsigned long long>(metadata.normalSession.value),
         static_cast<unsigned long long>(metadata.developmentSession.value),
