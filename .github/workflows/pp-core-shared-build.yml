@@ -141,6 +141,10 @@ jobs:
               assert actual.get('CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE') == 'y'
               assert actual.get('CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK', 'n') == 'n'
               original['CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE'] = 'y'
+              # ESP-IDF emits the deprecated alias for this same setting.
+              assert actual.get('CONFIG_APP_ROLLBACK_ENABLE') == 'y'
+              if 'CONFIG_APP_ROLLBACK_ENABLE' in original:
+                  original['CONFIG_APP_ROLLBACK_ENABLE'] = 'y'
           changes=[(k, v, actual.get(k)) for k,v in original.items() if actual.get(k)!=v]
           print('Original config settings changed or missing:', len(changes))
           for row in changes: print(row)
