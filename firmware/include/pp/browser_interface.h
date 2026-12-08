@@ -3072,6 +3072,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
       metadata.backend = diagnosticBackendName(storage.backend);
       metadata.capability = capability;
       metadata.storageHealth = static_cast<uint8_t>(storage.health);
+      metadata.storageFailureReason = static_cast<uint8_t>(storage.lastFailure);
       metadata.controllerEpoch = normal.controllerEpoch;
       metadata.normalSession = normal.session;
       metadata.developmentSession = development.session;
