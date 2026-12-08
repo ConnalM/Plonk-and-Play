@@ -6,6 +6,7 @@ on:
       - firmware/browser/normal_browser.html
       - firmware/include/pp/normal_browser_page.inc
       - acceptance/stage14c/browser_step_b2_chromium.cjs
+      - acceptance/stage14c/browser_nonofficial_results_test.cjs
       - acceptance/stage14c/browser_taster_presentation_runtime.js
       - .github/workflows/browser-step-b2-chromium.yml
   workflow_dispatch:
@@ -23,6 +24,8 @@ jobs:
         run: |
           npm install --no-save playwright@1.51.0
           npx playwright install --with-deps chromium
+      - name: Check Endurance setup and non-official results
+        run: node acceptance/stage14c/browser_nonofficial_results_test.cjs
       - name: Run Browser V21 evidence
         run: node acceptance/stage14c/browser_step_b2_chromium.cjs
       - name: Upload Browser screenshots
