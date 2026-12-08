@@ -98,8 +98,10 @@ public:
     if (record.payloadBytes > MaxPayloadBytes ||
         (record.payloadBytes != 0 && !record.payload))
       return fail(StorageResult::Invalid, FailureReason::PayloadFailure);
-    if (!sequenceReservation_.permits(sequence))
+    if (!sequenceReservation_.permits(sequence)) {
+      sequenceReservationPending_ = true;
       return fail(StorageResult::Busy, FailureReason::StorageUnavailable);
+    }
     const size_t body = EnvelopeBytes + record.payloadBytes;
     const size_t frame = 4 + body + 4;
     if (recordCount_ >= Capacity || fileBytes_ + frame > MaxFileBytes)
@@ -235,6 +237,7 @@ public:
                                 b.state == BoundaryState::Missing;
     const bool legacyAllowed = metadataVirgin && fileFormatVersion_ == 1;
     if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)) {
+      sequenceReservationPending_ = true;
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::CorruptRecord;
       return StorageResult::Corrupt;
@@ -260,9 +263,10 @@ public:
   void serviceWriteRecovery(Recover recover) {
     auto lease = owner_.lock();
     if (!lease || !owner_.available() || !owner_.recoveryAllowed() ||
-        !writeRecoveryPending_)
+        (!writeRecoveryPending_ && !sequenceReservationPending_))
       return;
     writeRecoveryPending_ = false;
+    sequenceReservationPending_ = false;
     recover();
   }
 
@@ -632,6 +636,7 @@ private:
   uint64_t sequenceFloor_ = 0;
   mutable std::atomic<uint32_t> revision_{0};
   bool writeRecoveryPending_ = false;
+  bool sequenceReservationPending_ = false;
   bool backupRestored_ = false;
   bool mounted_ = false;
   bool open_ = false;
