@@ -33,7 +33,7 @@ for item in required:
 
 assert 'static constexpr uint64_t Block = 4096;' in contract
 assert 'newer.through != older.through + Block' in contract
-assert r'\\\"storageFailureReason\\\":%u' in export
+assert r'\"storageFailureReason\":%u' in export
 assert 'metadata.storageFailureReason = static_cast<uint8_t>(storage.lastFailure);' in browser
 assert 'SequenceBoundaryCodec::decode' in source
 assert 'SequenceBoundaryCodec::encode' in source
