@@ -77,11 +77,16 @@ public:
     const bool legacyStream = fileFormatVersion_ == 1;
     const bool initializationAllowed = metadataVirgin &&
         (!hadDiagnosticFiles || createdFreshFile || legacyStream);
-    if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, initializationAllowed))
+    if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, initializationAllowed)) {
+      sequenceReservationFaulted_ = true;
       return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
+    }
+    sequenceReservationFaulted_ = false;
     sequenceFloor_ = sequenceReservation_.floor();
-    if (legacyStream && !migrateLegacyFile())
+    if (legacyStream && !migrateLegacyFile()) {
+      sequenceReservationFaulted_ = true;
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
+    }
     if (legacySequenceHistoryUncertain_) {
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::LegacyMigration; // historical reservations cannot be reconstructed
@@ -99,6 +104,8 @@ public:
     if (record.payloadBytes > MaxPayloadBytes ||
         (record.payloadBytes != 0 && !record.payload))
       return fail(StorageResult::Invalid, FailureReason::PayloadFailure);
+    if (sequenceReservationFaulted_)
+      return fail(StorageResult::Busy, FailureReason::StorageUnavailable);
     if (!sequenceReservation_.permits(sequence)) {
       sequenceReservationPending_ = true;
       return fail(StorageResult::Busy, FailureReason::StorageUnavailable);
@@ -239,12 +246,15 @@ public:
     const bool legacyStream = fileFormatVersion_ == 1;
     const bool legacyAllowed = metadataVirgin && legacyStream;
     if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)) {
+      sequenceReservationFaulted_ = true;
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::CorruptRecord;
       return StorageResult::Corrupt;
     }
+    sequenceReservationFaulted_ = false;
     sequenceFloor_ = sequenceReservation_.floor();
     if (legacyStream && !migrateLegacyFile()) {
+      sequenceReservationFaulted_ = true;
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::WriteFailure;
       return StorageResult::WriteFailed;
@@ -650,6 +660,7 @@ private:
   mutable std::atomic<uint32_t> revision_{0};
   bool writeRecoveryPending_ = false;
   bool sequenceReservationPending_ = false;
+  bool sequenceReservationFaulted_ = false;
   bool backupRestored_ = false;
   bool mounted_ = false;
   bool open_ = false;
