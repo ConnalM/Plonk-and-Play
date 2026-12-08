@@ -118,6 +118,9 @@ enum class FailureReason : uint8_t {
   BackendUnavailable = 10,
   WriteFailure = 11,
   UnfinalizedSession = 12,
+  // Existing diagnostic files migrated without a prior durable sequence
+  // reservation. Historical allocations before migration are unknowable.
+  LegacyMigration = 13,
 };
 
 struct ControllerEpoch {
