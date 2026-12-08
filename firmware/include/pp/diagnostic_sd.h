@@ -350,10 +350,10 @@ private:
   const char* sequenceTemporaryPath(unsigned i) const { return i==0 ? sequenceATemporaryPath_ : sequenceBTemporaryPath_; }
 
   StorageResult fail(StorageResult result, FailureReason reason) {
-    if (result != StorageResult::Full)
-      health_ = StorageHealth::Fault;
-    else
+    if (result == StorageResult::Full || result == StorageResult::Busy)
       health_ = StorageHealth::Degraded;
+    else
+      health_ = StorageHealth::Fault;
     lastFailure_ = reason;
     return result;
   }
