@@ -7,8 +7,16 @@ browser = Path("firmware/include/pp/browser_interface.h").read_text()
 
 required = [
     'static constexpr uint16_t FormatVersion = 2;',
-    'const bool initializationAllowed = metadataVirgin &&',
+    'const bool initializationAllowed = metadataVirgin && !migrationMarkerPresent() &&',
     '(!hadDiagnosticFiles || createdFreshFile || legacyStream);',
+    'migrationMarkerPath_(layout == Layout::FatShort ? "/pp-diag/managed.bin" : "/pp-diagnostics/managed.bin"),',
+    'if (legacyStream && (!ensureMigrationMarker() || !migrateLegacyFile())) {',
+    'const bool legacyAllowed = metadataVirgin && legacyStream && !migrationMarkerPresent();',
+    'bool migrationMarkerPresent() const',
+    'bool ensureMigrationMarker()',
+    'migrationMarkerPresent(),',
+    'return legacy;',
+
     'sequenceReservation_.reserve(boundaryStore, lastSequence_, initializationAllowed)',
     'legacyStream && !migrateLegacyFile()',
     '!owner_.missing(sequenceAPath_)',
