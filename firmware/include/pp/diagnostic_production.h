@@ -335,6 +335,11 @@ public:
     return storage_.read(index, envelope, payload, capacity, length);
   }
 
+  bool readSequential(size_t index, size_t& cursor, RecordEnvelope& envelope,
+                      uint8_t* payload, size_t capacity, size_t& length) const override {
+    return storage_.readSequential(index, cursor, envelope, payload, capacity, length);
+  }
+
   bool developmentActive() const {
     return development_.lifecycle == SessionLifecycle::Starting ||
            development_.lifecycle == SessionLifecycle::Active ||

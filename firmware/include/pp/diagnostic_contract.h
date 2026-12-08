@@ -242,6 +242,14 @@ public:
   // Monotonic content revision used to detect a moving store during an
   // export snapshot. A backend that cannot expose one may return zero.
   virtual uint64_t revision() const { return 0; }
+  // Snapshot readers may use an opaque sequential cursor. The default
+  // implementation retains index-based behavior for host and memory stores.
+  virtual bool readSequential(size_t index, size_t& cursor, RecordEnvelope& envelope,
+                              uint8_t* payload, size_t capacity, size_t& length) const {
+    (void)cursor;
+    return read(index, envelope, payload, capacity, length);
+  }
+
   virtual bool read(size_t index, RecordEnvelope& envelope, uint8_t* payload,
                     size_t capacity, size_t& length) const = 0;
 };
@@ -266,6 +274,14 @@ public:
   // backends may return zero when their prior stream no longer exists.
   virtual uint64_t lastSequence() const { return 0; }
   virtual uint64_t revision() const { return 0; }
+  // Snapshot readers may use an opaque sequential cursor. The default
+  // implementation retains index-based behavior for host and memory stores.
+  virtual bool readSequential(size_t index, size_t& cursor, RecordEnvelope& envelope,
+                              uint8_t* payload, size_t capacity, size_t& length) const {
+    (void)cursor;
+    return read(index, envelope, payload, capacity, length);
+  }
+
   // Optional bounded-retention hook. Production Normal diagnostics may roll
   // out the oldest observation; backends that cannot do so return false.
   virtual bool evictOldest() { return false; }

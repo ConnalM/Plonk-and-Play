@@ -1122,6 +1122,7 @@ void loop(){
   observeDiagnosticEvents();
 #endif
   controllerDiagnostics.tick(raceControl.state());
+  browser.serviceDiagnosticSnapshot(raceControl.state());
   observeInputEvents();
   pp::Message message;
   if(!ready&&!bootFailed&&bus.receive(lifecycle,message)){

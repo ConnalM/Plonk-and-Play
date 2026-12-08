@@ -248,6 +248,7 @@ class CoreRuntime {
     });
     browser_.tick();
     controllerDiagnostics_.tick(raceControl_.state());
+    browser_.serviceDiagnosticSnapshot(raceControl_.state());
   }
 
  private:

@@ -32,6 +32,8 @@ struct DiagnosticExportMetadata {
   SessionLifecycle developmentLifecycle = SessionLifecycle::Disabled;
   bool evidenceVolatile = false;
   bool evidenceIncomplete = false;
+  const char* snapshotSource = "live-recorder";
+  bool snapshotIncomplete = false;
 };
 
 struct DiagnosticExportResult {
@@ -60,7 +62,8 @@ public:
     return "UNAVAILABLE";
   }
 
-  static bool write(DiagnosticRecorder& recorder,
+  template<class Reader>
+  static bool write(const Reader& recorder,
                     const DiagnosticExportMetadata& metadata,
                     uint64_t droppedRecords,
                     DiagnosticExportSink& sink,
@@ -78,7 +81,7 @@ public:
         "\"controllerEpoch\":%llu,\"normalSession\":%llu,\"developmentSession\":%llu,"
         "\"developmentLifecycle\":%u,\"exportCapability\":\"%s\","
         "\"evidenceVolatile\":%s,\"evidenceIncomplete\":%s,"
-        "\"snapshotRecords\":%u,\"snapshotRevision\":%llu,"
+        "\"snapshotSource\":\"%s\",\"snapshotRecords\":%u,\"snapshotRevision\":%llu,"
         "\"completeness\":\"reported-in-summary\"}\n",
         Schema, metadata.firmwareBuild, metadata.sourceCommit,
         metadata.buildEnvironment, metadata.appElfSha256, metadata.backend,
@@ -89,7 +92,7 @@ public:
         static_cast<unsigned>(metadata.developmentLifecycle), metadata.capability,
         metadata.evidenceVolatile ? "true" : "false",
         metadata.evidenceIncomplete ? "true" : "false",
-        static_cast<unsigned>(result.snapshotRecords),
+        metadata.snapshotSource, static_cast<unsigned>(result.snapshotRecords),
         static_cast<unsigned long long>(result.snapshotRevision));
     if (header <= 0 || static_cast<size_t>(header) >= sizeof(line) ||
         !sink.write(line, static_cast<size_t>(header))) {
@@ -163,7 +166,7 @@ public:
       }
     }
 
-    result.complete = !result.readFailed && !result.changedDuringExport &&
+    result.complete = !metadata.snapshotIncomplete && !result.readFailed && !result.changedDuringExport &&
                       !result.duplicateSequence &&
                       result.exportedRecords == result.snapshotRecords;
     const bool incomplete = metadata.evidenceIncomplete || !result.complete;

@@ -71,6 +71,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/wp4a_diagnostic_test.cpp -o /tmp/core-diagnostic-recovery
           /tmp/core-diagnostic-recovery
+      - name: Bounded diagnostic export snapshot
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/diagnostic_snapshot_test.cpp -o /tmp/diagnostic-snapshot
+          /tmp/diagnostic-snapshot
       - name: Frozen standalone, simulated and official race eligibility
         run: |
           g++ -std=c++17 -Wall -Wextra -Ifirmware/include acceptance/archie_standalone_record_matrix_test.cpp -o /tmp/core-record-matrix

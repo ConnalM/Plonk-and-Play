@@ -401,6 +401,9 @@ V21 exposed two defects during that run. Its Results page waited for a History s
 
 **Diagnostic live acceptance.** On the approved installed image, take before and after read-only snapshots of History, PBs, Track Record, Racers and settings. Run paired simulated laps at a minimum of one second, comparing published lap times and event ordering with and without a bounded diagnostic export in progress. Check export completion, application descriptor digest, evidence health, approved numeric payload fields and absence of credentials, key material and raw request content. Use only nonsecret test markers. Stop before the recorder reaches compaction on owner media. Use a spare card for interrupted FAT publication and cold-boot recovery.
 
+**Diagnostic download timing correction.** On installed Core 162eaf1a, the baseline simulated race finished 10/10 in both lanes; neither lane registered a lap in the concurrent sample. The exact ELF traced the CPU1 HTTP watchdog through diagnostic download, recorder read and SD SPI. The log had been rescanned from its start for every record. Marker-specific redaction passed and official data matched its pre-test baseline. The corrected common controller prepares a bounded RAM snapshot only while READY or FINISHED, at most one verified SD frame per paced pass using a forward cursor. A separate low-priority HTTP sender pins the snapshot and holds no SD lease. Busy, incomplete and failed transfers are explicit. Host coverage checks preparation bounds, immutable export during recorder changes, contention, and client abort. Exact candidate live retest remains required, including baseline and concurrent acceptance of crossings, timing, slow transfer and disconnect. The diagnostic sequence reservation remains a distinct change and requires its own scratch-card physical acceptance.
+
+
 
 
 

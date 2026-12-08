@@ -4,6 +4,7 @@
 // stores observation records only and never participates in race authority.
 
 #include <Arduino.h>
+#include <atomic>
 #include <FS.h>
 #include <string.h>
 
@@ -178,6 +179,30 @@ public:
     return false;
   }
 
+  bool readSequential(size_t index, size_t& cursor, RecordEnvelope& envelope,
+                      uint8_t* payload, size_t capacity, size_t& length) const override {
+    auto lease = owner_.lock();
+    length = 0;
+    if (!lease || !mounted_ || index >= recordCount_ || (index != 0 && cursor < HeaderBytes))
+      return false;
+    File input = owner_.open(filePath_, FILE_READ);
+    if (!input || !input.seek(index == 0 ? HeaderBytes : cursor))
+      return false;
+    uint8_t frame[RecordOverheadBytes + MaxPayloadBytes]{};
+    uint32_t body = 0;
+    if (!readFrame(input, frame, body))
+      return false;
+    const size_t actual = body - EnvelopeBytes;
+    if (actual > capacity || (actual && !payload))
+      return false;
+    size_t position = 4;
+    decodeEnvelope(frame, position, envelope);
+    if (actual) memcpy(payload, frame + position, actual);
+    cursor = input.position();
+    length = actual;
+    return true;
+  }
+
   StorageStatus status() const override {
     StorageStatus value{};
     value.health = health_;
@@ -288,7 +313,7 @@ public:
     return true;
   }
   uint64_t lastSequence() const override { return sequenceFloor_; }
-  uint64_t revision() const override { return revision_; }
+  uint64_t revision() const override { return revision_.load(); }
 
 private:
   const char* const rootPath_;
@@ -514,6 +539,7 @@ private:
       fileBytes_ = bytes;
       lastSequence_ = sequence;
       fileFormatVersion_ = read16(header + 4);
+      ++revision_;
     }
     return true;
   }
@@ -616,7 +642,7 @@ private:
   mutable uint16_t fileFormatVersion_ = FormatVersion;
   DurableSequenceReservation sequenceReservation_{};
   uint64_t sequenceFloor_ = 0;
-  mutable uint64_t revision_ = 0;
+  mutable std::atomic<uint32_t> revision_{0};
   bool writeRecoveryPending_ = false;
   bool backupRestored_ = false;
   bool mounted_ = false;
