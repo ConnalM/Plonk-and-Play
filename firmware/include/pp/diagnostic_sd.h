@@ -42,6 +42,7 @@ public:
         temporaryPath_(layout == Layout::FatShort ? "/pp-diag/records.tmp" : "/pp-diagnostics/records.roll.tmp"),
         backupPath_(layout == Layout::FatShort ? "/pp-diag/records.bak" : "/pp-diagnostics/records.bak"),
         damagedPath_(layout == Layout::FatShort ? "/pp-diag/records.bad" : "/pp-diagnostics/records.bad"),
+        migrationMarkerPath_(layout == Layout::FatShort ? "/pp-diag/managed.bin" : "/pp-diagnostics/managed.bin"),
         sequenceAPath_(layout == Layout::FatShort ? "/pp-diag/seq-a.bin" : "/pp-diagnostics/seq-a.bin"),
         sequenceBPath_(layout == Layout::FatShort ? "/pp-diag/seq-b.bin" : "/pp-diagnostics/seq-b.bin"),
         sequenceATemporaryPath_(layout == Layout::FatShort ? "/pp-diag/seq-a.tmp" : "/pp-diagnostics/seq-a.tmp"),
@@ -55,7 +56,9 @@ public:
     auto lease = owner_.lock();
     if (!lease || !owner_.available())
       return fail(StorageResult::Unavailable, FailureReason::BackendUnavailable);
-    const bool hadDiagnosticFiles = !owner_.missing(filePath_) || !owner_.missing(backupPath_) || !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_);
+    const bool hadDiagnosticFiles = !owner_.missing(filePath_) || !owner_.missing(backupPath_) ||
+        !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_) ||
+        migrationMarkerPresent();
     bool createdFreshFile = false;
     closeReadCursor();
     mounted_ = true;
@@ -63,7 +66,8 @@ public:
     open_ = false;
     if (!restorePrimary()) {
       if (!owner_.missing(filePath_) || !owner_.missing(backupPath_) ||
-          !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_))
+          !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_) ||
+          migrationMarkerPresent())
         return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
       // An existing reservation namespace without its diagnostic stream is
       // evidence loss, not a virgin card. Never silently create a new stream.
@@ -84,7 +88,7 @@ public:
         owner_.missing(sequenceATemporaryPath_) &&
         owner_.missing(sequenceBTemporaryPath_);
     const bool legacyStream = fileFormatVersion_ == 1;
-    const bool initializationAllowed = metadataVirgin &&
+    const bool initializationAllowed = metadataVirgin && !migrationMarkerPresent() &&
         (!hadDiagnosticFiles || createdFreshFile || legacyStream);
     if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, initializationAllowed)) {
       sequenceReservationFaulted_ = true;
@@ -92,7 +96,7 @@ public:
     }
     sequenceReservationFaulted_ = false;
     sequenceFloor_ = sequenceReservation_.floor();
-    if (legacyStream && !migrateLegacyFile()) {
+    if (legacyStream && (!ensureMigrationMarker() || !migrateLegacyFile())) {
       sequenceReservationFaulted_ = true;
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
     }
@@ -260,7 +264,7 @@ public:
                                 owner_.missing(sequenceATemporaryPath_) &&
                                 owner_.missing(sequenceBTemporaryPath_);
     const bool legacyStream = fileFormatVersion_ == 1;
-    const bool legacyAllowed = metadataVirgin && legacyStream;
+    const bool legacyAllowed = metadataVirgin && legacyStream && !migrationMarkerPresent();
     if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)) {
       sequenceReservationFaulted_ = true;
       health_ = StorageHealth::Degraded;
@@ -269,7 +273,7 @@ public:
     }
     sequenceReservationFaulted_ = false;
     sequenceFloor_ = sequenceReservation_.floor();
-    if (legacyStream && !migrateLegacyFile()) {
+    if (legacyStream && (!ensureMigrationMarker() || !migrateLegacyFile())) {
       sequenceReservationFaulted_ = true;
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::WriteFailure;
@@ -356,6 +360,7 @@ private:
   const char* const temporaryPath_;
   const char* const backupPath_;
   const char* const damagedPath_;
+  const char* const migrationMarkerPath_;
   const char* const sequenceAPath_;
   const char* const sequenceBPath_;
   const char* const sequenceATemporaryPath_;
@@ -501,12 +506,47 @@ private:
     return fileFormatVersion_ == FormatVersion;
   }
 
+  bool migrationMarkerPresent() const {
+    return !owner_.missing(migrationMarkerPath_);
+  }
+
+  bool ensureMigrationMarker() {
+    if (migrationMarkerPresent()) return true;
+    static constexpr uint8_t marker[8] = {'P', 'P', 'M', 'G', 1, 0, 0, 0};
+    File output = owner_.open(migrationMarkerPath_, FILE_WRITE);
+    if (!output) return false;
+    const bool written = output.write(marker, sizeof(marker)) == sizeof(marker);
+    output.flush();
+    output.close();
+    if (!written) return false;
+    File input = owner_.open(migrationMarkerPath_, FILE_READ);
+    uint8_t observed[sizeof(marker)]{};
+    const bool verified = input && input.size() == sizeof(observed) &&
+                          input.read(observed, sizeof(observed)) == sizeof(observed) &&
+                          memcmp(observed, marker, sizeof(marker)) == 0;
+    if (input) input.close();
+    return verified;
+  }
+
+  bool isLegacyFile(const char* path) const {
+    if (owner_.missing(path)) return false;
+    File input = owner_.open(path, FILE_READ);
+    uint8_t header[HeaderBytes]{};
+    const bool legacy = input && input.read(header, sizeof(header)) == sizeof(header) &&
+                        read32(header) == HeaderMagic && read16(header + 4) == 1 &&
+                        read16(header + 6) == 0;
+    if (input) input.close();
+    return legacy;
+  }
+
   bool restorePrimary() {
     bool restored = false;
     const bool valid = recoverPublication(owner_, filePath_, backupPath_, damagedPath_,
                               [this](const char* path, bool publish) {
                                 return scanExisting(path, publish);
-                              }, restored);
+                              }, migrationMarkerPresent(),
+                              [this](const char* path) { return isLegacyFile(path); },
+                              restored);
     if (restored) {
       backupRestored_ = true;
       health_ = StorageHealth::Degraded;
