@@ -237,7 +237,6 @@ public:
                                 b.state == BoundaryState::Missing;
     const bool legacyAllowed = metadataVirgin && fileFormatVersion_ == 1;
     if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)) {
-      sequenceReservationPending_ = true;
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::CorruptRecord;
       return StorageResult::Corrupt;
