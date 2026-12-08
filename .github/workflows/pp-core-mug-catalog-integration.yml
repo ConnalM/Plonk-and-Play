@@ -67,6 +67,8 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/wp6_core_envelope_target_test.cpp -o /tmp/core-update-target
           /tmp/core-update-target
+      - name: Durable diagnostic sequence source contract
+        run: python acceptance/persistent_storage/diagnostic_sequence_reservation_source_test.py
       - name: Diagnostic recorder recovery
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/wp4a_diagnostic_test.cpp -o /tmp/core-diagnostic-recovery
