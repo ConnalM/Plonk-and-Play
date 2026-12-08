@@ -343,7 +343,7 @@ void servicePhysicalSdRecovery() {
     if (ownerRecovered) {
       historyBoundary = sdPersistence.recover();
       detailBoundary = activeDetail.recover();
-      diagnosticsBoundary = controllerTraceStorage.recover() == pp::diagnostic::StorageResult::Accepted;
+      diagnosticsBoundary = controllerDiagnostics.recoverStorage();
       mugCatalogBoundary = mugCatalog.reload();
       historyCount = rawHistory.count();
       historyReconstructionAttempted = true;

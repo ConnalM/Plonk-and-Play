@@ -6,7 +6,12 @@ using namespace pp::diagnostic;
 
 class DurableTestStorage final : public DiagnosticStorage {
 public:
-  StorageResult begin(ControllerEpoch) override { open = true; health = StorageHealth::DurableSd; return StorageResult::Accepted; }
+  StorageResult begin(ControllerEpoch) override {
+    if (!available) return StorageResult::Unavailable;
+    open = true;
+    health = recoveredBackup ? StorageHealth::Degraded : StorageHealth::DurableSd;
+    return StorageResult::Accepted;
+  }
   StorageResult tryAppend(const RecordView& record, uint64_t sequence) override {
     if (!open) return StorageResult::Unavailable;
     if (failWrites) { health = StorageHealth::Fault; return StorageResult::WriteFailed; }
@@ -25,6 +30,8 @@ public:
   StorageResult close() override { open = false; return StorageResult::Accepted; }
   uint64_t lastSequence() const override { return last; }
   struct Item { RecordEnvelope envelope{}; std::vector<uint8_t> payload; };
+  bool available = true;
+  bool recoveredBackup = false;
   std::vector<Item> items; bool open = false; bool failWrites = false; bool corrupt = false; StorageHealth health = StorageHealth::Fault; uint64_t last = 0;
 };
 
@@ -58,5 +65,22 @@ int main() {
   storage.failWrites = true; if (restarted.tryAppend(record(normal, 3), sequence) != RecorderResult::Fault) return 10;
   if (!restarted.status(normal) || normal.storage != StorageHealth::Fault || !normal.evidenceIncomplete) return 11;
   storage.failWrites = false; storage.corrupt = true; if (storage.recover() != StorageResult::Corrupt) return 12;
+  DurableTestStorage lateStorage;
+  lateStorage.available = false;
+  ProductionDiagnosticRecorder late(lateStorage);
+  if (late.beginNormal(epoch, client) || !late.status(normal)) return 13;
+  if (late.tryAppend(record(normal, 4), sequence) != RecorderResult::Fault) return 14;
+  lateStorage.available = true;
+  lateStorage.last = 41;
+  if (!late.recoverStorage() || !late.status(normal) || normal.nextSequence != 41 ||
+      normal.droppedRecords != 1 || !normal.evidenceIncomplete) return 15;
+  if (late.tryAppend(record(normal, 5), sequence) != RecorderResult::Accepted || sequence != 42) return 16;
+
+  lateStorage.last = 40;
+  lateStorage.recoveredBackup = true;
+  if (!late.recoverStorage()) return 17;
+  if (late.tryAppend(record(normal, 6), sequence) != RecorderResult::Accepted || sequence != 43) return 18;
+  if (!late.status(normal) || !normal.evidenceIncomplete ||
+      normal.storage != StorageHealth::Degraded) return 19;
   return 0;
 }

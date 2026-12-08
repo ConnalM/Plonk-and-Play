@@ -152,6 +152,34 @@ public:
     return true;
   }
 
+  // Called under the SD owner lease at a settled lifecycle boundary.
+  bool recoverStorage() {
+    if (!normal_.controllerEpoch.valid()) return false;
+    if (storage_.begin(normal_.controllerEpoch) != StorageResult::Accepted) {
+      normal_.evidenceIncomplete = true;
+      normal_.storage = storage_.status().health;
+      normal_.lastFailure = storage_.status().lastFailure;
+      return false;
+    }
+    const auto status = storage_.status();
+    const uint64_t stored = storage_.lastSequence();
+    if (stored > nextSequence_) nextSequence_ = stored;
+    normal_.nextSequence = nextSequence_;
+    normal_.storage = status.health;
+    normal_.evidenceVolatile = !status.durable;
+    if (!status.durable) {
+      normal_.evidenceIncomplete = true;
+      normal_.lastFailure = status.lastFailure;
+    }
+    if (developmentActive()) {
+      development_.nextSequence = nextSequence_;
+      development_.storage = status.health;
+      development_.evidenceVolatile = !status.durable;
+      development_.evidenceIncomplete |= normal_.evidenceIncomplete;
+    }
+    return true;
+  }
+
   RecorderResult start(const SessionStartRequest& request, SessionStatus& status) override {
     if (!normal_.controllerEpoch.valid()) {
       status = normal_;
@@ -224,6 +252,7 @@ public:
     // watermark first prevents the next observation from reusing that
     // candidate and makes any resulting gap explicit in the incomplete/drop
     // accounting.
+    if (nextSequence_ == UINT64_MAX) return RecorderResult::Fault;
     const uint64_t candidate = ++nextSequence_;
     normal_.nextSequence = nextSequence_;
     if (developmentActive()) development_.nextSequence = nextSequence_;

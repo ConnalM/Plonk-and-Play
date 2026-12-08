@@ -34,6 +34,8 @@ public:
     return recorder_.beginNormal(controllerEpoch, observer);
   }
 
+  bool recoverStorage() { return recorder_.recoverStorage(); }
+
   void tick(pp::SessionLifecycle lifecycle) {
     Message message;
     while (bus_.receive(observer_, message)) {

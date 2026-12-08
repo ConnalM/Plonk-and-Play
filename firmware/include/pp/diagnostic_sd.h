@@ -93,12 +93,15 @@ public:
     // handles concurrently: the count can advance while the first read
     // fails.  A short-lived append handle keeps writes and reads independent.
     File output = owner_.open(filePath_, FILE_APPEND);
-    if (!output)
+    if (!output) {
+      open_ = false;
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
+    }
     const size_t written = output.write(bytes, pos);
     output.flush();
     output.close();
     if (written != pos) {
+      open_ = false;
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
     }
     ++recordCount_;

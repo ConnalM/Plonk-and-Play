@@ -212,12 +212,11 @@ class CoreRuntime {
       if (!recovered) return;
       // A newly mounted card has no prior writable cache for these stores.
       // Use the same slot-preserving reconstruction as startup.
+      (void)controllerDiagnostics_.recoverStorage();
       if (!sdPersistence_.begin("/pp-p1", pp::Esp32SpiSdStore::StartupCleanup::PreserveSlotTemps)) return;
       (void)mugCatalog_.reload();
       (void)rawHistory_.reconstruct();
       (void)records_.reconstruct();
-      // A recorder that missed boot storage stays degraded until it can
-      // reconstruct its sequence and diagnostic session at a safe boundary.
     });
     browser_.tick();
     controllerDiagnostics_.tick(raceControl_.state());

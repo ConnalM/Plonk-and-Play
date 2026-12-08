@@ -63,6 +63,10 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Ifirmware/include "acceptance/persistent_storage/$test.cpp" -o "/tmp/$test"
             "/tmp/$test"
           done
+      - name: Diagnostic recorder recovery
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/wp4a_diagnostic_test.cpp -o /tmp/core-diagnostic-recovery
+          /tmp/core-diagnostic-recovery
       - name: Frozen standalone, simulated and official race eligibility
         run: |
           g++ -std=c++17 -Wall -Wextra -Ifirmware/include acceptance/archie_standalone_record_matrix_test.cpp -o /tmp/core-record-matrix
