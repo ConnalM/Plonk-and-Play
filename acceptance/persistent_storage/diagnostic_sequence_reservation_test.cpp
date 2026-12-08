@@ -83,6 +83,9 @@ int main() {
         assert(recovered); // no metadata reached durable storage
       } else if (cut == 2 && ambiguousCommit) {
         assert(recovered); // both baseline copies are identical; no range was exposed
+      } else if (cut == 3 && !ambiguousCommit) {
+        assert(recovered); // both baseline copies survived; next range was not committed
+        assert(afterPowerLoss.floor() == 0);
       } else if (cut == 3 && ambiguousCommit) {
         assert(recovered);
         assert(afterPowerLoss.floor() == DurableSequenceReservation::Block);
