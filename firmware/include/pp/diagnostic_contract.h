@@ -121,6 +121,7 @@ enum class FailureReason : uint8_t {
   // Existing diagnostic files migrated without a prior durable sequence
   // reservation. Historical allocations before migration are unknowable.
   LegacyMigration = 13,
+  SequenceReservationUnavailable = 14,
 };
 
 struct ControllerEpoch {
