@@ -10,6 +10,7 @@
 
 #include "diagnostic_contract.h"
 #include "diagnostic_file_publication.h"
+#include "diagnostic_sequence_reservation.h"
 #include "physical_sd_owner.h"
 
 namespace pp {
@@ -39,9 +40,15 @@ public:
         filePath_(layout == Layout::FatShort ? "/pp-diag/records.bin" : "/pp-diagnostics/records.bin"),
         temporaryPath_(layout == Layout::FatShort ? "/pp-diag/records.tmp" : "/pp-diagnostics/records.roll.tmp"),
         backupPath_(layout == Layout::FatShort ? "/pp-diag/records.bak" : "/pp-diagnostics/records.bak"),
-        damagedPath_(layout == Layout::FatShort ? "/pp-diag/records.bad" : "/pp-diagnostics/records.bad"), owner_(owner) {}
+        damagedPath_(layout == Layout::FatShort ? "/pp-diag/records.bad" : "/pp-diagnostics/records.bad"),
+        sequenceAPath_(layout == Layout::FatShort ? "/pp-diag/seq-a.bin" : "/pp-diagnostics/seq-a.bin"),
+        sequenceBPath_(layout == Layout::FatShort ? "/pp-diag/seq-b.bin" : "/pp-diagnostics/seq-b.bin"),
+        sequenceATemporaryPath_(layout == Layout::FatShort ? "/pp-diag/seq-a.tmp" : "/pp-diagnostics/seq-a.tmp"),
+        sequenceBTemporaryPath_(layout == Layout::FatShort ? "/pp-diag/seq-b.tmp" : "/pp-diagnostics/seq-b.tmp"),
+        owner_(owner) {}
 
   StorageResult begin(ControllerEpoch epoch) override {
+    const bool hadDiagnosticFiles = !owner_.missing(filePath_) || !owner_.missing(backupPath_) || !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_);
     if (!epoch.valid())
       return fail(StorageResult::Invalid, FailureReason::InvalidRequest);
     epoch_ = epoch;
@@ -60,7 +67,17 @@ public:
         return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
     }
     open_ = true;
-    if (health_ != StorageHealth::Degraded) {
+    SequenceBoundaryStore boundaryStore(*this);
+    const auto a = boundaryStore.read(0);
+    const auto b = boundaryStore.read(1);
+    const bool metadataVirgin = a.state == BoundaryState::Missing && b.state == BoundaryState::Missing;
+    if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, metadataVirgin))
+      return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
+    sequenceFloor_ = sequenceReservation_.floor();
+    if (hadDiagnosticFiles && metadataVirgin) {
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::UnsupportedVersion; // legacy stream migration
+    } else if (health_ != StorageHealth::Degraded) {
       health_ = StorageHealth::DurableSd;
       lastFailure_ = FailureReason::None;
     }
@@ -74,6 +91,8 @@ public:
     if (record.payloadBytes > MaxPayloadBytes ||
         (record.payloadBytes != 0 && !record.payload))
       return fail(StorageResult::Invalid, FailureReason::PayloadFailure);
+    if (!sequenceReservation_.permits(sequence))
+      return fail(StorageResult::Busy, FailureReason::StorageUnavailable);
     const size_t body = EnvelopeBytes + record.payloadBytes;
     const size_t frame = 4 + body + 4;
     if (recordCount_ >= Capacity || fileBytes_ + frame > MaxFileBytes)
@@ -246,7 +265,7 @@ public:
     ++revision_;
     return true;
   }
-  uint64_t lastSequence() const override { return lastSequence_; }
+  uint64_t lastSequence() const override { return sequenceFloor_; }
   uint64_t revision() const override { return revision_; }
 
 private:
@@ -255,8 +274,80 @@ private:
   const char* const temporaryPath_;
   const char* const backupPath_;
   const char* const damagedPath_;
+  const char* const sequenceAPath_;
+  const char* const sequenceBPath_;
+  const char* const sequenceATemporaryPath_;
+  const char* const sequenceBTemporaryPath_;
   static constexpr uint32_t HeaderMagic = 0x44494147U; // DIAG
   static constexpr uint16_t FormatVersion = 1;
+
+  class SequenceBoundaryStore {
+  public:
+    explicit SequenceBoundaryStore(Esp32SpiSdDiagnosticStorage& storage) : storage_(storage) {}
+    BoundaryCopy read(unsigned index) const {
+      if (index > 1) return {BoundaryState::Invalid, {}};
+      const char* path = storage_.sequencePath(index);
+      if (storage_.owner_.missing(path)) return {BoundaryState::Missing, {}};
+      if (!storage_.owner_.exists(path)) return {BoundaryState::Invalid, {}};
+      return readPath(path);
+    }
+    bool publish(unsigned index, SequenceBoundary value) {
+      if (index > 1 || !value.generation) return false;
+      const char* target = storage_.sequencePath(index);
+      const char* temporary = storage_.sequenceTemporaryPath(index);
+      if (!storage_.discard(temporary)) return false;
+      uint8_t bytes[28]{};
+      put32(bytes, 0, 0x51534551U); // QSEQ
+      put16(bytes, 4, 1); put16(bytes, 6, 0);
+      put64(bytes, 8, value.generation); put64(bytes, 16, value.through);
+      put32(bytes, 24, hash(bytes, 24));
+      File output = storage_.owner_.open(temporary, FILE_WRITE);
+      if (!output) return false;
+      const bool written = output.write(bytes, sizeof(bytes)) == sizeof(bytes);
+      output.flush(); output.close();
+      if (!written) return false;
+      const auto staged = readPath(temporary);
+      if (staged.state != BoundaryState::Valid ||
+          staged.value.generation != value.generation ||
+          staged.value.through != value.through) return false;
+      if (storage_.owner_.exists(target)) {
+        if (!storage_.owner_.remove(target)) return false;
+      } else if (!storage_.owner_.missing(target)) return false;
+      if (!storage_.owner_.rename(temporary, target)) return false;
+      const auto committed = read(index);
+      return committed.state == BoundaryState::Valid &&
+             committed.value.generation == value.generation &&
+             committed.value.through == value.through;
+    }
+  private:
+    static uint16_t get16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
+    static uint32_t get32(const uint8_t* p) {
+      return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+    }
+    static uint64_t get64(const uint8_t* p) {
+      uint64_t value=0; for (unsigned i=0;i<8;++i) value |= uint64_t(p[i]) << (i*8); return value;
+    }
+    static void put16(uint8_t* p,size_t at,uint16_t v) { p[at]=uint8_t(v); p[at+1]=uint8_t(v>>8); }
+    static void put32(uint8_t* p,size_t at,uint32_t v) { for(unsigned i=0;i<4;++i)p[at+i]=uint8_t(v>>(i*8)); }
+    static void put64(uint8_t* p,size_t at,uint64_t v) { for(unsigned i=0;i<8;++i)p[at+i]=uint8_t(v>>(i*8)); }
+    static uint32_t hash(const uint8_t* p,size_t n) {
+      uint32_t v=2166136261U; while(n--)v=(v^*p++)*16777619U; return v;
+    }
+    BoundaryCopy readPath(const char* path) const {
+      File input=storage_.owner_.open(path,FILE_READ); uint8_t bytes[28]{};
+      const bool ok=input && input.size()==sizeof(bytes) && input.read(bytes,sizeof(bytes))==sizeof(bytes);
+      if(input)input.close();
+      if(!ok || get32(bytes)!=0x51534551U || get16(bytes+4)!=1 ||
+         get16(bytes+6)!=0 || get32(bytes+24)!=hash(bytes,24))
+        return {BoundaryState::Invalid,{}};
+      SequenceBoundary value{get64(bytes+8),get64(bytes+16)};
+      return value.generation ? BoundaryCopy{BoundaryState::Valid,value}
+                              : BoundaryCopy{BoundaryState::Invalid,{}};
+    }
+    Esp32SpiSdDiagnosticStorage& storage_;
+  };
+  const char* sequencePath(unsigned i) const { return i==0 ? sequenceAPath_ : sequenceBPath_; }
+  const char* sequenceTemporaryPath(unsigned i) const { return i==0 ? sequenceATemporaryPath_ : sequenceBTemporaryPath_; }
 
   StorageResult fail(StorageResult result, FailureReason reason) {
     if (result != StorageResult::Full)
@@ -454,6 +545,8 @@ private:
   mutable size_t recordCount_ = 0;
   mutable size_t fileBytes_ = 0;
   mutable uint64_t lastSequence_ = 0;
+  DurableSequenceReservation sequenceReservation_{};
+  uint64_t sequenceFloor_ = 0;
   mutable uint64_t revision_ = 0;
   bool writeRecoveryPending_ = false;
   bool backupRestored_ = false;
