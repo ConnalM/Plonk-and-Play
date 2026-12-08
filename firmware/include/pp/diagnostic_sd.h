@@ -82,7 +82,7 @@ public:
     sequenceFloor_ = sequenceReservation_.floor();
     if (legacyStream && !migrateLegacyFile())
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
-    if (legacyStream) {
+    if (legacySequenceHistoryUncertain_) {
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::LegacyMigration; // historical reservations cannot be reconstructed
     } else if (health_ != StorageHealth::Degraded) {
@@ -253,7 +253,7 @@ public:
     if (!backupRestored_ && !legacyStream) {
       health_ = StorageHealth::DurableSd;
       lastFailure_ = FailureReason::None;
-    } else if (legacyStream) {
+    } else if (legacySequenceHistoryUncertain_) {
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::LegacyMigration;
     }
@@ -422,6 +422,7 @@ private:
     fileBytes_ = HeaderBytes;
     lastSequence_ = 0;
     fileFormatVersion_ = FormatVersion;
+    legacySequenceHistoryUncertain_ = false;
     return ok;
   }
 
@@ -448,6 +449,8 @@ private:
     if (ok) {
       header[4] = uint8_t(FormatVersion);
       header[5] = uint8_t(FormatVersion >> 8);
+      header[6] = 1; // legacy sequence history cannot be reconstructed
+      header[7] = 0;
       ok = output.write(header, sizeof(header)) == sizeof(header);
     }
     uint8_t chunk[256]{};
@@ -492,9 +495,16 @@ private:
     if (!input)
       return false;
     uint8_t header[HeaderBytes]{};
-    if (input.read(header, sizeof(header)) != sizeof(header) ||
-        read32(header) != HeaderMagic ||
-        (read16(header + 4) != 1 && read16(header + 4) != FormatVersion)) {
+    if (input.read(header, sizeof(header)) != sizeof(header)) {
+      input.close();
+      return false;
+    }
+    const uint16_t version = read16(header + 4);
+    const uint16_t flags = read16(header + 6);
+    if (read32(header) != HeaderMagic ||
+        (version != 1 && version != FormatVersion) ||
+        (version == 1 && flags != 0) ||
+        (version == FormatVersion && (flags & ~uint16_t(1)) != 0)) {
       input.close();
       return false;
     }
@@ -531,7 +541,8 @@ private:
       recordCount_ = records;
       fileBytes_ = bytes;
       lastSequence_ = sequence;
-      fileFormatVersion_ = read16(header + 4);
+      fileFormatVersion_ = version;
+      legacySequenceHistoryUncertain_ = (flags & 1U) != 0;
       ++revision_;
     }
     return true;
@@ -633,6 +644,7 @@ private:
   mutable size_t fileBytes_ = 0;
   mutable uint64_t lastSequence_ = 0;
   mutable uint16_t fileFormatVersion_ = FormatVersion;
+  mutable bool legacySequenceHistoryUncertain_ = false;
   DurableSequenceReservation sequenceReservation_{};
   uint64_t sequenceFloor_ = 0;
   mutable std::atomic<uint32_t> revision_{0};
