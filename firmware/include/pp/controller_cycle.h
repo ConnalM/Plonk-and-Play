@@ -16,12 +16,13 @@ public:
       : control(bus, controlEndpoint, session, &history, &records, &detectors, &track,
                 persistence, catalogue),
         engine(bus, engineEndpoint, session, &history, &records, details),
-        noticeboard(control, engine, session) {}
+        noticeboard(control, engine, session), output{bus.attach(Role::Output)} {}
 
   ActiveSessionDefinition session;
   RaceControlModule control;
   RaceEngineModule engine;
   Noticeboard noticeboard;
+  OutputModule output;
 };
 
 // Keep authoritative time boundaries ahead of detector sampling on both roles.

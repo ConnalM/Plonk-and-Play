@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include "esp_log.h"
+#include "esp_app_desc.h"
 
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
 #include "driver/usb_serial_jtag.h"
@@ -18,6 +19,9 @@
 #include "pp/noticeboard.h"
 #include "pp/persistent_storage.h"
 #include "pp/controller_cycle.h"
+#include "pp/controller_diagnostics.h"
+#include "pp/diagnostic_sd.h"
+#include "pp/settled_sd_recovery.h"
 #include "pp/customer_maintenance_esp32.h"
 #include "pp/physical_sd_owner.h"
 #include "pp/sd_store_arduino.h"
@@ -26,6 +30,10 @@
 #include "pp/race_engine.h"
 #include "pp/system_time.h"
 #include "pp/track_configuration.h"
+
+#ifndef PP_CORE_BUILD_SOURCE_COMMIT
+#define PP_CORE_BUILD_SOURCE_COMMIT "unknown"
+#endif
 
 namespace {
 
@@ -132,6 +140,13 @@ class CoreRuntime {
       Serial.println("[CORE] runtime wiring rejected; Browser remains offline");
       return;
     }
+    const bool diagnosticsReady = controllerDiagnostics_.begin(browser_.controllerEpoch());
+    ESP_LOGI("CORE", "Diagnostics recorder=%s", diagnosticsReady ? "READY" : "DEGRADED");
+    browser_.setDiagnosticTrace(&controllerDiagnostics_.trace());
+    browser_.setDiagnosticBuildIdentity("Independent ESP32-S3 Core");
+    const bool hasElfHash = esp_app_get_elf_sha256(elfSha256_, sizeof(elfSha256_)) > 0;
+    browser_.setDiagnosticBuildProvenance(PP_CORE_BUILD_SOURCE_COMMIT, "core-esp32s3",
+                                         hasElfHash ? elfSha256_ : nullptr);
     configureProposal(pp::Configuration{});
     // Detector capability remains unavailable on this bench.
     raceControl_.setRequiredCapabilityAvailable(false);
@@ -190,7 +205,19 @@ class CoreRuntime {
         raceEngine_.reportRecordPersistenceFailure(pp::systemTime());
       }
     }
+    sdRecovery_.tick(physicalSdOwner_, raceControl_.state(), [&](bool recovered) {
+      if (!recovered) return;
+      // A newly mounted card has no prior writable cache for these stores.
+      // Use the same slot-preserving reconstruction as startup.
+      if (!sdPersistence_.begin("/pp-p1", pp::Esp32SpiSdStore::StartupCleanup::PreserveSlotTemps)) return;
+      (void)mugCatalog_.reload();
+      (void)rawHistory_.reconstruct();
+      (void)records_.reconstruct();
+      // A recorder that missed boot storage stays degraded until it can
+      // reconstruct its sequence and diagnostic session at a safe boundary.
+    });
     browser_.tick();
+    controllerDiagnostics_.tick(raceControl_.state());
   }
 
  private:
@@ -221,9 +248,10 @@ class CoreRuntime {
   }
 #endif
   bool subscribe() {
+    const bool diagnosticsReady = controllerDiagnostics_.subscribe();
     return pp::core_runtime::subscribeRuntime(
         bus_, {lifecycle_, memoryEndpoint_, inputEndpoint_, raceControlEndpoint_,
-               raceEngineEndpoint_, presentationEndpoint_});
+               raceEngineEndpoint_, presentationEndpoint_}) && diagnosticsReady;
   }
 
   void receiveConfiguration() {
@@ -277,6 +305,11 @@ class CoreRuntime {
   CoreNvsStore storage_;
   CoreAuthorityStore authority_;
   pp::PhysicalSdOwner physicalSdOwner_{4000000U};
+  pp::SettledSdRecovery sdRecovery_;
+  pp::diagnostic::Esp32SpiSdDiagnosticStorage diagnosticStorage_{
+      physicalSdOwner_, pp::diagnostic::Esp32SpiSdDiagnosticStorage::Layout::FatShort};
+  pp::diagnostic::ControllerDiagnostics controllerDiagnostics_{
+      bus_, bus_.attach(pp::Role::Diagnostics), diagnosticStorage_};
   pp::Esp32SpiSdStore sdPersistence_{physicalSdOwner_};
   pp::MugCatalog mugCatalog_{sdPersistence_};
   pp::Memory memory_;
@@ -302,6 +335,7 @@ class CoreRuntime {
   pp::CustomerMaintenanceService maintenance_{memory_, history_, records_, raceControl_};
   pp::BrowserInterface browser_;
   pp::MemoryModule memoryModule_;
+  char elfSha256_[65]{};
   bool initialized_ = false;
 };
 

@@ -30,8 +30,13 @@ public:
   static constexpr size_t MaxFileBytes =
       HeaderBytes + Capacity * (RecordOverheadBytes + MaxPayloadBytes);
 
-  explicit Esp32SpiSdDiagnosticStorage(PhysicalSdOwner& owner)
-      : owner_(owner) {}
+  enum class Layout { Integrated, FatShort };
+  explicit Esp32SpiSdDiagnosticStorage(PhysicalSdOwner& owner,
+                                       Layout layout = Layout::Integrated)
+      : rootPath_(layout == Layout::FatShort ? "/pp-diag" : "/pp-diagnostics"),
+        filePath_(layout == Layout::FatShort ? "/pp-diag/records.bin" : "/pp-diagnostics/records.bin"),
+        temporaryPath_(layout == Layout::FatShort ? "/pp-diag/records.tmp" : "/pp-diagnostics/records.roll.tmp"),
+        canQuarantine_(layout == Layout::Integrated), owner_(owner) {}
 
   StorageResult begin(ControllerEpoch epoch) override {
     if (!epoch.valid())
@@ -42,13 +47,16 @@ public:
       return fail(StorageResult::Unavailable, FailureReason::BackendUnavailable);
     closeReadCursor();
     mounted_ = true;
-    owner_.mkdir(RootPath);
-    if (owner_.exists(FilePath)) {
+    owner_.mkdir(rootPath_);
+    if (owner_.exists(filePath_)) {
       if (!scanExisting()) {
+        // Preserve suspect Core diagnostic data for inspection. A boot
+        // failure must not replace a file that could not be verified.
+        if (!canQuarantine_) return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
         char corruptPath[64]{};
-        snprintf(corruptPath, sizeof(corruptPath), "%s.corrupt-%llu", RootPath,
+        snprintf(corruptPath, sizeof(corruptPath), "%s.corrupt-%llu", rootPath_,
                  static_cast<unsigned long long>(epoch.value));
-        if (!owner_.rename(FilePath, corruptPath))
+        if (!owner_.rename(filePath_, corruptPath))
           return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
         health_ = StorageHealth::Degraded;
         lastFailure_ = FailureReason::CorruptRecord;
@@ -91,7 +99,7 @@ public:
     // handle.  Arduino SD/FATFS on the S3 does not reliably support those two
     // handles concurrently: the count can advance while the first read
     // fails.  A short-lived append handle keeps writes and reads independent.
-    File output = owner_.open(FilePath, FILE_APPEND);
+    File output = owner_.open(filePath_, FILE_APPEND);
     if (!output)
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
     const size_t written = output.write(bytes, pos);
@@ -120,7 +128,7 @@ public:
     // Keep no filesystem handle across calls. The owner lease therefore
     // covers the complete bounded read and append/export operations cannot
     // overlap on Arduino SD/FATFS.
-    File input = owner_.open(FilePath, FILE_READ);
+    File input = owner_.open(filePath_, FILE_READ);
     if (!input || !input.seek(HeaderBytes)) {
       if (input) input.close();
       return false;
@@ -194,10 +202,9 @@ public:
     closeReadCursor();
     file_.close();
     open_ = false;
-    const char* temporaryPath = "/pp-diagnostics/records.roll.tmp";
-    owner_.remove(temporaryPath);
-    File input = owner_.open(FilePath, FILE_READ);
-    File output = owner_.open(temporaryPath, FILE_WRITE);
+    owner_.remove(temporaryPath_);
+    File input = owner_.open(filePath_, FILE_READ);
+    File output = owner_.open(temporaryPath_, FILE_WRITE);
     if (!input || !output) {
       if (input) input.close();
       if (output) output.close();
@@ -216,10 +223,10 @@ public:
     input.close();
     output.flush();
     output.close();
-    if (!ok || !owner_.remove(FilePath) || !owner_.rename(temporaryPath, FilePath))
+    if (!ok || !owner_.remove(filePath_) || !owner_.rename(temporaryPath_, filePath_))
       return failCompaction();
     recordCount_--;
-    File refreshed = owner_.open(FilePath, FILE_READ);
+    File refreshed = owner_.open(filePath_, FILE_READ);
     fileBytes_ = refreshed ? refreshed.size() : 0;
     if (refreshed) refreshed.close();
     open_ = true;
@@ -230,8 +237,10 @@ public:
   uint64_t revision() const override { return revision_; }
 
 private:
-  static constexpr const char* RootPath = "/pp-diagnostics";
-  static constexpr const char* FilePath = "/pp-diagnostics/records.bin";
+  const char* const rootPath_;
+  const char* const filePath_;
+  const char* const temporaryPath_;
+  const bool canQuarantine_;
   static constexpr uint32_t HeaderMagic = 0x44494147U; // DIAG
   static constexpr uint16_t FormatVersion = 1;
 
@@ -252,8 +261,8 @@ private:
 
   bool createFile() {
     closeReadCursor();
-    owner_.remove(FilePath);
-    File output = owner_.open(FilePath, FILE_WRITE);
+    if (canQuarantine_) owner_.remove(filePath_);
+    File output = owner_.open(filePath_, FILE_WRITE);
     if (!output)
       return false;
     uint8_t header[HeaderBytes]{};
@@ -273,7 +282,7 @@ private:
 
   bool scanExisting() const {
     closeReadCursor();
-    File input = owner_.open(FilePath, FILE_READ);
+    File input = owner_.open(filePath_, FILE_READ);
     if (!input)
       return false;
     uint8_t header[HeaderBytes]{};

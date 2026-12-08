@@ -14,6 +14,8 @@
 #include "pp/race_control.h"
 #include "pp/race_engine.h"
 #include "pp/controller_cycle.h"
+#include "pp/controller_diagnostics.h"
+#include "pp/settled_sd_recovery.h"
 #include "pp/customer_maintenance_esp32.h"
 #include "pp/history_store.h"
 #include "pp/record_store.h"
@@ -131,8 +133,7 @@ pp::Esp32SpiSdStore sdPersistence(physicalSdOwner);
 pp::MugCatalog mugCatalog(sdPersistence);
 pp::SdActiveDetailStore activeDetail(sdPersistence);
 pp::Esp32S3BoardDisplay boardDisplay;
-pp::SessionLifecycle physicalRecoveryLifecycle = pp::SessionLifecycle::Faulted;
-bool physicalRecoveryAttempted = false;
+pp::SettledSdRecovery physicalSdRecovery;
 #elif defined(PP_WP7_PHYSICAL_RACING_TEST)
 pp::Esp32S3BoardDisplay boardDisplay;
 #endif
@@ -142,7 +143,7 @@ bool wp7DisplayReady = false;
 pp::DefaultFirmwareValidationProvider firmwareValidationProvider("plonk-and-play", "esp32-8048s070");
 pp::FirmwareIdentity firmwareInitialIdentity{"plonk-and-play", "esp32-8048s070", "boot", 0};
 pp::FirmwareUpdateStateMachine firmwareUpdateState(firmwareInitialIdentity, firmwareValidationProvider);
-pp::Esp32FirmwareUpdateAdapter firmwareUpdateAdapter(&firmwareUpdateState);
+pp::Esp32FirmwareUpdateAdapter firmwareUpdateAdapter(&firmwareUpdateState, firmwareInitialIdentity.board);
 pp::Esp32FirmwareUpdateService firmwareUpdateService(firmwareUpdateState, firmwareUpdateAdapter);
 class BrowserAuthorityStore final: public pp::AuthorityStore {
 public:
@@ -261,7 +262,6 @@ auto& activeSession = controller.session;
 auto& raceControl = controller.control;
 auto& raceEngine = controller.engine;
 pp::CustomerMaintenanceService customerMaintenance(memory,history,records,raceControl);
-pp::OutputModule output{bus.attach(pp::Role::Output)};
 const auto presentationEndpoint=bus.attach(pp::Role::Presentation);
 auto& noticeboard = controller.noticeboard;
 #if defined(PP_WP7_PHYSICAL_RACING_TEST)
@@ -299,8 +299,7 @@ pp::diagnostic::Esp32SpiSdDiagnosticStorage controllerTraceStorage(physicalSdOwn
 #else
 pp::diagnostic::ProductionDiagnosticStorage controllerTraceStorage;
 #endif
-pp::diagnostic::ProductionDiagnosticRecorder controllerTraceRecorder(controllerTraceStorage);
-pp::diagnostic::ControllerOperationTrace controllerTrace(controllerTraceRecorder);
+pp::diagnostic::ControllerDiagnostics controllerDiagnostics(bus, controllerTraceObserver, controllerTraceStorage);
 pp::MemoryModule memoryModule(bus,memoryEndpoint,memory);
 pp::Configuration workingConfiguration;
 pp::ProposedRaceSetup proposedRaceSetup{ {pp::InputModule::simulatedDetectorIdentity(),1,pp::InputRole::StartFinish}, 1, 10, pp::LapFinishBehaviour::Immediate, 1, true, false };
@@ -332,18 +331,7 @@ uint32_t lastNetworkReconnects=0,lastNetworkErrors=0,lastNetworkSlow=0,lastNetwo
 #if defined(PP_PHASE8B_REAL_SD)
 void servicePhysicalSdRecovery() {
   const pp::SessionLifecycle lifecycle = raceControl.state();
-  physicalSdOwner.setLifecycle(lifecycle);
-  if (lifecycle != physicalRecoveryLifecycle) {
-    physicalRecoveryLifecycle = lifecycle;
-    physicalRecoveryAttempted = false;
-  }
-  if ((lifecycle == pp::SessionLifecycle::Ready ||
-       lifecycle == pp::SessionLifecycle::Finished) &&
-      !physicalSdOwner.available() && !physicalRecoveryAttempted) {
-    physicalRecoveryAttempted = true;
-    // The owner has completed the only physical mount. Consumers now
-    // reconstruct their own namespaces without touching the physical bus.
-    const bool ownerRecovered = physicalSdOwner.recover();
+  physicalSdRecovery.tick(physicalSdOwner, lifecycle, [&](bool ownerRecovered) {
     bool historyBoundary = false;
     bool detailBoundary = false;
     bool diagnosticsBoundary = false;
@@ -364,7 +352,7 @@ void servicePhysicalSdRecovery() {
                   sdPersistence.available() ? 1u : 0u, detailBoundary ? 1u : 0u,
                   diagnosticsBoundary ? 1u : 0u, static_cast<unsigned>(mugCatalogBoundary), historyReconstructionAttempted ? 1u : 0u,
                   static_cast<unsigned>(historyCount));
-  }
+  });
 }
 #endif
 #if defined(PP_PHASE8B_P1_TEST) || defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
@@ -743,11 +731,6 @@ void observeDiagnosticEvents(){
     }
   }
 }
-void observeControllerTrace(){
-  pp::Message event;
-  while(bus.receive(controllerTraceObserver,event))
-    controllerTrace.observe(event,static_cast<uint8_t>(raceControl.state()),systemTime());
-}
 #ifdef PP_ACCEPTANCE
 #include "../tests/acceptance_probe.inc"
 #endif
@@ -925,14 +908,10 @@ void setup(){
 #endif
 #endif
   diagnostics.log("[INIT] Normal diagnostics recorder READY (bounded observation-only backend)");
-  pp::diagnostic::ControllerEpoch diagnosticEpoch{};
-  diagnosticEpoch.value = browser.controllerEpoch();
-  pp::diagnostic::ClientId diagnosticClient{};
-  diagnosticClient.value = 1;
-  const bool normalDiagnosticsReady = controllerTraceRecorder.beginNormal(diagnosticEpoch, diagnosticClient);
+  const bool normalDiagnosticsReady = controllerDiagnostics.begin(browser.controllerEpoch());
   diagnostics.log("[INIT] Normal diagnostics %s storage=%u", normalDiagnosticsReady ? "READY" : "DEGRADED",
                   static_cast<unsigned>(controllerTraceStorage.status().health));
-  browser.setDiagnosticTrace(&controllerTrace);
+  browser.setDiagnosticTrace(&controllerDiagnostics.trace());
   browser.setDiagnosticBuildIdentity(buildIdentity());
   browser.setDiagnosticBuildProvenance(PP_BUILD_SOURCE_COMMIT, PP_BUILD_ENVIRONMENT,
                                        applicationElfSha256());
@@ -952,20 +931,7 @@ void setup(){
   // observer only to expose the terminal persistence outcome on Serial.
   for(pp::Type type : {pp::Type::StartRequest,pp::Type::RequestResult,pp::Type::SessionOperationRequest,pp::Type::SessionOperation,pp::Type::GoScheduled,pp::Type::LapCompleted,pp::Type::Paused,pp::Type::RestartScheduled,pp::Type::Resumed,pp::Type::FalseStart,pp::Type::EnduranceExpired,pp::Type::CompetitionComplete,pp::Type::HistoryStored,pp::Type::StorageFault,pp::Type::RaceIntegrityFault,pp::Type::PauseSettled,pp::Type::FinishSettled}) testsPassed&=bus.subscribe(testObserver,type);
 #endif
-  // Normal diagnostics uses the same observation-only spine on production
-  // builds. It never publishes or consumes product authority.
-  for(pp::Type type : {pp::Type::InputEvent,pp::Type::StartRequest,pp::Type::SetupRequest,
-                       pp::Type::SessionOperationRequest,pp::Type::RequestResult,
-                       pp::Type::SessionOperation,pp::Type::GoScheduled,
-                       pp::Type::LapCompleted,pp::Type::CompetitionComplete,
-                       pp::Type::InputSettlement,pp::Type::FinishSettlement,
-                       pp::Type::FinishSettled,pp::Type::PauseSettled,
-                       pp::Type::NoticeboardChanged,pp::Type::Paused,
-                       pp::Type::RestartScheduled,pp::Type::Resumed,
-                       pp::Type::HistoryStored,pp::Type::StorageFault,
-                       pp::Type::RaceIntegrityFault,pp::Type::FalseStart,
-                       pp::Type::EnduranceExpired})
-    testsPassed&=bus.subscribe(controllerTraceObserver,type);
+  testsPassed &= controllerDiagnostics.subscribe();
   testsPassed&=bus.subscribe(input.endpoint,pp::Type::SessionOperation);
   testsPassed&=bus.subscribe(raceEngineEndpoint,pp::Type::InputEvent);
   testsPassed&=bus.subscribe(raceEngineEndpoint,pp::Type::GoScheduled);
@@ -1150,8 +1116,7 @@ void loop(){
 #if defined(PP_PHASE8B_P1_TEST) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
   observeDiagnosticEvents();
 #endif
-  observeControllerTrace();
-  controllerTrace.tick(systemTime());
+  controllerDiagnostics.tick(raceControl.state());
   observeInputEvents();
   pp::Message message;
   if(!ready&&!bootFailed&&bus.receive(lifecycle,message)){

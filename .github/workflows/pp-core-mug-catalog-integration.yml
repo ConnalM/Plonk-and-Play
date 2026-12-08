@@ -7,18 +7,18 @@ on:
       - acceptance/**
       - .github/workflows/pp-core-mug-catalog-integration.yml
   pull_request:
-    branches: [codex/core-runtime-bench, codex/core-sd-race-history-records]
+    branches: [codex/core-runtime-bench, codex/core-sd-race-history-records, codex/shared-controller-core]
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
 jobs:
   build:
-    if: github.base_ref != 'codex/core-sd-race-history-records'
+    if: github.base_ref == 'codex/core-runtime-bench'
     uses: ConnalM/Plonk-and-Play/.github/workflows/pp-core-linux-build.yml@53b5168b3bfb91c90ec5c982dc3bccd496136ded
     with:
       source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
   shared-build:
-    if: github.base_ref == 'codex/core-sd-race-history-records'
+    if: github.base_ref == 'codex/core-sd-race-history-records' || github.base_ref == 'codex/shared-controller-core'
     uses: ./.github/workflows/pp-core-shared-build.yml
     with:
       source_sha: ${{ github.event.pull_request.head.sha }}
@@ -59,7 +59,7 @@ jobs:
           python acceptance/stage7/racer_serialization_test.py
       - name: History and Track Record storage foundation
         run: |
-          for test in transactional_test production_history_test reconstruction_readiness_test track_record_ab_test core_sd_records_test active_detail_stream_test active_detail_stream_failure_test active_detail_recovery_test; do
+          for test in transactional_test production_history_test reconstruction_readiness_test track_record_ab_test core_sd_records_test settled_sd_recovery_test active_detail_stream_test active_detail_stream_failure_test active_detail_recovery_test; do
             g++ -std=c++17 -Wall -Wextra -Ifirmware/include "acceptance/persistent_storage/$test.cpp" -o "/tmp/$test"
             "/tmp/$test"
           done
