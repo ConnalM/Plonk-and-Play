@@ -14,6 +14,7 @@ required = [
     'header[6] = 1; // legacy sequence history cannot be reconstructed',
     'legacySequenceHistoryUncertain_',
     '(version == FormatVersion && (flags & ~uint16_t(1)) != 0)',
+    'if (sequence <= lastSequence_)',
     'if (!sequenceReservation_.permits(sequence))',
     'sequenceReservationPending_ = true;',
     'sequenceReservationFaulted_ = true;',
