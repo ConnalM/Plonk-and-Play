@@ -74,12 +74,16 @@ public:
     const auto a = boundaryStore.read(0);
     const auto b = boundaryStore.read(1);
     const bool metadataVirgin = a.state == BoundaryState::Missing && b.state == BoundaryState::Missing;
-    if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, metadataVirgin))
+    const bool initializationAllowed = metadataVirgin &&
+        (!hadDiagnosticFiles || createdFreshFile || fileFormatVersion_ == 1);
+    if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, initializationAllowed))
       return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
     sequenceFloor_ = sequenceReservation_.floor();
+    if (fileFormatVersion_ == 1 && !migrateLegacyFile())
+      return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
     if (hadDiagnosticFiles && metadataVirgin) {
       health_ = StorageHealth::Degraded;
-      lastFailure_ = FailureReason::UnsupportedVersion; // legacy stream migration
+      lastFailure_ = FailureReason::LegacyMigration; // historical reservations cannot be reconstructed
     } else if (health_ != StorageHealth::Degraded) {
       health_ = StorageHealth::DurableSd;
       lastFailure_ = FailureReason::None;
