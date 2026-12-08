@@ -60,7 +60,7 @@ int main() {
   Writer written(recorder, snapshot);
   assert(DiagnosticExport::write(snapshot, metadata, 0, written, result));
   assert(result.complete && result.exportedRecords == 2);
-  assert(written.bytes.find("\\"storageFailureReason\\":13") != std::string::npos);
+  assert(written.bytes.find("\"storageFailureReason\":13") != std::string::npos);
   assert(recorder.count() == 3 && written.bytes.find("ABCD") == std::string::npos);
   snapshot.release();
 
