@@ -65,6 +65,12 @@ public:
       if (!owner_.missing(filePath_) || !owner_.missing(backupPath_) ||
           !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_))
         return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
+      // An existing reservation namespace without its diagnostic stream is
+      // evidence loss, not a virgin card. Never silently create a new stream.
+      if (!owner_.missing(sequenceAPath_) || !owner_.missing(sequenceBPath_) ||
+          !owner_.missing(sequenceATemporaryPath_) ||
+          !owner_.missing(sequenceBTemporaryPath_))
+        return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
       if (!createFile() || !scanExisting(filePath_, true))
         return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
       createdFreshFile = true;
