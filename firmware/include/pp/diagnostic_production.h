@@ -275,10 +275,10 @@ public:
         // metadata I/O from the append path; drop this observation and let a
         // settled recovery/restart establish a fresh range.
         normal_.storage = StorageHealth::Degraded;
-        normal_.lastFailure = FailureReason::StorageUnavailable;
+        normal_.lastFailure = FailureReason::SequenceReservationUnavailable;
         if (developmentActive()) {
           development_.storage = StorageHealth::Degraded;
-          development_.lastFailure = FailureReason::StorageUnavailable;
+          development_.lastFailure = FailureReason::SequenceReservationUnavailable;
           development_.droppedRecords++;
         }
         return RecorderResult::Dropped;
