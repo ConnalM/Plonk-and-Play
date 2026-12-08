@@ -8,7 +8,7 @@ browser = Path("firmware/include/pp/browser_interface.h").read_text()
 required = [
     'static constexpr uint16_t FormatVersion = 2;',
     'const bool initializationAllowed = metadataVirgin &&',
-    '(!hadDiagnosticFiles || createdFreshFile || fileFormatVersion_ == 1);',
+    '(!hadDiagnosticFiles || createdFreshFile || legacyStream);',
     'sequenceReservation_.reserve(boundaryStore, lastSequence_, initializationAllowed)',
     'legacyStream && !migrateLegacyFile()',
     'header[6] = 1; // legacy sequence history cannot be reconstructed',
