@@ -7,7 +7,9 @@
 #include <FS.h>
 #include <string.h>
 
+
 #include "diagnostic_contract.h"
+#include "diagnostic_file_publication.h"
 #include "physical_sd_owner.h"
 
 namespace pp {
@@ -36,7 +38,8 @@ public:
       : rootPath_(layout == Layout::FatShort ? "/pp-diag" : "/pp-diagnostics"),
         filePath_(layout == Layout::FatShort ? "/pp-diag/records.bin" : "/pp-diagnostics/records.bin"),
         temporaryPath_(layout == Layout::FatShort ? "/pp-diag/records.tmp" : "/pp-diagnostics/records.roll.tmp"),
-        canQuarantine_(layout == Layout::Integrated), owner_(owner) {}
+        backupPath_(layout == Layout::FatShort ? "/pp-diag/records.bak" : "/pp-diagnostics/records.bak"),
+        damagedPath_(layout == Layout::FatShort ? "/pp-diag/records.bad" : "/pp-diagnostics/records.bad"), owner_(owner) {}
 
   StorageResult begin(ControllerEpoch epoch) override {
     if (!epoch.valid())
@@ -48,23 +51,13 @@ public:
     closeReadCursor();
     mounted_ = true;
     owner_.mkdir(rootPath_);
-    if (owner_.exists(filePath_)) {
-      if (!scanExisting()) {
-        // Preserve suspect Core diagnostic data for inspection. A boot
-        // failure must not replace a file that could not be verified.
-        if (!canQuarantine_) return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
-        char corruptPath[64]{};
-        snprintf(corruptPath, sizeof(corruptPath), "%s.corrupt-%llu", rootPath_,
-                 static_cast<unsigned long long>(epoch.value));
-        if (!owner_.rename(filePath_, corruptPath))
-          return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
-        health_ = StorageHealth::Degraded;
-        lastFailure_ = FailureReason::CorruptRecord;
-        if (!createFile())
-          return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
-      }
-    } else if (!createFile()) {
-      return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
+    open_ = false;
+    if (!restorePrimary()) {
+      if (!owner_.missing(filePath_) || !owner_.missing(backupPath_) ||
+          !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_))
+        return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
+      if (!createFile() || !scanExisting(filePath_, true))
+        return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
     }
     open_ = true;
     if (health_ != StorageHealth::Degraded) {
@@ -174,11 +167,13 @@ public:
       return fail(StorageResult::Unavailable, FailureReason::BackendUnavailable);
     mounted_ = true;
     closeReadCursor();
-    if (!scanExisting()) {
+    open_ = false;
+    if (!restorePrimary()) {
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::CorruptRecord;
       return StorageResult::Corrupt;
     }
+    open_ = true;
     health_ = StorageHealth::DurableSd;
     lastFailure_ = FailureReason::None;
     return StorageResult::Accepted;
@@ -198,11 +193,11 @@ public:
   bool evictOldest() override {
     auto lease = owner_.lock();
     if (!lease) return failCompaction();
-    if (!open_ || recordCount_ == 0) return false;
+    if (!open_ || recordCount_ == 0 || !owner_.recoveryAllowed()) return false;
     closeReadCursor();
     file_.close();
     open_ = false;
-    owner_.remove(temporaryPath_);
+    if (!discard(temporaryPath_)) return failCompaction();
     File input = owner_.open(filePath_, FILE_READ);
     File output = owner_.open(temporaryPath_, FILE_WRITE);
     if (!input || !output) {
@@ -223,12 +218,13 @@ public:
     input.close();
     output.flush();
     output.close();
-    if (!ok || !owner_.remove(filePath_) || !owner_.rename(temporaryPath_, filePath_))
+    if (!ok || !publishCompaction(owner_, filePath_, backupPath_, temporaryPath_,
+                                 [this](const char* path, bool publish) {
+                                   return scanExisting(path, publish);
+                                 })) {
+      open_ = restorePrimary();
       return failCompaction();
-    recordCount_--;
-    File refreshed = owner_.open(filePath_, FILE_READ);
-    fileBytes_ = refreshed ? refreshed.size() : 0;
-    if (refreshed) refreshed.close();
+    }
     open_ = true;
     ++revision_;
     return true;
@@ -240,7 +236,8 @@ private:
   const char* const rootPath_;
   const char* const filePath_;
   const char* const temporaryPath_;
-  const bool canQuarantine_;
+  const char* const backupPath_;
+  const char* const damagedPath_;
   static constexpr uint32_t HeaderMagic = 0x44494147U; // DIAG
   static constexpr uint16_t FormatVersion = 1;
 
@@ -261,7 +258,6 @@ private:
 
   bool createFile() {
     closeReadCursor();
-    if (canQuarantine_) owner_.remove(filePath_);
     File output = owner_.open(filePath_, FILE_WRITE);
     if (!output)
       return false;
@@ -280,9 +276,20 @@ private:
     return ok;
   }
 
-  bool scanExisting() const {
+  bool discard(const char* path) const {
+    return owner_.missing(path) || owner_.remove(path);
+  }
+
+  bool restorePrimary() {
+    return recoverPublication(owner_, filePath_, backupPath_, damagedPath_,
+                              [this](const char* path, bool publish) {
+                                return scanExisting(path, publish);
+                              });
+  }
+
+  bool scanExisting(const char* path, bool publish) const {
     closeReadCursor();
-    File input = owner_.open(filePath_, FILE_READ);
+    File input = owner_.open(path, FILE_READ);
     if (!input)
       return false;
     uint8_t header[HeaderBytes]{};
@@ -316,10 +323,15 @@ private:
         return false;
       }
     }
+    const bool complete = bytes == input.size();
     input.close();
-    recordCount_ = records;
-    fileBytes_ = bytes;
-    lastSequence_ = sequence;
+    if (!complete)
+      return false;
+    if (publish) {
+      recordCount_ = records;
+      fileBytes_ = bytes;
+      lastSequence_ = sequence;
+    }
     return true;
   }
 

@@ -331,7 +331,7 @@ uint32_t lastNetworkReconnects=0,lastNetworkErrors=0,lastNetworkSlow=0,lastNetwo
 #if defined(PP_PHASE8B_REAL_SD)
 void servicePhysicalSdRecovery() {
   const pp::SessionLifecycle lifecycle = raceControl.state();
-  physicalSdRecovery.tick(physicalSdOwner, lifecycle, [&](bool ownerRecovered) {
+  physicalSdRecovery.tick(physicalSdOwner, lifecycle, systemTime(), [&](bool ownerRecovered) {
     bool historyBoundary = false;
     bool detailBoundary = false;
     bool diagnosticsBoundary = false;

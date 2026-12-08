@@ -205,7 +205,7 @@ class CoreRuntime {
         raceEngine_.reportRecordPersistenceFailure(pp::systemTime());
       }
     }
-    sdRecovery_.tick(physicalSdOwner_, raceControl_.state(), [&](bool recovered) {
+    sdRecovery_.tick(physicalSdOwner_, raceControl_.state(), pp::systemTime(), [&](bool recovered) {
       if (!recovered) return;
       // A newly mounted card has no prior writable cache for these stores.
       // Use the same slot-preserving reconstruction as startup.

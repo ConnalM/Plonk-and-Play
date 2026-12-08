@@ -27,17 +27,20 @@ int main() {
   unsigned resolutions = 0;
   bool recovered = false;
   auto notify = [&](bool result) { ++resolutions; recovered = result; };
-  service.tick(owner, pp::SessionLifecycle::Racing, notify);
+  const auto interval = pp::SettledSdRecovery::RetryIntervalUs;
+  service.tick(owner, pp::SessionLifecycle::Racing, 0, notify);
   assert(owner.attempts == 0 && resolutions == 0);
   owner.busy = true;
-  service.tick(owner, pp::SessionLifecycle::Ready, notify);
+  service.tick(owner, pp::SessionLifecycle::Ready, 0, notify);
   assert(owner.attempts == 0 && resolutions == 0);
   owner.busy = false;
-  service.tick(owner, pp::SessionLifecycle::Ready, notify);
-  service.tick(owner, pp::SessionLifecycle::Ready, notify);
+  service.tick(owner, pp::SessionLifecycle::Ready, 1, notify);
+  service.tick(owner, pp::SessionLifecycle::Ready, interval, notify);
   assert(owner.attempts == 1 && resolutions == 1 && !recovered);
+
+  // Insertion after the initial attempt needs no lifecycle transition.
   owner.mountSucceeds = true;
-  service.tick(owner, pp::SessionLifecycle::Finished, notify);
-  service.tick(owner, pp::SessionLifecycle::Ready, notify);
+  service.tick(owner, pp::SessionLifecycle::Ready, interval + 1, notify);
+  service.tick(owner, pp::SessionLifecycle::Finished, 2 * interval, notify);
   assert(owner.attempts == 2 && resolutions == 2 && recovered);
 }
