@@ -63,6 +63,10 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Ifirmware/include "acceptance/persistent_storage/$test.cpp" -o "/tmp/$test"
             "/tmp/$test"
           done
+      - name: Signed Core target isolation
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/wp6_core_envelope_target_test.cpp -o /tmp/core-update-target
+          /tmp/core-update-target
       - name: Diagnostic recorder recovery
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/wp4a_diagnostic_test.cpp -o /tmp/core-diagnostic-recovery

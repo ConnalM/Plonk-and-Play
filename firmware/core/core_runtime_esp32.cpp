@@ -15,6 +15,13 @@
 #endif
 
 #include "pp/browser_interface.h"
+#if defined(PP_CORE_ENGINEERING_OTA)
+#if !defined(PP_CORE_ENGINEERING_SIMULATION) || defined(PP_S4_PRODUCTION_CORE) || \
+    !defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE) || defined(PP_UPDATE_TEST_KEY)
+#error "Core engineering OTA requires an isolated rollback-enabled engineering profile"
+#endif
+#include "pp/esp32_firmware_update_adapter.h"
+#endif
 #include "pp/core_runtime_contract.h"
 #include "pp/core_runtime_wiring.h"
 #include "pp/noticeboard.h"
@@ -104,13 +111,25 @@ class CoreRuntime {
         controller_(bus_, raceControlEndpoint_, raceEngineEndpoint_, history_, records_,
                     detectors_, trackConfiguration_, &memory_, &mugCatalog_, &activeDetail_),
         browser_(bus_, presentationEndpoint_, noticeboard_, &authority_, &history_,
-                 &records_, &raceEngine_, &physicalSdOwner_, nullptr, &maintenance_,
+                 &records_, &raceEngine_, &physicalSdOwner_,
+#if defined(PP_CORE_ENGINEERING_OTA)
+                 &firmwareUpdateService_,
+#else
+                 nullptr,
+#endif
+                 &maintenance_,
                  &detectors_, &mugCatalog_, &raceControl_, &presentationPreferences_),
         memoryModule_(bus_, memoryEndpoint_, memory_) {}
 
   void begin() {
     Serial.begin(115200);
     storage_.begin();
+#if defined(PP_CORE_ENGINEERING_OTA)
+    if (firmwareUpdateAdapter_.initialize() && firmwareUpdateAdapter_.pendingBoot()) {
+      otaBootPending_ = true;
+      otaHealthDeadline_ = pp::systemTime() + 30'000'000;
+    }
+#endif
     (void)presentationPreferences_.load();
     physicalSdOwner_.setLifecycle(raceControl_.state());
     const bool physicalSdReady = physicalSdOwner_.begin();
@@ -130,6 +149,9 @@ class CoreRuntime {
              static_cast<unsigned>(mugCatalog_.activeCount()));
     const bool historyReady = rawHistory_.reconstruct();
     const bool recordsReady = records_.reconstruct();
+#if defined(PP_CORE_ENGINEERING_OTA)
+    otaStoresReady_ = historyReady && recordsReady;
+#endif
     ESP_LOGI("CORE", "History=%s Track Records=%s",
              historyReady ? "READABLE" : "UNAVAILABLE",
              recordsReady ? "READABLE" : "UNAVAILABLE");
@@ -184,6 +206,9 @@ class CoreRuntime {
   }
 
   void tick() {
+#if defined(PP_CORE_ENGINEERING_OTA)
+    serviceOtaHealth();
+#endif
     if (!initialized_) return;
     physicalSdOwner_.setLifecycle(raceControl_.state());
     memoryModule_.tick();
@@ -226,6 +251,20 @@ class CoreRuntime {
   }
 
  private:
+#if defined(PP_CORE_ENGINEERING_OTA)
+  void serviceOtaHealth() {
+    if (!otaBootPending_) return;
+    const bool healthy = initialized_ && storage_.available() && browser_.serverReady() &&
+                         physicalSdOwner_.available() && sdPersistence_.available() &&
+                         otaStoresReady_;
+    if (!healthy && pp::systemTime() < otaHealthDeadline_) return;
+    otaBootPending_ = false;
+    const auto result = firmwareUpdateAdapter_.confirmHealth(healthy);
+    ESP_LOGI("CORE", "OTA health result=%u", static_cast<unsigned>(result));
+    if (result != pp::FirmwarePlatformResult::Ok && firmwareUpdateAdapter_.pendingBoot())
+      (void)firmwareUpdateAdapter_.confirmHealth(false);
+  }
+#endif
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
   inline static CoreRuntime* fixtureRuntime_ = nullptr;
   pp::Time releaseA_ = 0;
@@ -338,6 +377,17 @@ class CoreRuntime {
   pp::RaceEngineModule& raceEngine_ = controller_.engine;
   pp::Noticeboard& noticeboard_ = controller_.noticeboard;
   pp::CustomerMaintenanceService maintenance_{memory_, history_, records_, raceControl_};
+#if defined(PP_CORE_ENGINEERING_OTA)
+  static constexpr char OtaBoard[] = "core-esp32s3-devkitc-1-n16r8";
+  pp::DefaultFirmwareValidationProvider firmwareValidation_{"plonk-and-play", OtaBoard};
+  pp::FirmwareUpdateStateMachine firmwareUpdateState_{
+      pp::FirmwareIdentity{"plonk-and-play", OtaBoard, "boot", 0}, firmwareValidation_};
+  pp::Esp32FirmwareUpdateAdapter firmwareUpdateAdapter_{&firmwareUpdateState_, OtaBoard};
+  pp::Esp32FirmwareUpdateService firmwareUpdateService_{firmwareUpdateState_, firmwareUpdateAdapter_};
+  bool otaBootPending_ = false;
+  bool otaStoresReady_ = false;
+  pp::Time otaHealthDeadline_ = 0;
+#endif
   pp::BrowserInterface browser_;
   pp::MemoryModule memoryModule_;
   char elfSha256_[65]{};

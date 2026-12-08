@@ -122,7 +122,7 @@ class Esp32FirmwareUpdateAdapter final {
     if (!initialized_ || !next_ || packageActive_) return FirmwarePlatformResult::InvalidState;
     if (packageSize == OTA_SIZE_UNKNOWN || packageSize > next_->size + 256u) return FirmwarePlatformResult::Capacity;
     validationDiagnostic_ = {};
-    const SignedEnvelopeResult result = verifier_.begin(packageSize);
+    const SignedEnvelopeResult result = verifier_.begin(packageSize, "plonk-and-play", board_);
     if (result != SignedEnvelopeResult::Ok) {
       recordValidationDiagnostic(FirmwareValidationDiagnosticStage::Ppu1Verifier,
                                  firmwareValidationDiagnosticReason(result),

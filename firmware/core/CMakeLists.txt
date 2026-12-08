@@ -38,6 +38,19 @@ if(PP_CORE_ENGINEERING_SIMULATION)
 else()
   target_compile_definitions(${COMPONENT_LIB} PRIVATE PP_S4_PRODUCTION_CORE=1)
 endif()
+option(PP_CORE_ENGINEERING_OTA "Enable signed OTA on the isolated Core engineering profile" OFF)
+if(PP_CORE_ENGINEERING_OTA)
+  if(NOT PP_CORE_ENGINEERING_SIMULATION OR NOT CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE)
+    message(FATAL_ERROR "Core engineering OTA requires the engineering profile and bootloader rollback")
+  endif()
+  string(LENGTH "${PP_CORE_ENGINEERING_OTA_PUBLIC_KEY}" ota_key_length)
+  if(NOT ota_key_length EQUAL 182 OR NOT PP_CORE_ENGINEERING_OTA_PUBLIC_KEY MATCHES "^[0-9a-fA-F]+$")
+    message(FATAL_ERROR "Core engineering OTA requires a P-256 DER public key in hex")
+  endif()
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    PP_CORE_ENGINEERING_OTA=1
+    PP_UPDATE_PUBLIC_KEY_HEX="${PP_CORE_ENGINEERING_OTA_PUBLIC_KEY}")
+endif()
 execute_process(
   COMMAND git -C "${CMAKE_CURRENT_LIST_DIR}" rev-parse HEAD
   OUTPUT_VARIABLE PP_CORE_SOURCE_COMMIT
