@@ -23,20 +23,24 @@ idf_component_register(
     fatfs
     freertos
     mbedtls
+    mdns
     nvs_flash
     sdmmc
     spi_flash)
 
 # This is source-level wiring only.  A future configure gate must inspect the
 # generated command database and Ninja rules before treating it as proven.
+option(PP_CORE_ENGINEERING_SIMULATION "Enable the protected Core engineering input profile" OFF)
+if(PP_CORE_ENGINEERING_SIMULATION)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE PP_CORE_ENGINEERING_SIMULATION=1)
+  target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_driver_usb_serial_jtag)
+else()
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE PP_S4_PRODUCTION_CORE=1)
+endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
-  PP_S4_PRODUCTION_CORE=1
   PP_MAX_ENTRIES=2
   PP_MAX_SSE_CLIENTS=4
-  # The recovered Arduino dependency has no configured mDNS responder in the
-  # isolated AP-only bench. Integrated and future production Core builds keep
-  # their normal mDNS policy.
-  PP_CORE_BENCH_DISABLE_MDNS=1
+  PP_CORE_IDF_MDNS=1
   PP_CORE_BENCH_MUG_TRACE=1)
 target_compile_options(${COMPONENT_LIB} PRIVATE
   -include "${CMAKE_CURRENT_LIST_DIR}/../include/pp/s4_production_role_guard.h"

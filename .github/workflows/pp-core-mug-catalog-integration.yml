@@ -7,15 +7,21 @@ on:
       - acceptance/**
       - .github/workflows/pp-core-mug-catalog-integration.yml
   pull_request:
-    branches: [codex/core-runtime-bench]
+    branches: [codex/core-runtime-bench, codex/core-sd-race-history-records]
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
 jobs:
   build:
+    if: github.base_ref != 'codex/core-sd-race-history-records'
     uses: ConnalM/Plonk-and-Play/.github/workflows/pp-core-linux-build.yml@53b5168b3bfb91c90ec5c982dc3bccd496136ded
     with:
       source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
+  shared-build:
+    if: github.base_ref == 'codex/core-sd-race-history-records'
+    uses: ./.github/workflows/pp-core-shared-build.yml
+    with:
+      source_sha: ${{ github.event.pull_request.head.sha }}
   mug-host-regressions:
     runs-on: ubuntu-24.04
     steps:

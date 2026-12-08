@@ -25,7 +25,7 @@ Require-Marker $browser 'stationNetworkEnabled_ && network_.connect(ssid, passwo
 Require-Marker $browser 'bool authorizesNetworkConfiguration(uint64_t token) const' 'connected-controller guard'
 Require-Marker $browser 'return stationNetworkEnabled_ && authorizesStart(token);' 'authoritative network guard'
 Require-Marker $core 'browser_.begin(pp::BrowserInterface::NetworkMode::AccessPointAndStation);' 'Core-only AP+STA selection'
-Require-Marker $cmake 'PP_CORE_BENCH_DISABLE_MDNS=1' 'mDNS-disabled Core build'
+Require-Marker $cmake 'PP_CORE_IDF_MDNS=1' 'Core IDF responder selection'
 
 # The Core serves the existing V21 Browser on both normal product paths.  The
 # former diagnostic page remains explicit, and empty optional diagnostic
@@ -71,7 +71,7 @@ Require-Marker $forget 'authorizesNetworkConfiguration(client(request))' 'forget
 # JSON only and the UI reports the real AP/STA state and DHCP address.
 foreach ($marker in @("box.id='coreNetwork'", '/network/status', 'type="password"',
                        "mutate('/network/connect'", 'JSON.stringify(body)',
-                       'house Wi-Fi:', 'mDNS: disabled.', "password.value=''")) {
+                       'house Wi-Fi:', 'network.mdns?.started', "password.value=''")) {
   Require-Marker $browser $marker 'Core local configuration form'
 }
 $networkControls = Section $browser 'static const char networkControls[]' 'static const char stage13Presentation[]'
