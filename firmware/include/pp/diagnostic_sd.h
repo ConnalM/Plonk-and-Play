@@ -174,8 +174,10 @@ public:
       return StorageResult::Corrupt;
     }
     open_ = true;
-    health_ = StorageHealth::DurableSd;
-    lastFailure_ = FailureReason::None;
+    if (!backupRestored_) {
+      health_ = StorageHealth::DurableSd;
+      lastFailure_ = FailureReason::None;
+    }
     return StorageResult::Accepted;
   }
 
@@ -252,7 +254,7 @@ private:
 
   bool failCompaction() {
     health_ = StorageHealth::Degraded;
-    lastFailure_ = FailureReason::StorageFull;
+    if (!backupRestored_) lastFailure_ = FailureReason::StorageFull;
     return false;
   }
 
@@ -281,10 +283,17 @@ private:
   }
 
   bool restorePrimary() {
-    return recoverPublication(owner_, filePath_, backupPath_, damagedPath_,
+    bool restored = false;
+    const bool valid = recoverPublication(owner_, filePath_, backupPath_, damagedPath_,
                               [this](const char* path, bool publish) {
                                 return scanExisting(path, publish);
-                              });
+                              }, restored);
+    if (restored) {
+      backupRestored_ = true;
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::CorruptRecord;
+    }
+    return valid;
   }
 
   bool scanExisting(const char* path, bool publish) const {
@@ -431,6 +440,7 @@ private:
   mutable size_t fileBytes_ = 0;
   mutable uint64_t lastSequence_ = 0;
   mutable uint64_t revision_ = 0;
+  bool backupRestored_ = false;
   bool mounted_ = false;
   bool open_ = false;
 

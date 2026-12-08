@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
-#include <esp_ota_ops.h>
+#include <esp_app_desc.h>
+#include "pp/app_elf_provenance.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include "pp/system_time.h"
@@ -66,7 +67,8 @@ const char* applicationElfSha256() {
   static char value[65]{};
   static bool initialised = false;
   if (!initialised) {
-    if (esp_ota_get_app_elf_sha256(value, sizeof(value)) <= 0) {
+    const auto* description = esp_app_get_description();
+    if (!description || !pp::encodeAppElfSha256(description->app_elf_sha256, value)) {
       strncpy(value, "unknown", sizeof(value) - 1);
     }
     value[sizeof(value) - 1] = '\0';

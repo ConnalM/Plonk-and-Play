@@ -9,6 +9,7 @@ struct Owner {
   std::string blockedRename;
   bool settled = true;
   int published = 0;
+  bool restoredBackup = false;
 
   bool missing(const char* path) const { return files.count(path) == 0; }
   bool remove(const char* path) { return files.erase(path) == 1; }
@@ -30,7 +31,7 @@ struct Owner {
   }
   bool recover() {
     return pp::diagnostic::recoverPublication(*this, "primary", "backup", "damaged",
-        [this](const char* path, bool publish) { return scan(path, publish); });
+        [this](const char* path, bool publish) { return scan(path, publish); }, restoredBackup);
   }
 };
 
@@ -53,10 +54,10 @@ int main() {
 
   assert(owner.compact() && owner.published == 255);
   assert(owner.files.at("backup") == 256);
-  assert(owner.recover() && owner.published == 255);
+  assert(owner.recover() && owner.published == 255 && !owner.restoredBackup);
   owner.files["primary"] = -1;
   assert(owner.recover() && owner.published == 256);
-  assert(owner.files.at("damaged") == -1);
+  assert(owner.restoredBackup && owner.files.at("damaged") == -1);
 
   Owner onlyTemp;
   onlyTemp.files["temp"] = 255;

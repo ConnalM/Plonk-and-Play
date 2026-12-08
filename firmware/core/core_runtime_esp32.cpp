@@ -8,6 +8,7 @@
 #include <Preferences.h>
 #include "esp_log.h"
 #include "esp_app_desc.h"
+#include "pp/app_elf_provenance.h"
 
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
 #include "driver/usb_serial_jtag.h"
@@ -144,7 +145,9 @@ class CoreRuntime {
     ESP_LOGI("CORE", "Diagnostics recorder=%s", diagnosticsReady ? "READY" : "DEGRADED");
     browser_.setDiagnosticTrace(&controllerDiagnostics_.trace());
     browser_.setDiagnosticBuildIdentity("Independent ESP32-S3 Core");
-    const bool hasElfHash = esp_app_get_elf_sha256(elfSha256_, sizeof(elfSha256_)) > 0;
+    const auto* description = esp_app_get_description();
+    const bool hasElfHash = description &&
+        pp::encodeAppElfSha256(description->app_elf_sha256, elfSha256_);
     browser_.setDiagnosticBuildProvenance(PP_CORE_BUILD_SOURCE_COMMIT, "core-esp32s3",
                                          hasElfHash ? elfSha256_ : nullptr);
     configureProposal(pp::Configuration{});

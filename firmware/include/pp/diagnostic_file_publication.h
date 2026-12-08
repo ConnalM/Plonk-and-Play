@@ -15,7 +15,9 @@ bool publishCompaction(Owner& owner, const char* primary, const char* backup,
 
 template<class Owner, class Scan>
 bool recoverPublication(Owner& owner, const char* primary, const char* backup,
-                        const char* damaged, Scan scan) {
+                        const char* damaged, Scan scan,
+                        bool& restoredBackup) {
+  restoredBackup = false;
   if (scan(primary, true))
     return true;
   if (!owner.recoveryAllowed() || !scan(backup, false))
@@ -23,7 +25,8 @@ bool recoverPublication(Owner& owner, const char* primary, const char* backup,
   if (!owner.missing(primary) &&
       (!owner.missing(damaged) || !owner.rename(primary, damaged)))
     return false;
-  return owner.rename(backup, primary) && scan(primary, true);
+  restoredBackup = owner.rename(backup, primary) && scan(primary, true);
+  return restoredBackup;
 }
 
 } // namespace pp::diagnostic
