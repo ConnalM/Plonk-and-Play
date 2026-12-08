@@ -43,8 +43,10 @@ public:
       const auto& newer = a.value.generation >= b.value.generation ? a.value : b.value;
       const auto& older = a.value.generation >= b.value.generation ? b.value : a.value;
       if (newer.generation - older.generation > 1 ||
-          newer.through < older.through ||
           (newer.generation == older.generation && newer.through != older.through) ||
+          (newer.generation == older.generation + 1 &&
+           (older.through > UINT64_MAX - Block ||
+            newer.through != older.through + Block)) ||
           observed > newer.through)
         return false;
       base = newer.through;
@@ -66,6 +68,10 @@ public:
   uint64_t floor() const { return floor_; }
   uint64_t limit() const { return limit_; }
   bool ready() const { return ready_; }
+  // The next sequence is strictly greater than floor and never exceeds limit.
+  // A failed/ambiguous publication leaves the allocator unusable until a
+  // fresh boot/recovery can inspect both durable copies.
+  bool exhausted(uint64_t next) const { return !ready_ || next <= floor_ || next > limit_; }
 private:
   uint64_t floor_ = 0, limit_ = 0;
   bool ready_ = false;
