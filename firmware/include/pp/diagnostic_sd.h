@@ -343,11 +343,8 @@ private:
       const char* target = storage_.sequencePath(index);
       const char* temporary = storage_.sequenceTemporaryPath(index);
       if (!storage_.discard(temporary)) return false;
-      uint8_t bytes[28]{};
-      put32(bytes, 0, 0x51534551U); // QSEQ
-      put16(bytes, 4, 1); put16(bytes, 6, 0);
-      put64(bytes, 8, value.generation); put64(bytes, 16, value.through);
-      put32(bytes, 24, hash(bytes, 24));
+      uint8_t bytes[SequenceBoundaryCodec::Size]{};
+      SequenceBoundaryCodec::encode(value, bytes);
       File output = storage_.owner_.open(temporary, FILE_WRITE);
       if (!output) return false;
       const bool written = output.write(bytes, sizeof(bytes)) == sizeof(bytes);
@@ -367,29 +364,16 @@ private:
              committed.value.through == value.through;
     }
   private:
-    static uint16_t get16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
-    static uint32_t get32(const uint8_t* p) {
-      return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
-    }
-    static uint64_t get64(const uint8_t* p) {
-      uint64_t value=0; for (unsigned i=0;i<8;++i) value |= uint64_t(p[i]) << (i*8); return value;
-    }
-    static void put16(uint8_t* p,size_t at,uint16_t v) { p[at]=uint8_t(v); p[at+1]=uint8_t(v>>8); }
-    static void put32(uint8_t* p,size_t at,uint32_t v) { for(unsigned i=0;i<4;++i)p[at+i]=uint8_t(v>>(i*8)); }
-    static void put64(uint8_t* p,size_t at,uint64_t v) { for(unsigned i=0;i<8;++i)p[at+i]=uint8_t(v>>(i*8)); }
-    static uint32_t hash(const uint8_t* p,size_t n) {
-      uint32_t v=2166136261U; while(n--)v=(v^*p++)*16777619U; return v;
-    }
     BoundaryCopy readPath(const char* path) const {
-      File input=storage_.owner_.open(path,FILE_READ); uint8_t bytes[28]{};
-      const bool ok=input && input.size()==sizeof(bytes) && input.read(bytes,sizeof(bytes))==sizeof(bytes);
-      if(input)input.close();
-      if(!ok || get32(bytes)!=0x51534551U || get16(bytes+4)!=1 ||
-         get16(bytes+6)!=0 || get32(bytes+24)!=hash(bytes,24))
-        return {BoundaryState::Invalid,{}};
-      SequenceBoundary value{get64(bytes+8),get64(bytes+16)};
-      return value.generation ? BoundaryCopy{BoundaryState::Valid,value}
-                              : BoundaryCopy{BoundaryState::Invalid,{}};
+      File input = storage_.owner_.open(path, FILE_READ);
+      uint8_t bytes[SequenceBoundaryCodec::Size]{};
+      const bool ok = input && input.size() == sizeof(bytes) &&
+                      input.read(bytes, sizeof(bytes)) == sizeof(bytes);
+      if (input) input.close();
+      SequenceBoundary value{};
+      return ok && SequenceBoundaryCodec::decode(bytes, sizeof(bytes), value)
+                 ? BoundaryCopy{BoundaryState::Valid, value}
+                 : BoundaryCopy{BoundaryState::Invalid, {}};
     }
     Esp32SpiSdDiagnosticStorage& storage_;
   };
