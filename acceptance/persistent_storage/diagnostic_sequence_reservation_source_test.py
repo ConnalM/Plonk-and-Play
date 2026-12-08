@@ -14,6 +14,8 @@ required = [
     '(version == FormatVersion && (flags & ~uint16_t(1)) != 0)',
     'if (!sequenceReservation_.permits(sequence))',
     'sequenceReservationPending_ = true;',
+    'sequenceReservationFaulted_ = true;',
+    'if (sequenceReservationFaulted_)',
     'owner_.recoveryAllowed()',
     '(!writeRecoveryPending_ && !sequenceReservationPending_)',
     'sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)',
