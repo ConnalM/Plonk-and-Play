@@ -66,6 +66,32 @@ int main() {
   assert(store.calls == beforeExhaustionCheck);
   assert(writesAfterReservation == 3); // two initial copies plus first reservation
 
+  // Interrupt every initial metadata publication boundary, both before
+  // and after the store may have committed the bytes.
+  for (unsigned cut = 1; cut <= 3; ++cut) {
+    for (bool ambiguousCommit : {false, true}) {
+      Store initial;
+      initial.failAt = cut;
+      initial.ambiguous = ambiguousCommit;
+      DurableSequenceReservation interrupted;
+      assert(!interrupted.reserve(initial, 0, true));
+      assert(!interrupted.ready());
+      initial.failAt = 0;
+      DurableSequenceReservation afterPowerLoss;
+      const bool recovered = afterPowerLoss.reserve(initial, 0, true);
+      if (cut == 1 && !ambiguousCommit) {
+        assert(recovered); // no metadata reached durable storage
+      } else if (cut == 2 && ambiguousCommit) {
+        assert(recovered); // both baseline copies are identical; no range was exposed
+      } else if (cut == 3 && ambiguousCommit) {
+        assert(recovered);
+        assert(afterPowerLoss.floor() == DurableSequenceReservation::Block);
+      } else {
+        assert(!recovered); // one-copy or uncertain initial state fails closed
+      }
+    }
+  }
+
   // Failed publication without an observable commit can reuse only the
   // unexposed candidate range; all previously exposed values remain skipped.
   Store ordinaryFailure = store;
