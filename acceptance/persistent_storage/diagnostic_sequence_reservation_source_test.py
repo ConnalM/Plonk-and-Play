@@ -19,6 +19,7 @@ required = [
     'sequenceReservationPending_ = true;',
     'sequenceReservationFaulted_ = true;',
     'if (sequenceReservationFaulted_)',
+    'FailureReason::SequenceReservationUnavailable',
     'owner_.recoveryAllowed()',
     '(!writeRecoveryPending_ && !sequenceReservationPending_)',
     'sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)',
