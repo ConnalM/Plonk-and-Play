@@ -215,19 +215,37 @@ int main() {
       lateStorage.items.back().envelope.controllerEpoch.value != 43 ||
       lateStorage.items.front().envelope.controllerEpoch.value != 42) return 21;
 
-  // A failed sequence reservation is a distinct degraded drop, not a backend
-  // append retry and not a reason to alter product state.
+  // Exhausting a previously valid reservation is a degraded observation
+  // drop. No metadata I/O is attempted from the append path.
+  DurableTestStorage exhaustedStorage;
+  ProductionDiagnosticRecorder exhausted(exhaustedStorage);
+  if (!exhausted.beginNormal(ControllerEpoch{44}, client)) return 22;
+  SessionStatus exhaustedStatus{};
+  if (!exhausted.status(exhaustedStatus)) return 23;
+  for (uint64_t i = 0; i < DurableSequenceReservation::Block; ++i) {
+    if (exhausted.tryAppend(record(exhaustedStatus, static_cast<uint32_t>(i)),
+                            sequence) != RecorderResult::Accepted)
+      return 24;
+  }
+  if (exhausted.tryAppend(record(exhaustedStatus, 5000), sequence) !=
+      RecorderResult::Dropped) return 25;
+  if (!exhausted.status(exhaustedStatus) || !exhaustedStatus.evidenceIncomplete ||
+      exhaustedStatus.lastFailure != FailureReason::SequenceReservationUnavailable)
+    return 26;
+
+  // Invalid reservation metadata is a different condition: recovery must fail
+  // closed, and subsequent observations are explicitly dropped.
   lateStorage.boundaries.copies[0].state = BoundaryState::Invalid;
-  if (!cold.recoverStorage(false)) return 22;
-  if (cold.tryAppend(record(normal, 8), sequence) != RecorderResult::Dropped) return 23;
+  if (cold.recoverStorage(false)) return 27;
+  if (cold.tryAppend(record(normal, 8), sequence) != RecorderResult::Dropped) return 28;
   if (!cold.status(normal) || !normal.evidenceIncomplete ||
-      normal.lastFailure != FailureReason::SequenceReservationUnavailable) return 24;
+      normal.lastFailure != FailureReason::SequenceReservationUnavailable) return 29;
 
   // A v2 stream whose reservation metadata has vanished is not virgin media
   // and must never be silently reinitialised above a partial records file.
   DurableTestStorage missingMetadata;
   missingMetadata.streamExists = true;
   ProductionDiagnosticRecorder noSilentReset(missingMetadata);
-  if (noSilentReset.beginNormal(ControllerEpoch{44}, client)) return 25;
+  if (noSilentReset.beginNormal(ControllerEpoch{45}, client)) return 30;
   return 0;
 }
