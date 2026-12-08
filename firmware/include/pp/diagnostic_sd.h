@@ -199,10 +199,30 @@ public:
       lastFailure_ = FailureReason::CorruptRecord;
       return StorageResult::Corrupt;
     }
+    SequenceBoundaryStore boundaryStore(*this);
+    const auto a = boundaryStore.read(0);
+    const auto b = boundaryStore.read(1);
+    const bool metadataVirgin = a.state == BoundaryState::Missing &&
+                                b.state == BoundaryState::Missing;
+    const bool legacyAllowed = metadataVirgin && fileFormatVersion_ == 1;
+    if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)) {
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::CorruptRecord;
+      return StorageResult::Corrupt;
+    }
+    sequenceFloor_ = sequenceReservation_.floor();
+    if (fileFormatVersion_ == 1 && !migrateLegacyFile()) {
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::WriteFailure;
+      return StorageResult::WriteFailed;
+    }
     open_ = true;
-    if (!backupRestored_) {
+    if (!backupRestored_ && !(metadataVirgin && legacyAllowed)) {
       health_ = StorageHealth::DurableSd;
       lastFailure_ = FailureReason::None;
+    } else if (metadataVirgin && legacyAllowed) {
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::LegacyMigration;
     }
     return StorageResult::Accepted;
   }
