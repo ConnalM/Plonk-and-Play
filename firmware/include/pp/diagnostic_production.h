@@ -153,9 +153,10 @@ public:
   }
 
   // Called under the SD owner lease at a settled lifecycle boundary.
-  bool recoverStorage() {
+  bool recoverStorage(bool lateMount = true) {
     if (!normal_.controllerEpoch.valid()) return false;
-    if (storage_.begin(normal_.controllerEpoch) != StorageResult::Accepted) {
+    const auto result = lateMount ? storage_.begin(normal_.controllerEpoch) : storage_.recover();
+    if (result != StorageResult::Accepted) {
       normal_.evidenceIncomplete = true;
       normal_.storage = storage_.status().health;
       normal_.lastFailure = storage_.status().lastFailure;

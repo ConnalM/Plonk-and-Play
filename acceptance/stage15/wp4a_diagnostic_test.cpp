@@ -26,7 +26,7 @@ public:
     return true;
   }
   StorageStatus status() const override { return {health, BackendKind::ProductionSd, FailureReason::None, health == StorageHealth::DurableSd}; }
-  StorageResult recover() override { if (corrupt) { health = StorageHealth::Degraded; return StorageResult::Corrupt; } health = StorageHealth::DurableSd; return StorageResult::Accepted; }
+  StorageResult recover() override { if (corrupt) { health = StorageHealth::Degraded; return StorageResult::Corrupt; } open = true; health = StorageHealth::DurableSd; return StorageResult::Accepted; }
   StorageResult close() override { open = false; return StorageResult::Accepted; }
   uint64_t lastSequence() const override { return last; }
   struct Item { RecordEnvelope envelope{}; std::vector<uint8_t> payload; };
@@ -82,5 +82,24 @@ int main() {
   if (late.tryAppend(record(normal, 6), sequence) != RecorderResult::Accepted || sequence != 43) return 18;
   if (!late.status(normal) || !normal.evidenceIncomplete ||
       normal.storage != StorageHealth::Degraded) return 19;
+  // Numbers can recur across boots after a rollback. An exported identity
+  // contains the controller epoch as well as the numeric sequence.
+  lateStorage.last = 41;
+  ProductionDiagnosticRecorder cold(lateStorage);
+  if (!cold.beginNormal(ControllerEpoch{43}, client) || !cold.status(normal) ||
+      !normal.evidenceIncomplete) return 20;
+  if (cold.tryAppend(record(normal, 7), sequence) != RecorderResult::Accepted ||
+      sequence != 42 || lateStorage.items.back().envelope.controllerEpoch.value != 43 ||
+      lateStorage.items.front().envelope.controllerEpoch.value != 42) return 21;
+
+  lateStorage.failWrites = true;
+  if (cold.tryAppend(record(normal, 8), sequence) != RecorderResult::Fault) return 22;
+  lateStorage.failWrites = false;
+  lateStorage.corrupt = true;
+  if (cold.recoverStorage(false)) return 23;
+  lateStorage.corrupt = false;
+  if (!cold.recoverStorage(false) ||
+      cold.tryAppend(record(normal, 9), sequence) != RecorderResult::Accepted ||
+      sequence != 44 || !cold.status(normal) || !normal.evidenceIncomplete) return 24;
   return 0;
 }

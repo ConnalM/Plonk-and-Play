@@ -218,6 +218,9 @@ class CoreRuntime {
       (void)rawHistory_.reconstruct();
       (void)records_.reconstruct();
     });
+    diagnosticStorage_.serviceWriteRecovery([&] {
+      (void)controllerDiagnostics_.recoverStorage(false);
+    });
     browser_.tick();
     controllerDiagnostics_.tick(raceControl_.state());
   }

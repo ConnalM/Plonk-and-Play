@@ -34,7 +34,7 @@ public:
     return recorder_.beginNormal(controllerEpoch, observer);
   }
 
-  bool recoverStorage() { return recorder_.recoverStorage(); }
+  bool recoverStorage(bool lateMount = true) { return recorder_.recoverStorage(lateMount); }
 
   void tick(pp::SessionLifecycle lifecycle) {
     Message message;

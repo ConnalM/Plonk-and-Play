@@ -95,6 +95,7 @@ public:
     File output = owner_.open(filePath_, FILE_APPEND);
     if (!output) {
       open_ = false;
+      writeRecoveryPending_ = true;
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
     }
     const size_t written = output.write(bytes, pos);
@@ -102,6 +103,7 @@ public:
     output.close();
     if (written != pos) {
       open_ = false;
+      writeRecoveryPending_ = true;
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
     }
     ++recordCount_;
@@ -182,6 +184,16 @@ public:
       lastFailure_ = FailureReason::None;
     }
     return StorageResult::Accepted;
+  }
+
+  template<class Recover>
+  void serviceWriteRecovery(Recover recover) {
+    auto lease = owner_.lock();
+    if (!lease || !owner_.available() || !owner_.recoveryAllowed() ||
+        !writeRecoveryPending_)
+      return;
+    writeRecoveryPending_ = false;
+    recover();
   }
 
   StorageResult close() override {
@@ -443,6 +455,7 @@ private:
   mutable size_t fileBytes_ = 0;
   mutable uint64_t lastSequence_ = 0;
   mutable uint64_t revision_ = 0;
+  bool writeRecoveryPending_ = false;
   bool backupRestored_ = false;
   bool mounted_ = false;
   bool open_ = false;

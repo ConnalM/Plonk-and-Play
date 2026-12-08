@@ -355,6 +355,9 @@ void servicePhysicalSdRecovery() {
                   diagnosticsBoundary ? 1u : 0u, static_cast<unsigned>(mugCatalogBoundary), historyReconstructionAttempted ? 1u : 0u,
                   static_cast<unsigned>(historyCount));
   });
+  controllerTraceStorage.serviceWriteRecovery([] {
+    (void)controllerDiagnostics.recoverStorage(false);
+  });
 }
 #endif
 #if defined(PP_PHASE8B_P1_TEST) || defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
