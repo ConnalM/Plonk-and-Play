@@ -7,18 +7,18 @@ on:
       - acceptance/**
       - .github/workflows/pp-core-mug-catalog-integration.yml
   pull_request:
-    branches: [codex/core-runtime-bench, codex/core-sd-race-history-records]
+    branches: [codex/core-runtime-bench, codex/core-sd-race-history-records, codex/shared-controller-core]
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
 jobs:
   build:
-    if: github.base_ref != 'codex/core-sd-race-history-records'
+    if: github.base_ref == 'codex/core-runtime-bench'
     uses: ConnalM/Plonk-and-Play/.github/workflows/pp-core-linux-build.yml@53b5168b3bfb91c90ec5c982dc3bccd496136ded
     with:
       source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
   shared-build:
-    if: github.base_ref == 'codex/core-sd-race-history-records'
+    if: github.base_ref == 'codex/core-sd-race-history-records' || github.base_ref == 'codex/shared-controller-core'
     uses: ./.github/workflows/pp-core-shared-build.yml
     with:
       source_sha: ${{ github.event.pull_request.head.sha }}
@@ -59,10 +59,28 @@ jobs:
           python acceptance/stage7/racer_serialization_test.py
       - name: History and Track Record storage foundation
         run: |
-          for test in transactional_test production_history_test reconstruction_readiness_test track_record_ab_test core_sd_records_test active_detail_stream_test active_detail_stream_failure_test active_detail_recovery_test; do
+          for test in transactional_test production_history_test reconstruction_readiness_test track_record_ab_test core_sd_records_test settled_sd_recovery_test diagnostic_file_publication_test diagnostic_sequence_reservation_test diagnostic_export_anomaly_test app_elf_provenance_test active_detail_stream_test active_detail_stream_failure_test active_detail_recovery_test; do
             g++ -std=c++17 -Wall -Wextra -Ifirmware/include "acceptance/persistent_storage/$test.cpp" -o "/tmp/$test"
             "/tmp/$test"
           done
+      - name: Signed Core target isolation
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/wp6_core_envelope_target_test.cpp -o /tmp/core-update-target
+          /tmp/core-update-target
+      - name: Durable diagnostic sequence source contract
+        run: python acceptance/persistent_storage/diagnostic_sequence_reservation_source_test.py
+      - name: Diagnostic snapshot and export
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/diagnostic_snapshot_test.cpp -o /tmp/diagnostic-snapshot
+          /tmp/diagnostic-snapshot
+      - name: Diagnostic recorder recovery
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/wp4a_diagnostic_test.cpp -o /tmp/core-diagnostic-recovery
+          /tmp/core-diagnostic-recovery
+      - name: Bounded diagnostic export snapshot
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/diagnostic_snapshot_test.cpp -o /tmp/diagnostic-snapshot
+          /tmp/diagnostic-snapshot
       - name: Frozen standalone, simulated and official race eligibility
         run: |
           g++ -std=c++17 -Wall -Wextra -Ifirmware/include acceptance/archie_standalone_record_matrix_test.cpp -o /tmp/core-record-matrix

@@ -26,12 +26,15 @@ struct DiagnosticExportMetadata {
   const char* backend = "unknown";
   const char* capability = "UNAVAILABLE";
   uint8_t storageHealth = static_cast<uint8_t>(StorageHealth::Fault);
+  uint8_t storageFailureReason = static_cast<uint8_t>(FailureReason::None);
   ControllerEpoch controllerEpoch{};
   SessionId normalSession{};
   SessionId developmentSession{};
   SessionLifecycle developmentLifecycle = SessionLifecycle::Disabled;
   bool evidenceVolatile = false;
   bool evidenceIncomplete = false;
+  const char* snapshotSource = "live-recorder";
+  bool snapshotIncomplete = false;
 };
 
 struct DiagnosticExportResult {
@@ -60,7 +63,8 @@ public:
     return "UNAVAILABLE";
   }
 
-  static bool write(DiagnosticRecorder& recorder,
+  template<class Reader>
+  static bool write(const Reader& recorder,
                     const DiagnosticExportMetadata& metadata,
                     uint64_t droppedRecords,
                     DiagnosticExportSink& sink,
@@ -74,22 +78,23 @@ public:
         "{\"type\":\"header\",\"schema\":\"%s\",\"product\":\"Plonk-and-Play\","
         "\"firmwareBuild\":\"%s\",\"sourceCommit\":\"%s\","
         "\"buildEnvironment\":\"%s\",\"appElfSha256\":\"%s\","
-        "\"backend\":\"%s\",\"storageHealth\":%u,"
+        "\"backend\":\"%s\",\"storageHealth\":%u,\"storageFailureReason\":%u,"
         "\"controllerEpoch\":%llu,\"normalSession\":%llu,\"developmentSession\":%llu,"
         "\"developmentLifecycle\":%u,\"exportCapability\":\"%s\","
         "\"evidenceVolatile\":%s,\"evidenceIncomplete\":%s,"
-        "\"snapshotRecords\":%u,\"snapshotRevision\":%llu,"
+        "\"snapshotSource\":\"%s\",\"snapshotRecords\":%u,\"snapshotRevision\":%llu,"
         "\"completeness\":\"reported-in-summary\"}\n",
         Schema, metadata.firmwareBuild, metadata.sourceCommit,
         metadata.buildEnvironment, metadata.appElfSha256, metadata.backend,
         static_cast<unsigned>(metadata.storageHealth),
+        static_cast<unsigned>(metadata.storageFailureReason),
         static_cast<unsigned long long>(metadata.controllerEpoch.value),
         static_cast<unsigned long long>(metadata.normalSession.value),
         static_cast<unsigned long long>(metadata.developmentSession.value),
         static_cast<unsigned>(metadata.developmentLifecycle), metadata.capability,
         metadata.evidenceVolatile ? "true" : "false",
         metadata.evidenceIncomplete ? "true" : "false",
-        static_cast<unsigned>(result.snapshotRecords),
+        metadata.snapshotSource, static_cast<unsigned>(result.snapshotRecords),
         static_cast<unsigned long long>(result.snapshotRevision));
     if (header <= 0 || static_cast<size_t>(header) >= sizeof(line) ||
         !sink.write(line, static_cast<size_t>(header))) {
@@ -163,7 +168,7 @@ public:
       }
     }
 
-    result.complete = !result.readFailed && !result.changedDuringExport &&
+    result.complete = !metadata.snapshotIncomplete && !result.readFailed && !result.changedDuringExport &&
                       !result.duplicateSequence &&
                       result.exportedRecords == result.snapshotRecords;
     const bool incomplete = metadata.evidenceIncomplete || !result.complete;

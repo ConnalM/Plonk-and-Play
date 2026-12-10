@@ -16,10 +16,13 @@ for (let index = 2; index < process.argv.length; index += 2) {
 }
 for (const key of ['identity', 'firmware', 'private-key', 'output']) if (!args[key]) throw new Error(usage);
 
+const coreEngineering = args.profile === 'core-engineering';
+if (args.profile !== undefined && !coreEngineering) throw new Error(usage);
+const expectedBoard = coreEngineering ? 'core-esp32s3-devkitc-1-n16r8' : 'esp32-8048s070';
 const identity = JSON.parse(fs.readFileSync(args.identity, 'utf8'));
 if (Object.keys(identity).sort().join(',') !== 'board,build_id,product,version' ||
-    identity.product !== 'plonk-and-play' || identity.board !== 'esp32-8048s070' ||
-    !Number.isInteger(identity.version) || identity.version < 1 || identity.version > 0xffffffff ||
+    identity.product !== 'plonk-and-play' || identity.board !== expectedBoard ||
+    !Number.isInteger(identity.version) || identity.version < (coreEngineering ? 0 : 1) || identity.version > 0xffffffff ||
     !/^[\x21-\x7e]{1,31}$/.test(identity.build_id)) {
   throw new Error('invalid controlled update identity');
 }

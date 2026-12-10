@@ -1,5 +1,8 @@
 #pragma once
 
+#include <errno.h>
+#include <sys/stat.h>
+
 // The single physical SD/SPI owner for the ESP32-S3 product path. Logical
 // History, active-detail and Diagnostic stores use this boundary and never
 // initialise or mount the physical device themselves.
@@ -113,6 +116,14 @@ public:
   File open(const char* path, const char* mode) { return SD.open(path, mode); }
   File open(const String& path, const char* mode) { return SD.open(path, mode); }
   bool exists(const char* path) const { return SD.exists(path); }
+  bool missing(const char* path) const {
+    char fullPath[96]{};
+    const int length = snprintf(fullPath, sizeof(fullPath), "%s%s", MountPath, path);
+    if (!mounted_ || length < 0 || static_cast<size_t>(length) >= sizeof(fullPath))
+      return false;
+    struct stat info{};
+    return stat(fullPath, &info) != 0 && errno == ENOENT;
+  }
   bool mkdir(const char* path) { return SD.mkdir(path); }
   bool mkdir(const String& path) { return SD.mkdir(path); }
   bool remove(const char* path) { return SD.remove(path); }
@@ -124,6 +135,8 @@ public:
   uint64_t usedBytes() const { return static_cast<uint64_t>(SD.usedBytes()); }
 
 private:
+  static constexpr const char* MountPath = "/sd";
+
   bool take() {
     if (!mutex_) mutex_ = xSemaphoreCreateRecursiveMutex();
     return mutex_ && xSemaphoreTakeRecursive(mutex_, 0) == pdTRUE;
@@ -136,7 +149,7 @@ private:
     Serial.printf("[P8-P1] SD owner mount begin cs=%d mosi=%d sck=%d miso=%d\n",
                   CsPin, MosiPin, SckPin, MisoPin);
     spi_.begin(SckPin, MisoPin, MosiPin, CsPin);
-    mounted_ = SD.begin(CsPin, spi_, spiFrequency_);
+    mounted_ = SD.begin(CsPin, spi_, spiFrequency_, MountPath);
     health_ = mounted_ ? Health::Mounted : Health::Unavailable;
     Serial.printf("[P8-P1] SD owner mount %s\n", mounted_ ? "OK" : "FAILED");
     return mounted_;

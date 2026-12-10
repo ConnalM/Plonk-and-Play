@@ -28,7 +28,8 @@ public:
   // This is a development transport bound, not a product/export capacity.
   static constexpr size_t MaxPayloadBytes = 4096;
 
-  static bool next(const DiagnosticRecorder& recorder, size_t cursor,
+  template<class Reader>
+  static bool next(const Reader& recorder, size_t cursor,
                    uint8_t* payload, size_t payloadCapacity,
                    RetrievalChunk& chunk) {
     chunk = RetrievalChunk{};

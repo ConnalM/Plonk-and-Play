@@ -36,8 +36,9 @@ enum class FirmwarePlatformResult : uint8_t {
 
 class Esp32FirmwareUpdateAdapter final {
  public:
-  explicit Esp32FirmwareUpdateAdapter(FirmwareUpdateStateMachine* stateMachine = nullptr)
-      : stateMachine_(stateMachine) {}
+  explicit Esp32FirmwareUpdateAdapter(FirmwareUpdateStateMachine* stateMachine = nullptr,
+                                      const char* board = boardName())
+      : stateMachine_(stateMachine), board_(board) {}
 
   // Read-only initialization.  This does not erase, mount, select, or reboot
   // an image.  It records the currently running slot as the known-good slot.
@@ -121,7 +122,7 @@ class Esp32FirmwareUpdateAdapter final {
     if (!initialized_ || !next_ || packageActive_) return FirmwarePlatformResult::InvalidState;
     if (packageSize == OTA_SIZE_UNKNOWN || packageSize > next_->size + 256u) return FirmwarePlatformResult::Capacity;
     validationDiagnostic_ = {};
-    const SignedEnvelopeResult result = verifier_.begin(packageSize);
+    const SignedEnvelopeResult result = verifier_.begin(packageSize, "plonk-and-play", board_);
     if (result != SignedEnvelopeResult::Ok) {
       recordValidationDiagnostic(FirmwareValidationDiagnosticStage::Ppu1Verifier,
                                  firmwareValidationDiagnosticReason(result),
@@ -326,16 +327,16 @@ class Esp32FirmwareUpdateAdapter final {
     return a.version == b.version && a.product && b.product && strcmp(a.product, b.product) == 0 &&
            a.board && b.board && strcmp(a.board, b.board) == 0 && a.buildId && b.buildId && strcmp(a.buildId, b.buildId) == 0;
   }
-  static FirmwareIdentity identityFromDescription(const esp_app_desc_t& description) {
+  FirmwareIdentity identityFromDescription(const esp_app_desc_t& description) const {
     FirmwareIdentity identity;
     identity.product = description.project_name;
-    identity.board = boardName();
+    identity.board = board_;
     identity.buildId = description.version;
     identity.version = description.secure_version;
     return identity;
   }
 
-  static FirmwareCandidate candidateFromDescription(const esp_app_desc_t& description, size_t imageSize) {
+  FirmwareCandidate candidateFromDescription(const esp_app_desc_t& description, size_t imageSize) const {
     FirmwareCandidate candidate;
     candidate.identity = identityFromDescription(description);
     candidate.imageSize = imageSize;
@@ -350,6 +351,7 @@ class Esp32FirmwareUpdateAdapter final {
   }
 
   FirmwareUpdateStateMachine* stateMachine_ = nullptr;
+  const char* const board_;
   const esp_partition_t* running_ = nullptr;
   const esp_partition_t* next_ = nullptr;
   esp_ota_handle_t handle_ = 0;
