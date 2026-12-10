@@ -10,7 +10,6 @@ required = [
     'const bool initializationAllowed = metadataVirgin && !migrationMarkerPresent() &&',
     '(!hadDiagnosticFiles || createdFreshFile || legacyStream);',
     'migrationMarkerPath_(layout == Layout::FatShort ? "/pp-diag/managed.bin" : "/pp-diagnostics/managed.bin"),',
-    'if (legacyStream && (!ensureMigrationMarker() || !migrateLegacyFile())) {',
     'const bool legacyAllowed = metadataVirgin && legacyStream && !migrationMarkerPresent();',
     'bool migrationMarkerPresent() const',
     'bool ensureMigrationMarker()',
@@ -18,7 +17,6 @@ required = [
     'return legacy;',
 
     'sequenceReservation_.reserve(boundaryStore, lastSequence_, initializationAllowed)',
-    'legacyStream && !migrateLegacyFile()',
     '!owner_.missing(sequenceAPath_)',
     '!owner_.missing(sequenceBPath_)',
     '!owner_.missing(sequenceATemporaryPath_)',
@@ -38,6 +36,9 @@ required = [
 ]
 for item in required:
     assert item in source, f"missing durable sequence invariant: {item}"
+
+migration_guard = 'if (legacyStream && (!ensureMigrationMarker() || !migrateLegacyFile())) {'
+assert source.count(migration_guard) == 2, "begin and recover must both persist the migration marker before migration"
 
 assert 'static constexpr uint64_t Block = 4096;' in contract
 assert 'newer.through != older.through + Block' in contract
