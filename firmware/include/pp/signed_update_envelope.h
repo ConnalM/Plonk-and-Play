@@ -49,8 +49,11 @@ class SignedFirmwareEnvelopeVerifier final {
   using BeginPayload = bool (*)(void*, size_t);
   using WritePayload = bool (*)(void*, const uint8_t*, size_t);
 
-  SignedEnvelopeResult begin(size_t packageSize) {
+  SignedEnvelopeResult begin(size_t packageSize, const char* product = nullptr,
+                             const char* board = nullptr) {
     reset();
+    expectedProduct_ = product;
+    expectedBoard_ = board;
     packageSize_ = packageSize;
     if (packageSize < PrefixBytes || packageSize > MaxPackageBytes) return SignedEnvelopeResult::Malformed;
     active_ = true;
@@ -136,6 +139,8 @@ class SignedFirmwareEnvelopeVerifier final {
   uint16_t signatureSize_ = 0;
   uint8_t imageDigest_[32]{};
   bool active_ = false, headerComplete_ = false;
+  const char* expectedProduct_ = nullptr;
+  const char* expectedBoard_ = nullptr;
 #if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
   mbedtls_sha256_context payloadSha_{};
 #endif
@@ -166,6 +171,12 @@ class SignedFirmwareEnvelopeVerifier final {
     memcpy(product_, header_ + offset, productLength); product_[productLength] = 0; offset += productLength;
     memcpy(board_, header_ + offset, boardLength); board_[boardLength] = 0; offset += boardLength;
     memcpy(buildId_, header_ + offset, buildLength); buildId_[buildLength] = 0; offset += buildLength;
+    if (expectedProduct_ && (strlen(expectedProduct_) != productLength ||
+                             memcmp(product_, expectedProduct_, productLength) != 0))
+      return SignedEnvelopeResult::ProductMismatch;
+    if (expectedBoard_ && (strlen(expectedBoard_) != boardLength ||
+                           memcmp(board_, expectedBoard_, boardLength) != 0))
+      return SignedEnvelopeResult::BoardMismatch;
     memcpy(imageDigest_, header_ + 18, sizeof(imageDigest_));
     payloadRemaining_ = imageSize_; payloadBytes_ = 0;
     return SignedEnvelopeResult::Ok;

@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [production, engineering]
+        profile: [production, engineering, engineering-ota]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -108,8 +108,20 @@ jobs:
           p="$RUNNER_TEMP/pp-core"
           b="$RUNNER_TEMP/pp-core-build"
           engineering=OFF
-          if [[ "$CORE_PROFILE" == engineering ]]; then engineering=ON; fi
-          idf.py -C "$p" -B "$b" -D "PP_CORE_ENGINEERING_SIMULATION=$engineering" -D "SDKCONFIG=$p/sdkconfig" -D CMAKE_EXPORT_COMPILE_COMMANDS=ON -D CMAKE_NINJA_FORCE_RESPONSE_FILE=ON reconfigure 2>&1 | tee "$p/configure.log"
+          ota=OFF
+          ota_key=
+          app=pp_core_config
+          if [[ "$CORE_PROFILE" != production ]]; then engineering=ON; fi
+          if [[ "$CORE_PROFILE" == engineering-ota ]]; then
+            ota=ON
+            app=plonk-and-play
+            umask 077
+            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$RUNNER_TEMP/core-ota-private.pem"
+            ota_key="$(openssl pkey -in "$RUNNER_TEMP/core-ota-private.pem" -pubout -outform DER | xxd -p -c 256)"
+            sed -i 's/^# CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE is not set$/CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y/' "$p/sdkconfig"
+            sed -i 's/^project(pp_core_config)$/set(PROJECT_VER "core-ota-ci")\nproject(plonk-and-play)/' "$p/CMakeLists.txt"
+          fi
+          idf.py -C "$p" -B "$b" -D "PP_CORE_ENGINEERING_SIMULATION=$engineering" -D "PP_CORE_ENGINEERING_OTA=$ota" -D "PP_CORE_ENGINEERING_OTA_PUBLIC_KEY=$ota_key" -D "SDKCONFIG=$p/sdkconfig" -D CMAKE_EXPORT_COMPILE_COMMANDS=ON -D CMAKE_NINJA_FORCE_RESPONSE_FILE=ON reconfigure 2>&1 | tee "$p/configure.log"
           python3 - <<'PY'
           import os, json, re
           from pathlib import Path
@@ -124,6 +136,15 @@ jobs:
                       d[line[2:-11]]='n'
               return d
           original, actual=cfg(p/'sdkconfig.input'),cfg(p/'sdkconfig')
+          ota = os.environ['CORE_PROFILE'] == 'engineering-ota'
+          if ota:
+              assert actual.get('CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE') == 'y'
+              assert actual.get('CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK', 'n') == 'n'
+              original['CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE'] = 'y'
+              # ESP-IDF emits the deprecated alias for this same setting.
+              assert actual.get('CONFIG_APP_ROLLBACK_ENABLE') == 'y'
+              if 'CONFIG_APP_ROLLBACK_ENABLE' in original:
+                  original['CONFIG_APP_ROLLBACK_ENABLE'] = 'y'
           changes=[(k, v, actual.get(k)) for k,v in original.items() if actual.get(k)!=v]
           print('Original config settings changed or missing:', len(changes))
           for row in changes: print(row)
@@ -139,17 +160,57 @@ jobs:
           for c in project:
               cmd=c.get('command',' '.join(c.get('arguments',[])))
               assert 's4_production_role_guard.h' in cmd,cmd
-              if os.environ['CORE_PROFILE'] == 'engineering':
+              if os.environ['CORE_PROFILE'] != 'production':
                   assert 'PP_CORE_ENGINEERING_SIMULATION=1' in cmd and 'PP_S4_PRODUCTION_CORE=1' not in cmd,cmd
               else:
                   assert 'PP_S4_PRODUCTION_CORE=1' in cmd and 'PP_CORE_ENGINEERING_SIMULATION=1' not in cmd,cmd
+              assert ('PP_CORE_ENGINEERING_OTA=1' in cmd) == ota,cmd
           print('Effective input settings and Core compile boundary verified.')
           PY
           idf.py -C "$p" -B "$b" build 2>&1 | tee "$p/build.log"
           mkdir -p "$RUNNER_TEMP/pp-core-artifacts"
           out="$RUNNER_TEMP/pp-core-artifacts"
-          cp "$b/pp_core_config.bin" "$b/pp_core_config.elf" "$b/pp_core_config.map" "$b/bootloader/bootloader.bin" "$b/partition_table/partition-table.bin" "$b/flasher_args.json" "$p/sdkconfig" "$p/build.log" "$p/configure.log" "$p/compiler.txt" "$RUNNER_TEMP/core-source-sha.txt" "$out/"
+          cp "$b/$app.bin" "$b/$app.elf" "$b/$app.map" "$b/bootloader/bootloader.bin" "$b/partition_table/partition-table.bin" "$b/flasher_args.json" "$p/sdkconfig" "$p/build.log" "$p/configure.log" "$p/compiler.txt" "$RUNNER_TEMP/core-source-sha.txt" "$out/"
           if test -f "$b/ota_data_initial.bin"; then cp "$b/ota_data_initial.bin" "$out/"; fi
+          if [[ "$ota" == ON ]]; then
+            printf '%s\n' '{"product":"plonk-and-play","board":"core-esp32s3-devkitc-1-n16r8","build_id":"core-ota-ci","version":0}' > "$out/engineering-identity.json"
+            node firmware/tools/build_signed_update_package.mjs --profile core-engineering --identity "$out/engineering-identity.json" --firmware "$out/$app.bin" --private-key "$RUNNER_TEMP/core-ota-private.pem" --output "$out/core-ota-ci.ppu"
+            openssl pkey -in "$RUNNER_TEMP/core-ota-private.pem" -pubout -out "$out/core-ota-public.pem"
+            node --input-type=module - "$out" <<'JS'
+          import assert from 'node:assert/strict';
+          import crypto from 'node:crypto';
+          import fs from 'node:fs';
+          const out = process.argv[2];
+          const pkg = fs.readFileSync(out + '/core-ota-ci.ppu');
+          const image = fs.readFileSync(out + '/plonk-and-play.bin');
+          const elf = fs.readFileSync(out + '/plonk-and-play.elf');
+          const key = fs.readFileSync(out + '/core-ota-public.pem');
+          const headerSize = pkg.readUInt16LE(5);
+          const signatureOffset = headerSize - pkg.readUInt16LE(50);
+          const product = pkg.subarray(52, 52 + pkg[7]);
+          const board = pkg.subarray(52 + pkg[7], 52 + pkg[7] + pkg[8]);
+          const build = pkg.subarray(52 + pkg[7] + pkg[8], signatureOffset);
+          const cString = value => value.toString().split('\0')[0];
+          const sha = bytes => crypto.createHash('sha256').update(bytes).digest();
+          assert.equal(pkg.subarray(0, 4).toString(), 'PPU1');
+          assert.equal(image.readUInt32LE(32), 0xabcd5432);
+          assert.equal(board.toString(), 'core-esp32s3-devkitc-1-n16r8');
+          assert.equal(product.toString(), cString(image.subarray(80, 112)));
+          assert.equal(build.toString(), cString(image.subarray(48, 80)));
+          assert.equal(pkg.readUInt32LE(10), image.readUInt32LE(36));
+          assert.equal(pkg.readUInt32LE(14), image.length);
+          assert.deepEqual(pkg.subarray(headerSize), image);
+          assert.deepEqual(pkg.subarray(18, 50), sha(image));
+          assert.deepEqual(image.subarray(176, 208), sha(elf));
+          const manifest = pkg.subarray(0, signatureOffset);
+          const signature = pkg.subarray(signatureOffset, headerSize);
+          assert(crypto.verify('sha256', manifest, key, signature));
+          const altered = Buffer.from(manifest);
+          altered[52 + pkg[7]] ^= 1;
+          assert(!crypto.verify('sha256', altered, key, signature));
+          console.log('Core engineering package signature, target, application and ELF verified.');
+          JS
+          fi
           (cd "$out"; sha256sum * > SHA256SUMS.txt; cat SHA256SUMS.txt)
       - name: Retain experimental build evidence
         if: success()

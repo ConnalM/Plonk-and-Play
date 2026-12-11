@@ -16,18 +16,29 @@ public:
       : control(bus, controlEndpoint, session, &history, &records, &detectors, &track,
                 persistence, catalogue),
         engine(bus, engineEndpoint, session, &history, &records, details),
-        noticeboard(control, engine, session) {}
+        noticeboard(control, engine, session), output{bus.attach(Role::Output)} {}
 
   ActiveSessionDefinition session;
   RaceControlModule control;
   RaceEngineModule engine;
   Noticeboard noticeboard;
+  OutputModule output;
 };
 
 // Keep authoritative time boundaries ahead of detector sampling on both roles.
 inline void advanceController(RaceControlModule& control, InputModule& input,
                               RaceEngineModule& engine) {
   control.tick(systemTime());
+  input.tick(systemTime());
+  engine.tick();
+}
+
+template<class ServiceFixture>
+inline void advanceController(RaceControlModule& control, InputModule& input,
+                              RaceEngineModule& engine, ServiceFixture serviceFixture) {
+  const auto before=control.sessionExitRevision();
+  control.tick(systemTime());
+  serviceFixture(before!=control.sessionExitRevision());
   input.tick(systemTime());
   engine.tick();
 }
@@ -48,6 +59,12 @@ inline bool acceptSimulatedPassage(RaceControlModule& control, InputModule& inpu
 inline void releaseSimulatedPassages(InputModule& input, Time now, Time& a, Time& b) {
   if (a && now >= a) { input.setSimulatedSource(false); a = 0; }
   if (b && now >= b) { input.setSimulatedSourceB(false); b = 0; }
+}
+
+inline void cancelSimulatedPassages(InputModule& input, Time& a, Time& b) {
+  input.setSimulatedSource(false);
+  input.setSimulatedSourceB(false);
+  a=b=0;
 }
 
 }  // namespace pp

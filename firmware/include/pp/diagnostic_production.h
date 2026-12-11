@@ -152,6 +152,35 @@ public:
     return true;
   }
 
+  // Called under the SD owner lease at a settled lifecycle boundary.
+  bool recoverStorage(bool lateMount = true) {
+    if (!normal_.controllerEpoch.valid()) return false;
+    const auto result = lateMount ? storage_.begin(normal_.controllerEpoch) : storage_.recover();
+    if (result != StorageResult::Accepted) {
+      normal_.evidenceIncomplete = true;
+      normal_.storage = storage_.status().health;
+      normal_.lastFailure = storage_.status().lastFailure;
+      return false;
+    }
+    const auto status = storage_.status();
+    const uint64_t stored = storage_.lastSequence();
+    if (stored > nextSequence_) nextSequence_ = stored;
+    normal_.nextSequence = nextSequence_;
+    normal_.storage = status.health;
+    normal_.evidenceVolatile = !status.durable;
+    if (!status.durable) {
+      normal_.evidenceIncomplete = true;
+      normal_.lastFailure = status.lastFailure;
+    }
+    if (developmentActive()) {
+      development_.nextSequence = nextSequence_;
+      development_.storage = status.health;
+      development_.evidenceVolatile = !status.durable;
+      development_.evidenceIncomplete |= normal_.evidenceIncomplete;
+    }
+    return true;
+  }
+
   RecorderResult start(const SessionStartRequest& request, SessionStatus& status) override {
     if (!normal_.controllerEpoch.valid()) {
       status = normal_;
@@ -224,6 +253,7 @@ public:
     // watermark first prevents the next observation from reusing that
     // candidate and makes any resulting gap explicit in the incomplete/drop
     // accounting.
+    if (nextSequence_ == UINT64_MAX) return RecorderResult::Fault;
     const uint64_t candidate = ++nextSequence_;
     normal_.nextSequence = nextSequence_;
     if (developmentActive()) development_.nextSequence = nextSequence_;
@@ -240,6 +270,19 @@ public:
       normal_.evidenceIncomplete = true;
       normal_.droppedRecords++;
       if (developmentActive()) development_.evidenceIncomplete = true;
+      if (result == StorageResult::Busy) {
+        // Sequence reservation is exhausted or unavailable. Never perform SD
+        // metadata I/O from the append path; drop this observation and let a
+        // settled recovery/restart establish a fresh range.
+        normal_.storage = StorageHealth::Degraded;
+        normal_.lastFailure = FailureReason::SequenceReservationUnavailable;
+        if (developmentActive()) {
+          development_.storage = StorageHealth::Degraded;
+          development_.lastFailure = FailureReason::SequenceReservationUnavailable;
+          development_.droppedRecords++;
+        }
+        return RecorderResult::Dropped;
+      }
       if (result == StorageResult::Full) {
         normal_.storage = StorageHealth::Degraded;
         normal_.lastFailure = FailureReason::StorageFull;
@@ -290,6 +333,11 @@ public:
   bool read(size_t index, RecordEnvelope& envelope, uint8_t* payload,
             size_t capacity, size_t& length) const override {
     return storage_.read(index, envelope, payload, capacity, length);
+  }
+
+  bool readSequential(size_t index, size_t& cursor, RecordEnvelope& envelope,
+                      uint8_t* payload, size_t capacity, size_t& length) const override {
+    return storage_.readSequential(index, cursor, envelope, payload, capacity, length);
   }
 
   bool developmentActive() const {

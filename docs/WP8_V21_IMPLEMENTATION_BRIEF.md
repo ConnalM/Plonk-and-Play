@@ -1,6 +1,6 @@
 # WP8 — V21 implementation handoff
 
-**Prepared:** 20 November 2026 | **Reconciled:** 24 November 2026 | **Owner:** Archie | **Implementation:** authorised increments only, assigned to Archie/Al | **Status:** A, B/B2 and C1 source-complete; later increments and acceptance remain gated.
+**Historical handoff — superseded for current delivery status.** Prepared 20 November 2026; reconciled 24 November 2026. Its increment statuses and pre-split gate notes are historical. Current requirements and architecture are governed by [PP Design Specification](PP_DESIGN_SPEC.md); current backlog, acceptance status and flash/merge authority are governed only by [Master Project Plan](MASTER_PROJECT_PLAN.md). This brief is supporting implementation context, not a separate backlog or approval gate.
 
 ## Authority and entry gate
 

@@ -138,7 +138,9 @@ int main() {
   assert(has(coreRuntime,"core_runtime_wiring.h"));
   assert(has(coreRuntime,"subscribeRuntime("));
   assert(has(coreRuntime,"configuration load route unavailable; Browser remains offline"));
-  assert(has(coreRuntime,"&raceEngine_, &physicalSdOwner_, nullptr, &maintenance_"));
+  assert(has(coreRuntime,"&raceEngine_, &physicalSdOwner_,"));
+  assert(has(coreRuntime,"&firmwareUpdateService_,"));
+  assert(has(coreRuntime,"core-esp32s3-devkitc-1-n16r8"));
   assert(has(coreRuntime,"&mugCatalog_, &raceControl_"));
   assert(has(coreRuntime,"pp::PhysicalSdOwner physicalSdOwner_{4000000U}"));
   assert(has(coreRuntime,"pp::Esp32SpiSdStore sdPersistence_{physicalSdOwner_}"));

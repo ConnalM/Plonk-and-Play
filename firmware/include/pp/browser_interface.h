@@ -1,6 +1,7 @@
 #pragma once
 #include <WiFi.h>
 #include <esp_http_server.h>
+#include <esp_heap_caps.h>
 #include <esp_system.h>
 #if defined(PP_CORE_BENCH_MUG_TRACE)
 #include <esp_log.h>
@@ -16,6 +17,7 @@
 #include "diagnostic_browser.h"
 #include "diagnostic_retrieval.h"
 #include "diagnostic_export.h"
+#include "diagnostic_snapshot.h"
 #include "control_lease.h"
 #include "published_control_authority.h"
 #include "external_wifi.h"
@@ -111,7 +113,27 @@ public:
     if (restored) publishControlAuthority();
     return restored;
   }
-  void setDiagnosticTrace(diagnostic::ControllerOperationTrace* trace) { diagnosticTrace_ = trace; }
+  void setDiagnosticTrace(diagnostic::ControllerOperationTrace* trace) {
+    diagnosticTrace_ = trace;
+    if (trace && !diagnosticSnapshot_.available()) {
+      using Snapshot = diagnostic::DiagnosticSnapshot;
+      void* memory = heap_caps_malloc(sizeof(Snapshot::Entry) * Snapshot::Capacity,
+                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      if (memory) diagnosticSnapshot_.bind(new (memory) Snapshot::Entry[Snapshot::Capacity]);
+    }
+  }
+  void serviceDiagnosticSnapshot(SessionLifecycle lifecycle) {
+    if (!diagnosticTrace_) return;
+    const bool settled = lifecycle == SessionLifecycle::Ready ||
+                         lifecycle == SessionLifecycle::Finished;
+    if (settled && lifecycle != lastDiagnosticSnapshotLifecycle_)
+      diagnosticSnapshot_.requestRefresh();
+    lastDiagnosticSnapshotLifecycle_ = lifecycle;
+    const Time now = systemTime();
+    if (settled && now < nextDiagnosticSnapshotStep_) return;
+    nextDiagnosticSnapshotStep_ = now + 10'000;
+    diagnosticSnapshot_.tick(diagnosticTrace_->recorder(), settled);
+  }
   void setDiagnosticBuildIdentity(const char* identity) {
     diagnosticBuildIdentity_ = identity && *identity ? identity : "unknown";
   }
@@ -261,18 +283,11 @@ public:
   }
   // Called only by the Arduino main loop. HTTP handlers may enqueue fixture
   // work, but must never invoke a fixture callback directly.
+  void invalidateFixtureCommands() { fixtureQueue_.invalidate(); }
   void processFixtureCommands() {
     if (fixtureCompletionPending_) {
       if (!fixtureQueue_.tryComplete(fixtureCompletionRequest_, fixtureCompletionResult_)) return;
       fixtureCompletionPending_ = false;
-      if (fixtureCancelPending_) {
-        if (!fixtureQueue_.tryCancelPending()) return;
-        fixtureCancelPending_ = false;
-      }
-    }
-    if (fixtureCancelPending_) {
-      if (!fixtureQueue_.tryCancelPending()) return;
-      fixtureCancelPending_ = false;
     }
     FixtureWork work{};
     const auto taken = fixtureQueue_.tryTake(millis(), work);
@@ -282,7 +297,7 @@ public:
     fixtureCompletionResult_ = result;
     fixtureCompletionPending_ = true;
     if (work.payload.action == FixtureAction::Reset && result == FixtureQueueResult::Accepted)
-      fixtureCancelPending_ = true;
+      invalidateFixtureCommands();
   }
   // The public overload is retained for non-Browser test fixtures. HTTP calls
   // always include their server-resolved owner token below.
@@ -742,6 +757,12 @@ private:
   uint32_t lastSsePollRevision_ = 0, lastSsePollPresentation_ = 0, lastSsePollMs_ = 0;
   uint64_t controllerEpoch_ = 0;
   diagnostic::ControllerOperationTrace* diagnosticTrace_ = nullptr;
+  diagnostic::DiagnosticSnapshot diagnosticSnapshot_{};
+  Time nextDiagnosticSnapshotStep_ = 0;
+  SessionLifecycle lastDiagnosticSnapshotLifecycle_ = SessionLifecycle::Faulted;
+  std::atomic<bool> diagnosticSenderActive_{false};
+  std::atomic<bool> diagnosticHttpClosing_{false};
+  httpd_req_t* diagnosticSendRequest_ = nullptr;
   const char* diagnosticBuildIdentity_ = "unknown";
   const char* diagnosticSourceCommit_ = "unknown";
   const char* diagnosticBuildEnvironment_ = "unknown";
@@ -852,7 +873,6 @@ private:
   bool fixtureCompletionPending_ = false;
   uint32_t fixtureCompletionRequest_ = 0;
   FixtureQueueResult fixtureCompletionResult_ = FixtureQueueResult::Rejected;
-  bool fixtureCancelPending_ = false;
   bool (*fixturePass_)(uint8_t) = nullptr;
   void (*fixtureReset_)() = nullptr;
   bool (*fixtureArm_)() = nullptr;
@@ -906,8 +926,8 @@ private:
     }
     return accepted ? FixtureQueueResult::Accepted : FixtureQueueResult::Rejected;
   }
-  FixtureQueue::Submission enqueueFixture(const FixturePayload& payload) {
-    return fixtureQueue_.submit(payload, millis(), 1000);
+  FixtureQueue::Submission enqueueFixture(const FixturePayload& payload, uint32_t generation) {
+    return fixtureQueue_.submit(payload, millis(), 1000, generation);
   }
   FixtureQueueResult fixtureResult(uint32_t requestId) const { return fixtureQueue_.result(requestId); }
 #if defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
@@ -2592,8 +2612,9 @@ private:
       default: return "UNKNOWN";
     }
   }
-  static esp_err_t queueFixtureResponse(httpd_req_t* request, const FixturePayload& payload, const char* role) {
-    const auto submission = instance()->enqueueFixture(payload);
+  static esp_err_t queueFixtureResponse(httpd_req_t* request, const FixturePayload& payload,
+                                         const char* role, uint32_t generation) {
+    const auto submission = instance()->enqueueFixture(payload, generation);
     if (submission.result == FixtureQueueResult::Busy) {
       httpd_resp_set_status(request, "503 Service Unavailable");
       return httpd_resp_sendstr(request, "fixture queue busy");
@@ -2614,7 +2635,10 @@ private:
     return httpd_resp_sendstr(request, response);
   }
   static esp_err_t fixtureRoute(httpd_req_t* request){
-#if defined(PP_CORE_ENGINEERING_SIMULATION) || defined(PP_PHASE8B_P1_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE) || defined(PP_WP7_ACCEPTANCE_SIMULATION)
+#if defined(PP_CORE_ENGINEERING_SIMULATION) || (defined(PP_PHASE8B_P1_TEST) && defined(PP_SIMULATED_RACING_TEST)) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
+    // Bind before receiving the body so a request stalled across a session
+    // exit cannot acquire the new generation when it finally enqueues.
+    const auto generation = instance()->fixtureQueue_.generation();
     char body[512]{}; int n=httpd_req_recv(request,body,sizeof(body)-1); if(n<=0){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"fixture action required");return ESP_FAIL;} body[n]=0;
 #if defined(PP_WP7_ACCEPTANCE_SIMULATION)
     // These actions intentionally require no connected Race Director. The
@@ -2633,7 +2657,7 @@ private:
         case FixtureTasterAction::PassageLane2: payload.action=FixtureAction::PassageLane2; break;
         case FixtureTasterAction::Reset: payload.action=FixtureAction::Reset; break;
       }
-      return queueFixtureResponse(request,payload,"standalone-taster");
+      return queueFixtureResponse(request,payload,"standalone-taster",generation);
     }
     if(strstr(body,"taster-setup")){
       const char* mode=strstr(body,"\"mode\"");const char* laps=strstr(body,"\"lapTarget\"");const char* duration=strstr(body,"\"durationMinutes\"");const char* finish=strstr(body,"\"finishPolicy\"");
@@ -2643,7 +2667,7 @@ private:
       colon=strchr(duration,':'); if(!colon){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid standalone Taster setup");return ESP_FAIL;} setup.durationMinutes=uint16_t(strtoul(colon+1,nullptr,10));
       colon=strchr(finish,':'); if(!colon){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid standalone Taster setup");return ESP_FAIL;} const uint8_t finishValue=uint8_t(strtoul(colon+1,nullptr,10)); if(finishValue>2||setup.mode==SessionMode::None){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid standalone Taster setup");return ESP_FAIL;} setup.finish=static_cast<LapFinishBehaviour>(finishValue);
       FixturePayload payload{};payload.origin=FixtureOrigin::StandaloneTaster;payload.action=FixtureAction::TasterSetup;payload.setup=setup;
-      return queueFixtureResponse(request,payload,"standalone-taster");
+       return queueFixtureResponse(request,payload,"standalone-taster",generation);
     }
 #endif
     const uint64_t owner=client(request);
@@ -2655,7 +2679,7 @@ private:
     else if(strstr(body,"reset")&&instance()->fixtureReset_)payload.action=FixtureAction::Reset;
     else if(strstr(body,"target3")){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"session proposal must be changed through /request/setup");return ESP_FAIL;}
     else {httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"unknown fixture action");return ESP_FAIL;}
-    return queueFixtureResponse(request,payload,"race-director");
+    return queueFixtureResponse(request,payload,"race-director",generation);
 #else
     httpd_resp_send_err(request,HTTPD_404_NOT_FOUND,"fixture unavailable"); return ESP_FAIL;
 #endif
@@ -2930,39 +2954,43 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
         cursor = static_cast<size_t>(parsed);
       }
     }
-    uint8_t* payload = static_cast<uint8_t*>(malloc(diagnostic::DiagnosticRetrieval::MaxPayloadBytes));
-    char* json = static_cast<char*>(malloc(diagnostic::DiagnosticRetrieval::MaxPayloadBytes * 2U + 2048U));
-    if (!payload || !json) {
-      free(payload); free(json);
+    constexpr size_t PayloadBytes = diagnostic::DiagnosticExport::MaxPayloadBytes;
+    uint8_t payload[PayloadBytes]{};
+    char* json = static_cast<char*>(malloc(PayloadBytes * 2U + 2048U));
+    if (!json) {
       httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "diagnostic retrieval buffer unavailable");
       trace.complete(ESP_ERR_NO_MEM);
       return ESP_FAIL;
     }
+    auto& snapshot = browser->diagnosticSnapshot_;
+    if (!snapshot.acquire()) {
+      free(json);
+      trace.complete(ESP_ERR_INVALID_STATE);
+      return diagnosticSnapshotBusy(request);
+    }
     diagnostic::SessionStatus session{};
-    diagnostic::StorageStatus storage{};
-    size_t retained = 0;
-    browser->diagnosticTrace_->status(session, storage, retained);
+    snapshot.status(session);
+    const size_t retained = snapshot.count();
     diagnostic::RetrievalChunk chunk{};
-    const bool readOk = diagnostic::DiagnosticRetrieval::next(
-      browser->diagnosticTrace_->recorder(), cursor, payload,
-      diagnostic::DiagnosticRetrieval::MaxPayloadBytes, chunk);
+    (void)diagnostic::DiagnosticRetrieval::next(snapshot, cursor, payload, PayloadBytes, chunk);
+    snapshot.release();
     size_t used = 0;
-    if (!appendJson(json, diagnostic::DiagnosticRetrieval::MaxPayloadBytes * 2U + 2048U, used,
+    if (!appendJson(json, PayloadBytes * 2U + 2048U, used,
         "{\"formatVersion\":1,\"cursor\":%u,\"nextCursor\":%u,\"retainedRecords\":%u,\"end\":%s,\"available\":%s,\"readFailed\":%s,\"evidenceIncomplete\":%s,\"session\":%llu,\"controllerEpoch\":%llu,\"payloadHex\":\"",
         static_cast<unsigned>(chunk.cursor), static_cast<unsigned>(chunk.nextCursor), static_cast<unsigned>(retained),
         chunk.end ? "true" : "false", chunk.available ? "true" : "false", chunk.readFailed ? "true" : "false",
         chunk.evidenceIncomplete ? "true" : "false", static_cast<unsigned long long>(session.session.value),
         static_cast<unsigned long long>(session.controllerEpoch.value))) {
-      free(payload); free(json); httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "diagnostic retrieval serialization failed"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL;
+      free(json); httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "diagnostic retrieval serialization failed"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL;
     }
     static const char hex[] = "0123456789ABCDEF";
     for (size_t i = 0; i < chunk.payloadBytes; ++i) {
-      if (!appendJson(json, diagnostic::DiagnosticRetrieval::MaxPayloadBytes * 2U + 2048U, used,
+      if (!appendJson(json, PayloadBytes * 2U + 2048U, used,
                       "%c%c", hex[payload[i] >> 4], hex[payload[i] & 0x0F])) {
-        free(payload); free(json); httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "diagnostic retrieval serialization failed"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL;
+        free(json); httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "diagnostic retrieval serialization failed"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL;
       }
     }
-    if (chunk.available && !appendJson(json, diagnostic::DiagnosticRetrieval::MaxPayloadBytes * 2U + 2048U, used,
+    if (chunk.available && !appendJson(json, PayloadBytes * 2U + 2048U, used,
         "\",\"sequence\":%llu,\"kind\":%u,\"severity\":%u,\"timestamp\":%llu,\"client\":%llu,\"traceId\":%llu,\"requestCorrelation\":%u,\"eventCorrelation\":%u,\"parentCorrelation\":%u,\"payloadType\":%u,\"operation\":%u,\"payloadBytes\":%u}",
         static_cast<unsigned long long>(chunk.envelope.sequence), static_cast<unsigned>(chunk.envelope.kind),
         static_cast<unsigned>(chunk.envelope.severity), static_cast<unsigned long long>(chunk.envelope.timestamp),
@@ -2970,16 +2998,15 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
         static_cast<unsigned>(chunk.envelope.correlation.request), static_cast<unsigned>(chunk.envelope.correlation.event),
         static_cast<unsigned>(chunk.envelope.correlation.parent), static_cast<unsigned>(chunk.envelope.payloadType),
         static_cast<unsigned>(chunk.envelope.operation), static_cast<unsigned>(chunk.payloadBytes))) {
-      free(payload); free(json); httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "diagnostic retrieval serialization failed"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL;
-    } else if (!chunk.available && !appendJson(json, diagnostic::DiagnosticRetrieval::MaxPayloadBytes * 2U + 2048U, used, "\"}")) {
-      free(payload); free(json); httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "diagnostic retrieval serialization failed"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL;
+      free(json); httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "diagnostic retrieval serialization failed"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL;
+    } else if (!chunk.available && !appendJson(json, PayloadBytes * 2U + 2048U, used, "\"}")) {
+      free(json); httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "diagnostic retrieval serialization failed"); trace.complete(ESP_ERR_INVALID_SIZE); return ESP_FAIL;
     }
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     const esp_err_t sent = httpd_resp_send(request, json, used);
-    free(payload); free(json);
+    free(json);
     trace.complete(sent);
-    (void)readOk;
     return sent;
   }
   static const char* diagnosticExportCapability(const diagnostic::StorageStatus& storage,
@@ -2997,68 +3024,105 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   }
   class DiagnosticHttpSink final : public diagnostic::DiagnosticExportSink {
   public:
-    explicit DiagnosticHttpSink(httpd_req_t* request) : request_(request) {}
+    explicit DiagnosticHttpSink(httpd_req_t* request)
+        : request_(request), deadline_(systemTime() + 10'000'000) {}
     bool write(const char* data, size_t length) override {
+      if (systemTime() >= deadline_) return false;
+      if (++chunks_ % 8 == 0) vTaskDelay(1);
       return httpd_resp_send_chunk(request_, data, length) == ESP_OK;
     }
   private:
     httpd_req_t* request_;
+    Time deadline_;
+    unsigned chunks_ = 0;
   };
-  static esp_err_t diagnosticDownloadRoute(httpd_req_t* request) {
-    RequestTrace trace(instance(), "/diag/download");
-    BrowserInterface* browser = instance();
-    if (!browser->diagnosticTrace_) {
-      httpd_resp_set_status(request, "503 Service Unavailable");
-      httpd_resp_sendstr(request, "diagnostics unavailable");
-      trace.complete(ESP_ERR_INVALID_STATE);
-      return ESP_FAIL;
-    }
-    diagnostic::SessionStatus development{};
-    diagnostic::SessionStatus normal{};
-    diagnostic::StorageStatus storage{};
-    size_t retained = 0;
-    if (!browser->diagnosticTrace_->developmentStatus(development) ||
-        !browser->diagnosticTrace_->status(normal, storage, retained)) {
-      httpd_resp_set_status(request, "503 Service Unavailable");
-      httpd_resp_sendstr(request, "diagnostic export unavailable");
-      trace.complete(ESP_ERR_INVALID_STATE);
-      return ESP_FAIL;
-    }
-    const char* capability = diagnosticExportCapability(storage, retained);
-    if (strcmp(capability, "UNAVAILABLE") == 0) {
-      httpd_resp_set_status(request, "503 Service Unavailable");
-      httpd_resp_sendstr(request, "diagnostic export unavailable");
-      trace.complete(ESP_ERR_INVALID_STATE);
-      return ESP_FAIL;
-    }
-    httpd_resp_set_type(request, "application/x-ndjson; charset=utf-8");
-    httpd_resp_set_hdr(request, "Content-Disposition",
-                       "attachment; filename=P-and-P-Diagnostics.txt");
+
+  static esp_err_t diagnosticSnapshotBusy(httpd_req_t* request) {
+    httpd_resp_set_status(request, "503 Service Unavailable");
+    httpd_resp_set_hdr(request, "Retry-After", "2");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-    diagnostic::DiagnosticExportMetadata metadata{};
-    metadata.firmwareBuild = browser->diagnosticBuildIdentity_;
-    metadata.sourceCommit = browser->diagnosticSourceCommit_;
-    metadata.buildEnvironment = browser->diagnosticBuildEnvironment_;
-    metadata.appElfSha256 = browser->diagnosticAppElfSha256_;
-    metadata.backend = diagnosticBackendName(storage.backend);
-    metadata.capability = capability;
-    metadata.storageHealth = static_cast<uint8_t>(storage.health);
-    metadata.controllerEpoch = normal.controllerEpoch;
-    metadata.normalSession = normal.session;
-    metadata.developmentSession = development.session;
-    metadata.developmentLifecycle = development.lifecycle;
-    metadata.evidenceVolatile = normal.evidenceVolatile;
-    metadata.evidenceIncomplete = normal.evidenceIncomplete ||
-                                   development.evidenceIncomplete;
-    DiagnosticHttpSink sink(request);
-    diagnostic::DiagnosticExportResult result{};
-    const bool encoded = diagnostic::DiagnosticExport::write(
-        browser->diagnosticTrace_->recorder(), metadata,
-        normal.droppedRecords + development.droppedRecords, sink, result);
-    const esp_err_t sent = httpd_resp_send_chunk(request, nullptr, 0);
-    const esp_err_t outcome = encoded && sent == ESP_OK ? ESP_OK : ESP_FAIL;
-    trace.complete(outcome);
-    return outcome;
+    return httpd_resp_sendstr(request, "Diagnostic snapshot busy or unavailable. Retry when the controller is settled.");
+  }
+
+  static void sendDiagnosticSnapshot(void* argument) {
+    auto* browser = static_cast<BrowserInterface*>(argument);
+    auto* request = browser->diagnosticSendRequest_;
+    auto& snapshot = browser->diagnosticSnapshot_;
+    diagnostic::SessionStatus normal{};
+    (void)snapshot.status(normal);
+    const auto& development = snapshot.development();
+    const auto& storage = snapshot.storage();
+    const char* capability = diagnosticExportCapability(storage, snapshot.count());
+    if (strcmp(capability, "UNAVAILABLE") == 0) {
+      diagnosticSnapshotBusy(request);
+    } else {
+      httpd_resp_set_type(request, "application/x-ndjson; charset=utf-8");
+      httpd_resp_set_hdr(request, "Content-Disposition",
+                        "attachment; filename=P-and-P-Diagnostics.txt");
+      httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+      diagnostic::DiagnosticExportMetadata metadata{};
+      metadata.firmwareBuild = browser->diagnosticBuildIdentity_;
+      metadata.sourceCommit = browser->diagnosticSourceCommit_;
+      metadata.buildEnvironment = browser->diagnosticBuildEnvironment_;
+      metadata.appElfSha256 = browser->diagnosticAppElfSha256_;
+      metadata.backend = diagnosticBackendName(storage.backend);
+      metadata.capability = capability;
+      metadata.storageHealth = static_cast<uint8_t>(storage.health);
+      metadata.storageFailureReason = static_cast<uint8_t>(storage.lastFailure);
+      metadata.controllerEpoch = normal.controllerEpoch;
+      metadata.normalSession = normal.session;
+      metadata.developmentSession = development.session;
+      metadata.developmentLifecycle = development.lifecycle;
+      metadata.evidenceVolatile = normal.evidenceVolatile;
+      metadata.evidenceIncomplete = normal.evidenceIncomplete || development.evidenceIncomplete;
+      metadata.snapshotSource = "settled-cache";
+      metadata.snapshotIncomplete = snapshot.incomplete();
+      DiagnosticHttpSink sink(request);
+      diagnostic::DiagnosticExportResult result{};
+      if (diagnostic::DiagnosticExport::write(snapshot, metadata,
+              normal.droppedRecords + development.droppedRecords, sink, result)) {
+        (void)httpd_resp_send_chunk(request, nullptr, 0);
+      } else {
+        // Cancel a failed or timed-out transfer so it cannot appear complete.
+        (void)httpd_sess_trigger_close(request->handle, httpd_req_to_sockfd(request));
+      }
+    }
+    (void)httpd_req_async_handler_complete(request);
+    snapshot.requestRefresh();
+    snapshot.release();
+    browser->diagnosticSenderActive_.store(false);
+    vTaskDelete(nullptr);
+  }
+
+  static esp_err_t diagnosticDownloadRoute(httpd_req_t* request) {
+    auto* browser = instance();
+    RequestTrace trace(browser, "/diag/download");
+    auto& snapshot = browser->diagnosticSnapshot_;
+    if (!snapshot.available() || browser->diagnosticSenderActive_.exchange(true))
+      return diagnosticSnapshotBusy(request);
+    if (browser->diagnosticHttpClosing_.load() || !snapshot.acquire()) {
+      browser->diagnosticSenderActive_.store(false);
+      return diagnosticSnapshotBusy(request);
+    }
+
+    httpd_req_t* asyncRequest = nullptr;
+    if (httpd_req_async_handler_begin(request, &asyncRequest) != ESP_OK) {
+      snapshot.release();
+      browser->diagnosticSenderActive_.store(false);
+      return diagnosticSnapshotBusy(request);
+    }
+    browser->diagnosticSendRequest_ = asyncRequest;
+    if (xTaskCreate(sendDiagnosticSnapshot, "diag-export", 6144, browser,
+                    tskIDLE_PRIORITY + 1, nullptr) != pdPASS) {
+      const auto sent = diagnosticSnapshotBusy(asyncRequest);
+      (void)httpd_req_async_handler_complete(asyncRequest);
+      snapshot.release();
+      browser->diagnosticSenderActive_.store(false);
+      trace.complete(sent);
+      return ESP_OK;
+    }
+    trace.complete(ESP_OK);
+    return ESP_OK;
   }
   enum class NetworkCredentialParseResult : uint8_t {
     Accepted,
@@ -3708,6 +3772,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
         return;
       }
     }
+    diagnosticHttpClosing_.store(false);
     publishedAuthority_.resumeTransport();
     ++serverStarts_;
     serverStartError_ = 0;
@@ -3720,6 +3785,8 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
     // the main loop until the HTTP task has stopped.
     serverStopping_ = true;
     publishedAuthority_.suspendTransport();
+    diagnosticHttpClosing_.store(true);
+    if (diagnosticSenderActive_.load()) return;
     const esp_err_t stopped = httpd_stop(server_);
     if (stopped != ESP_OK) {
       serverStartError_ = int(stopped);

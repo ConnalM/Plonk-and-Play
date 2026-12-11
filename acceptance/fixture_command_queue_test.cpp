@@ -26,6 +26,17 @@ int main() {
   auto cancelled = queue.submit({5}, 200, 50);
   assert(queue.tryTake(201, work) == Queue::Take::Ready);
   assert(work.requestId == reset.requestId);
-  assert(queue.tryCancelPending());
+  const auto oldGeneration = queue.generation();
+  queue.invalidate();
+  assert(queue.tryTake(202, work) == Queue::Take::Cancelled);
   assert(queue.result(cancelled.requestId) == pp::FixtureQueueResult::Cancelled);
+
+  // An HTTP request that had begun reading before exit can enqueue after
+  // the fence. Its old generation follows it and cannot cancel newer work.
+  auto late = queue.submit({6}, 203, 50, oldGeneration);
+  auto fresh = queue.submit({7}, 203, 50);
+  assert(queue.tryTake(204, work) == Queue::Take::Cancelled);
+  assert(queue.result(late.requestId) == pp::FixtureQueueResult::Cancelled);
+  assert(queue.tryTake(204, work) == Queue::Take::Ready);
+  assert(work.requestId == fresh.requestId && work.payload.value == 7);
 }

@@ -5,10 +5,17 @@
 #include "pp/race_control.h"
 #include "pp/race_engine.h"
 #include "pp/control_lease.h"
+#include "pp/controller_cycle.h"
+#include "pp/fixture_command_queue.h"
 #include "pp/noticeboard.h"
 #include <cassert>
 #include <cstdio>
 #include <vector>
+
+namespace pp {
+static Time testClock = 0;
+uint64_t systemTime() { return testClock; }
+}
 
 namespace {
 using namespace pp;
@@ -230,6 +237,66 @@ void lapRace(bool official,bool simulated=false) {
   assert(f.active.current()->simulatedSession()==simulated);
   f.check(official&&!simulated);
 }
+
+void simulatedPassageAdmission() {
+  {
+    Fixture race;
+    SimulatedDetectorProvider detectors;
+    InputModule input(race.bus,race.inputEp,detectors);
+    Time release=0;
+    assert(!acceptSimulatedPassage(race.control,input,1,race.now,release));
+    race.start(true);
+    const auto go=race.go();
+    assert(race.active.current()->officialRecordEligible()&&!race.control.simulatedSessionActive());
+    assert(!acceptSimulatedPassage(race.control,input,1,go+1'000'000,release));
+    assert(!acceptSimulatedPassage(race.control,input,2,go+1'000'000,release));
+    input.tick(go+1'000'000);
+    input.tick(go+1'030'000);
+    race.engine.tick();
+    assert(release==0&&input.cleanTriggers()==0&&race.records.writes==0&&race.history.writes==0);
+  }
+  {
+    Fixture race(SessionMode::LapRace,LapFinishBehaviour::CompleteFullRaceDistance,2,true);
+    auto proposal=*race.control.proposedRaceSetup();
+    proposal.entries[0].startFinish.input=InputModule::simulatedDetectorIdentity();
+    proposal.entries[1].startFinish.input=InputModule::simulatedDetectorBIdentity();
+    proposal.startFinish=proposal.entries[0].startFinish;
+    proposal.secondStartFinish=proposal.entries[1].startFinish;
+    race.control.setProposedRaceSetup(proposal);
+    SimulatedDetectorProvider detectors;
+    InputModule input(race.bus,race.inputEp,detectors);
+    Time releaseA=0, releaseB=0;
+    race.start(true);
+    assert(!acceptSimulatedPassage(race.control,input,1,race.now,releaseA));
+    const auto go=race.go();
+    input.tick(go);
+    for(unsigned lap=1;lap<=2;++lap) {
+      const Time at=go+lap*1'000'000;
+      assert(acceptSimulatedPassage(race.control,input,1,at,releaseA));
+      assert(acceptSimulatedPassage(race.control,input,2,at,releaseB));
+      assert(releaseA==at+150'000&&releaseB==releaseA);
+      assert(!acceptSimulatedPassage(race.control,input,1,at+1,releaseA));
+      assert(!acceptSimulatedPassage(race.control,input,2,at+1,releaseB));
+      input.tick(at);
+      input.tick(at+20'000);
+      race.pump(at+20'000);
+      assert(input.cleanTriggers()==lap*2);
+      releaseSimulatedPassages(input,at+149'999,releaseA,releaseB);
+      assert(releaseA&&releaseB);
+      releaseSimulatedPassages(input,at+150'000,releaseA,releaseB);
+      assert(!releaseA&&!releaseB);
+      if(lap==1) {
+        input.tick(at+150'000);
+        input.tick(at+170'000);
+      }
+    }
+    race.settle();
+    race.check(false);
+    assert(race.engine.completedResult().entries[0].laps==2);
+    assert(race.engine.completedResult().entries[1].laps==2);
+  }
+  std::puts("SIMULATED_PASSAGE_ADMISSION_PASS");
+}
 void endurance(bool official,LapFinishBehaviour policy) {
   Fixture f(SessionMode::Endurance,policy);
   f.start(official);
@@ -307,6 +374,98 @@ void settlePause(Fixture& f,Time at) {
   f.engine.tick(); f.control.tick(at);
   assert(f.control.state()==SessionLifecycle::Paused&&f.control.pauseSettled());
 }
+void simulatedSessionExit(SessionOperation operation) {
+  const auto mode=operation==SessionOperation::EndSession?SessionMode::OpenPractice:
+                  operation==SessionOperation::EndRace?SessionMode::Endurance:SessionMode::LapRace;
+  Fixture f(mode,mode==SessionMode::Endurance?LapFinishBehaviour::CompleteCurrentLap:
+                 LapFinishBehaviour::CompleteFullRaceDistance,2,true);
+  const auto initial=*f.control.proposedRaceSetup();
+  SimulatedDetectorProvider detectors;
+  InputModule input(f.bus,f.inputEp,detectors);
+  FixtureCommandQueue<uint8_t> queue;
+  Time releaseA=0,releaseB=0;
+  f.start(false);
+  const auto session=f.active.current()->sessionId();
+  const auto go=mode==SessionMode::OpenPractice?f.now:f.go();
+  assert(f.control.state()==SessionLifecycle::Racing);
+  // Deliberately leave both levels asserted at the operation fence.
+  assert(acceptSimulatedPassage(f.control,input,1,go+1,releaseA));
+  assert(acceptSimulatedPassage(f.control,input,2,go+1,releaseB));
+  if(operation==SessionOperation::RaceAgain){
+    f.lap(1,go+1'000'000); f.lap(2,go+1'100'000);
+    f.lap(1,go+2'000'000); f.lap(2,go+2'100'000);
+    f.settle();
+  } else if(operation==SessionOperation::RestartRace){
+    settlePause(f,go+100);
+  }
+  const auto old=queue.submit(1,100,100);
+  const auto pendingGeneration=queue.generation();
+  const auto revision=f.control.sessionExitRevision();
+  const auto id=f.queueOperation(f.tasterEp,operation);
+  const auto prematureStart=f.queueStart(f.tasterEp,ClientContext::StandaloneTaster);
+  testClock=f.now+1;
+  advanceController(f.control,input,f.engine,[&](bool exited){
+    assert(exited);
+    cancelSimulatedPassages(input,releaseA,releaseB);
+    queue.invalidate();
+  });
+  assert(f.response(id).requestResult==RequestResult::Accepted);
+  assert(f.response(prematureStart).rejection==RequestRejection::RequiredCapabilityUnavailable);
+  assert(f.control.sessionExitRevision()==revision+1);
+  assert(f.control.state()==SessionLifecycle::Ready&&!f.control.simulatedSessionArmed());
+  const auto* setup=f.control.proposedRaceSetup();
+  assert(setup&&setup->mode==mode&&setup->activeLanes==initial.activeLanes&&setup->finish==initial.finish);
+  assert(setup->lapTarget==initial.lapTarget&&setup->durationMinutes==initial.durationMinutes);
+  assert(setup->entries[0].mugId==initial.entries[0].mugId&&setup->entries[1].mugId==initial.entries[1].mugId);
+  input.tick(testClock+25'000);
+  assert(!releaseA&&!releaseB&&input.cleanTriggers()==0);
+  const auto late=queue.submit(2,101,100,pendingGeneration);
+  decltype(queue)::Work work{};
+  assert(queue.tryTake(102,work)==decltype(queue)::Take::Cancelled);
+  assert(queue.result(old.requestId)==FixtureQueueResult::Cancelled);
+  assert(queue.tryTake(102,work)==decltype(queue)::Take::Cancelled);
+  assert(queue.result(late.requestId)==FixtureQueueResult::Cancelled);
+  f.now=testClock+25'000;
+  if(operation==SessionOperation::RaceAgain){
+    f.control.setRequiredCapabilityAvailable(true);
+    f.start(true);
+    assert(f.active.current()->sessionId()!=session&&f.active.current()->officialRecordEligible());
+    const auto freshGo=f.go();
+    assert(!acceptSimulatedPassage(f.control,input,1,freshGo+1,releaseA));
+    assert(!acceptSimulatedPassage(f.control,input,2,freshGo+1,releaseB));
+    f.lap(1,freshGo+1'000'000); f.lap(2,freshGo+1'100'000);
+    f.lap(1,freshGo+2'000'000); f.lap(2,freshGo+2'100'000);
+    f.settle(); f.check(true);
+  } else {
+    assert(f.control.armSimulatedSession());
+    f.control.setRequiredCapabilityAvailable(true);
+    f.start(false);
+    assert(f.active.current()->sessionId()!=session&&f.control.simulatedSessionActive());
+    assert(!f.active.current()->officialRecordEligible());
+    const auto freshGo=mode==SessionMode::OpenPractice?f.now:f.go();
+    assert(acceptSimulatedPassage(f.control,input,1,freshGo+1,releaseA));
+    assert(acceptSimulatedPassage(f.control,input,2,freshGo+1,releaseB));
+    f.check(false);
+  }
+}
+
+void continuedSimulation(SessionOperation operation) {
+  Fixture f(SessionMode::LapRace,LapFinishBehaviour::CompleteFullRaceDistance,2,true);
+  f.start(false);
+  const auto session=f.active.current()->sessionId();
+  const auto go=f.go();
+  settlePause(f,go+1'000'000);
+  const auto revision=f.control.sessionExitRevision();
+  const auto id=f.queueOperation(f.tasterEp,operation);
+  f.pump(f.now+1'000'000);
+  assert(f.response(id).requestResult==RequestResult::Accepted);
+  if(operation==SessionOperation::Resume) f.go();
+  else f.pump(f.control.scheduledRestartAt());
+  assert(f.control.state()==SessionLifecycle::Racing&&f.control.simulatedSessionActive());
+  assert(f.active.current()->sessionId()==session&&f.control.sessionExitRevision()==revision);
+  assert(!f.active.current()->officialRecordEligible());
+}
+
 void resumeAndFreshStart() {
   Fixture f;
   f.start(false); const auto sid=f.active.current()->sessionId();
@@ -432,6 +591,13 @@ void longStandalone() {
 }
 int main() {
   lapRace(false); lapRace(true); lapRace(true,true);
+  simulatedPassageAdmission();
+  for(auto operation:{SessionOperation::RaceAgain,SessionOperation::RestartRace,
+                      SessionOperation::EndRace,SessionOperation::EndSession})
+    simulatedSessionExit(operation);
+  for(auto operation:{SessionOperation::Resume,SessionOperation::HonourRestart,SessionOperation::GridRestart})
+    continuedSimulation(operation);
+  std::puts("SIMULATED_SESSION_EXIT_PASS");
   for(bool official:{false,true}) {
     endurance(official,LapFinishBehaviour::Immediate);
     endurance(official,LapFinishBehaviour::CompleteCurrentLap);

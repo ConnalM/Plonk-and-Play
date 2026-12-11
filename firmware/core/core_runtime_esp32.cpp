@@ -7,17 +7,29 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include "esp_log.h"
+#include "esp_app_desc.h"
+#include "pp/app_elf_provenance.h"
 
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
 #include "driver/usb_serial_jtag.h"
 #endif
 
 #include "pp/browser_interface.h"
+#if defined(PP_CORE_ENGINEERING_OTA)
+#if !defined(PP_CORE_ENGINEERING_SIMULATION) || defined(PP_S4_PRODUCTION_CORE) || \
+    !defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE) || defined(PP_UPDATE_TEST_KEY)
+#error "Core engineering OTA requires an isolated rollback-enabled engineering profile"
+#endif
+#include "pp/esp32_firmware_update_adapter.h"
+#endif
 #include "pp/core_runtime_contract.h"
 #include "pp/core_runtime_wiring.h"
 #include "pp/noticeboard.h"
 #include "pp/persistent_storage.h"
 #include "pp/controller_cycle.h"
+#include "pp/controller_diagnostics.h"
+#include "pp/diagnostic_sd.h"
+#include "pp/settled_sd_recovery.h"
 #include "pp/customer_maintenance_esp32.h"
 #include "pp/physical_sd_owner.h"
 #include "pp/sd_store_arduino.h"
@@ -26,6 +38,10 @@
 #include "pp/race_engine.h"
 #include "pp/system_time.h"
 #include "pp/track_configuration.h"
+
+#ifndef PP_CORE_BUILD_SOURCE_COMMIT
+#define PP_CORE_BUILD_SOURCE_COMMIT "unknown"
+#endif
 
 namespace {
 
@@ -95,13 +111,25 @@ class CoreRuntime {
         controller_(bus_, raceControlEndpoint_, raceEngineEndpoint_, history_, records_,
                     detectors_, trackConfiguration_, &memory_, &mugCatalog_, &activeDetail_),
         browser_(bus_, presentationEndpoint_, noticeboard_, &authority_, &history_,
-                 &records_, &raceEngine_, &physicalSdOwner_, nullptr, &maintenance_,
+                 &records_, &raceEngine_, &physicalSdOwner_,
+#if defined(PP_CORE_ENGINEERING_OTA)
+                 &firmwareUpdateService_,
+#else
+                 nullptr,
+#endif
+                 &maintenance_,
                  &detectors_, &mugCatalog_, &raceControl_, &presentationPreferences_),
         memoryModule_(bus_, memoryEndpoint_, memory_) {}
 
   void begin() {
     Serial.begin(115200);
     storage_.begin();
+#if defined(PP_CORE_ENGINEERING_OTA)
+    if (firmwareUpdateAdapter_.initialize() && firmwareUpdateAdapter_.pendingBoot()) {
+      otaBootPending_ = true;
+      otaHealthDeadline_ = pp::systemTime() + 30'000'000;
+    }
+#endif
     (void)presentationPreferences_.load();
     physicalSdOwner_.setLifecycle(raceControl_.state());
     const bool physicalSdReady = physicalSdOwner_.begin();
@@ -121,6 +149,9 @@ class CoreRuntime {
              static_cast<unsigned>(mugCatalog_.activeCount()));
     const bool historyReady = rawHistory_.reconstruct();
     const bool recordsReady = records_.reconstruct();
+#if defined(PP_CORE_ENGINEERING_OTA)
+    otaStoresReady_ = historyReady && recordsReady;
+#endif
     ESP_LOGI("CORE", "History=%s Track Records=%s",
              historyReady ? "READABLE" : "UNAVAILABLE",
              recordsReady ? "READABLE" : "UNAVAILABLE");
@@ -132,6 +163,15 @@ class CoreRuntime {
       Serial.println("[CORE] runtime wiring rejected; Browser remains offline");
       return;
     }
+    const bool diagnosticsReady = controllerDiagnostics_.begin(browser_.controllerEpoch());
+    ESP_LOGI("CORE", "Diagnostics recorder=%s", diagnosticsReady ? "READY" : "DEGRADED");
+    browser_.setDiagnosticTrace(&controllerDiagnostics_.trace());
+    browser_.setDiagnosticBuildIdentity("Independent ESP32-S3 Core");
+    const auto* description = esp_app_get_description();
+    const bool hasElfHash = description &&
+        pp::encodeAppElfSha256(description->app_elf_sha256, elfSha256_);
+    browser_.setDiagnosticBuildProvenance(PP_CORE_BUILD_SOURCE_COMMIT, "core-esp32s3",
+                                         hasElfHash ? elfSha256_ : nullptr);
     configureProposal(pp::Configuration{});
     // Detector capability remains unavailable on this bench.
     raceControl_.setRequiredCapabilityAvailable(false);
@@ -166,23 +206,33 @@ class CoreRuntime {
   }
 
   void tick() {
+#if defined(PP_CORE_ENGINEERING_OTA)
+    serviceOtaHealth();
+#endif
     if (!initialized_) return;
     physicalSdOwner_.setLifecycle(raceControl_.state());
     memoryModule_.tick();
     receiveConfiguration();
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
-    browser_.processFixtureCommands();
-    pp::releaseSimulatedPassages(input_, pp::systemTime(), releaseA_, releaseB_);
-    // No real detector is present. Only an explicitly armed proposal may start.
-    const auto* setup = raceControl_.proposedRaceSetup();
-    raceControl_.setRequiredCapabilityAvailable(
-        raceControl_.simulatedSessionArmed() && setup &&
-        pp::requiredDetectorCapabilitiesHealthy(*setup, detectors_));
-    readEngineeringKeys();
+    pp::advanceController(raceControl_, input_, raceEngine_, [this](bool sessionExited) {
+      if (sessionExited) {
+        pp::cancelSimulatedPassages(input_, releaseA_, releaseB_);
+        browser_.invalidateFixtureCommands();
+      }
+      browser_.processFixtureCommands();
+      pp::releaseSimulatedPassages(input_, pp::systemTime(), releaseA_, releaseB_);
+      readEngineeringKeys();
+      // No real detector is present. Publish readiness for the newly armed
+      // proposal before the next START and before exposing it to the Browser.
+      const auto* setup = raceControl_.proposedRaceSetup();
+      raceControl_.setRequiredCapabilityAvailable(
+          raceControl_.simulatedSessionArmed() && setup &&
+          pp::requiredDetectorCapabilitiesHealthy(*setup, detectors_));
+    });
 #else
     raceControl_.setRequiredCapabilityAvailable(false);
-#endif
     pp::advanceController(raceControl_, input_, raceEngine_);
+#endif
     if (raceEngine_.historyEligible()) activeDetail_.drain();
     if (records_.hasPending()) {
       auto lease = sdPersistence_.storageLock();
@@ -190,10 +240,39 @@ class CoreRuntime {
         raceEngine_.reportRecordPersistenceFailure(pp::systemTime());
       }
     }
+    sdRecovery_.tick(physicalSdOwner_, raceControl_.state(), pp::systemTime(), [&](bool recovered) {
+      if (!recovered) return;
+      // A newly mounted card has no prior writable cache for these stores.
+      // Use the same slot-preserving reconstruction as startup.
+      (void)controllerDiagnostics_.recoverStorage();
+      if (!sdPersistence_.begin("/pp-p1", pp::Esp32SpiSdStore::StartupCleanup::PreserveSlotTemps)) return;
+      (void)mugCatalog_.reload();
+      (void)rawHistory_.reconstruct();
+      (void)records_.reconstruct();
+    });
+    diagnosticStorage_.serviceWriteRecovery([&] {
+      (void)controllerDiagnostics_.recoverStorage(false);
+    });
     browser_.tick();
+    controllerDiagnostics_.tick(raceControl_.state());
+    browser_.serviceDiagnosticSnapshot(raceControl_.state());
   }
 
  private:
+#if defined(PP_CORE_ENGINEERING_OTA)
+  void serviceOtaHealth() {
+    if (!otaBootPending_) return;
+    const bool healthy = initialized_ && storage_.available() && browser_.serverReady() &&
+                         physicalSdOwner_.available() && sdPersistence_.available() &&
+                         otaStoresReady_;
+    if (!healthy && pp::systemTime() < otaHealthDeadline_) return;
+    otaBootPending_ = false;
+    const auto result = firmwareUpdateAdapter_.confirmHealth(healthy);
+    ESP_LOGI("CORE", "OTA health result=%u", static_cast<unsigned>(result));
+    if (result != pp::FirmwarePlatformResult::Ok && firmwareUpdateAdapter_.pendingBoot())
+      (void)firmwareUpdateAdapter_.confirmHealth(false);
+  }
+#endif
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
   inline static CoreRuntime* fixtureRuntime_ = nullptr;
   pp::Time releaseA_ = 0;
@@ -221,9 +300,10 @@ class CoreRuntime {
   }
 #endif
   bool subscribe() {
+    const bool diagnosticsReady = controllerDiagnostics_.subscribe();
     return pp::core_runtime::subscribeRuntime(
         bus_, {lifecycle_, memoryEndpoint_, inputEndpoint_, raceControlEndpoint_,
-               raceEngineEndpoint_, presentationEndpoint_});
+               raceEngineEndpoint_, presentationEndpoint_}) && diagnosticsReady;
   }
 
   void receiveConfiguration() {
@@ -277,6 +357,11 @@ class CoreRuntime {
   CoreNvsStore storage_;
   CoreAuthorityStore authority_;
   pp::PhysicalSdOwner physicalSdOwner_{4000000U};
+  pp::SettledSdRecovery sdRecovery_;
+  pp::diagnostic::Esp32SpiSdDiagnosticStorage diagnosticStorage_{
+      physicalSdOwner_, pp::diagnostic::Esp32SpiSdDiagnosticStorage::Layout::FatShort};
+  pp::diagnostic::ControllerDiagnostics controllerDiagnostics_{
+      bus_, bus_.attach(pp::Role::Diagnostics), diagnosticStorage_};
   pp::Esp32SpiSdStore sdPersistence_{physicalSdOwner_};
   pp::MugCatalog mugCatalog_{sdPersistence_};
   pp::Memory memory_;
@@ -300,8 +385,20 @@ class CoreRuntime {
   pp::RaceEngineModule& raceEngine_ = controller_.engine;
   pp::Noticeboard& noticeboard_ = controller_.noticeboard;
   pp::CustomerMaintenanceService maintenance_{memory_, history_, records_, raceControl_};
+#if defined(PP_CORE_ENGINEERING_OTA)
+  static constexpr char OtaBoard[] = "core-esp32s3-devkitc-1-n16r8";
+  pp::DefaultFirmwareValidationProvider firmwareValidation_{"plonk-and-play", OtaBoard};
+  pp::FirmwareUpdateStateMachine firmwareUpdateState_{
+      pp::FirmwareIdentity{"plonk-and-play", OtaBoard, "boot", 0}, firmwareValidation_};
+  pp::Esp32FirmwareUpdateAdapter firmwareUpdateAdapter_{&firmwareUpdateState_, OtaBoard};
+  pp::Esp32FirmwareUpdateService firmwareUpdateService_{firmwareUpdateState_, firmwareUpdateAdapter_};
+  bool otaBootPending_ = false;
+  bool otaStoresReady_ = false;
+  pp::Time otaHealthDeadline_ = 0;
+#endif
   pp::BrowserInterface browser_;
   pp::MemoryModule memoryModule_;
+  char elfSha256_[65]{};
   bool initialized_ = false;
 };
 

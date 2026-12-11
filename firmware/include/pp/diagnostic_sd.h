@@ -4,10 +4,14 @@
 // stores observation records only and never participates in race authority.
 
 #include <Arduino.h>
+#include <atomic>
 #include <FS.h>
 #include <string.h>
 
+
 #include "diagnostic_contract.h"
+#include "diagnostic_file_publication.h"
+#include "diagnostic_sequence_reservation.h"
 #include "physical_sd_owner.h"
 
 namespace pp {
@@ -30,8 +34,20 @@ public:
   static constexpr size_t MaxFileBytes =
       HeaderBytes + Capacity * (RecordOverheadBytes + MaxPayloadBytes);
 
-  explicit Esp32SpiSdDiagnosticStorage(PhysicalSdOwner& owner)
-      : owner_(owner) {}
+  enum class Layout { Integrated, FatShort };
+  explicit Esp32SpiSdDiagnosticStorage(PhysicalSdOwner& owner,
+                                       Layout layout = Layout::Integrated)
+      : rootPath_(layout == Layout::FatShort ? "/pp-diag" : "/pp-diagnostics"),
+        filePath_(layout == Layout::FatShort ? "/pp-diag/records.bin" : "/pp-diagnostics/records.bin"),
+        temporaryPath_(layout == Layout::FatShort ? "/pp-diag/records.tmp" : "/pp-diagnostics/records.roll.tmp"),
+        backupPath_(layout == Layout::FatShort ? "/pp-diag/records.bak" : "/pp-diagnostics/records.bak"),
+        damagedPath_(layout == Layout::FatShort ? "/pp-diag/records.bad" : "/pp-diagnostics/records.bad"),
+        migrationMarkerPath_(layout == Layout::FatShort ? "/pp-diag/managed.bin" : "/pp-diagnostics/managed.bin"),
+        sequenceAPath_(layout == Layout::FatShort ? "/pp-diag/seq-a.bin" : "/pp-diagnostics/seq-a.bin"),
+        sequenceBPath_(layout == Layout::FatShort ? "/pp-diag/seq-b.bin" : "/pp-diagnostics/seq-b.bin"),
+        sequenceATemporaryPath_(layout == Layout::FatShort ? "/pp-diag/seq-a.tmp" : "/pp-diagnostics/seq-a.tmp"),
+        sequenceBTemporaryPath_(layout == Layout::FatShort ? "/pp-diag/seq-b.tmp" : "/pp-diagnostics/seq-b.tmp"),
+        owner_(owner) {}
 
   StorageResult begin(ControllerEpoch epoch) override {
     if (!epoch.valid())
@@ -40,26 +56,54 @@ public:
     auto lease = owner_.lock();
     if (!lease || !owner_.available())
       return fail(StorageResult::Unavailable, FailureReason::BackendUnavailable);
+    const bool hadDiagnosticFiles = !owner_.missing(filePath_) || !owner_.missing(backupPath_) ||
+        !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_) ||
+        migrationMarkerPresent();
+    bool createdFreshFile = false;
     closeReadCursor();
     mounted_ = true;
-    owner_.mkdir(RootPath);
-    if (owner_.exists(FilePath)) {
-      if (!scanExisting()) {
-        char corruptPath[64]{};
-        snprintf(corruptPath, sizeof(corruptPath), "%s.corrupt-%llu", RootPath,
-                 static_cast<unsigned long long>(epoch.value));
-        if (!owner_.rename(FilePath, corruptPath))
-          return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
-        health_ = StorageHealth::Degraded;
-        lastFailure_ = FailureReason::CorruptRecord;
-        if (!createFile())
-          return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
-      }
-    } else if (!createFile()) {
-      return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
+    owner_.mkdir(rootPath_);
+    open_ = false;
+    if (!restorePrimary()) {
+      if (!owner_.missing(filePath_) || !owner_.missing(backupPath_) ||
+          !owner_.missing(temporaryPath_) || !owner_.missing(damagedPath_) ||
+          migrationMarkerPresent())
+        return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
+      // An existing reservation namespace without its diagnostic stream is
+      // evidence loss, not a virgin card. Never silently create a new stream.
+      if (!owner_.missing(sequenceAPath_) || !owner_.missing(sequenceBPath_) ||
+          !owner_.missing(sequenceATemporaryPath_) ||
+          !owner_.missing(sequenceBTemporaryPath_))
+        return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
+      if (!createFile() || !scanExisting(filePath_, true))
+        return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
+      createdFreshFile = true;
     }
     open_ = true;
-    if (health_ != StorageHealth::Degraded) {
+    SequenceBoundaryStore boundaryStore(*this);
+    const auto a = boundaryStore.read(0);
+    const auto b = boundaryStore.read(1);
+    const bool metadataVirgin = a.state == BoundaryState::Missing &&
+        b.state == BoundaryState::Missing &&
+        owner_.missing(sequenceATemporaryPath_) &&
+        owner_.missing(sequenceBTemporaryPath_);
+    const bool legacyStream = fileFormatVersion_ == 1;
+    const bool initializationAllowed = metadataVirgin && !migrationMarkerPresent() &&
+        (!hadDiagnosticFiles || createdFreshFile || legacyStream);
+    if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, initializationAllowed)) {
+      sequenceReservationFaulted_ = true;
+      return fail(StorageResult::Corrupt, FailureReason::CorruptRecord);
+    }
+    sequenceReservationFaulted_ = false;
+    sequenceFloor_ = sequenceReservation_.floor();
+    if (legacyStream && (!ensureMigrationMarker() || !migrateLegacyFile())) {
+      sequenceReservationFaulted_ = true;
+      return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
+    }
+    if (legacySequenceHistoryUncertain_) {
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::LegacyMigration; // historical reservations cannot be reconstructed
+    } else if (health_ != StorageHealth::Degraded) {
       health_ = StorageHealth::DurableSd;
       lastFailure_ = FailureReason::None;
     }
@@ -73,6 +117,17 @@ public:
     if (record.payloadBytes > MaxPayloadBytes ||
         (record.payloadBytes != 0 && !record.payload))
       return fail(StorageResult::Invalid, FailureReason::PayloadFailure);
+    if (sequenceReservationFaulted_)
+      return fail(StorageResult::Busy, FailureReason::SequenceReservationUnavailable);
+    // The recorder allocates monotonically, but enforce the durable-stream
+    // invariant at the storage boundary too. Legacy duplicates remain in place;
+    // no new record may duplicate or regress behind the retained maximum.
+    if (sequence <= lastSequence_)
+      return fail(StorageResult::Invalid, FailureReason::InvalidRequest);
+    if (!sequenceReservation_.permits(sequence)) {
+      sequenceReservationPending_ = true;
+      return fail(StorageResult::Busy, FailureReason::SequenceReservationUnavailable);
+    }
     const size_t body = EnvelopeBytes + record.payloadBytes;
     const size_t frame = 4 + body + 4;
     if (recordCount_ >= Capacity || fileBytes_ + frame > MaxFileBytes)
@@ -91,13 +146,18 @@ public:
     // handle.  Arduino SD/FATFS on the S3 does not reliably support those two
     // handles concurrently: the count can advance while the first read
     // fails.  A short-lived append handle keeps writes and reads independent.
-    File output = owner_.open(FilePath, FILE_APPEND);
-    if (!output)
+    File output = owner_.open(filePath_, FILE_APPEND);
+    if (!output) {
+      open_ = false;
+      writeRecoveryPending_ = true;
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
+    }
     const size_t written = output.write(bytes, pos);
     output.flush();
     output.close();
     if (written != pos) {
+      open_ = false;
+      writeRecoveryPending_ = true;
       return fail(StorageResult::WriteFailed, FailureReason::WriteFailure);
     }
     ++recordCount_;
@@ -120,7 +180,7 @@ public:
     // Keep no filesystem handle across calls. The owner lease therefore
     // covers the complete bounded read and append/export operations cannot
     // overlap on Arduino SD/FATFS.
-    File input = owner_.open(FilePath, FILE_READ);
+    File input = owner_.open(filePath_, FILE_READ);
     if (!input || !input.seek(HeaderBytes)) {
       if (input) input.close();
       return false;
@@ -151,6 +211,30 @@ public:
     return false;
   }
 
+  bool readSequential(size_t index, size_t& cursor, RecordEnvelope& envelope,
+                      uint8_t* payload, size_t capacity, size_t& length) const override {
+    auto lease = owner_.lock();
+    length = 0;
+    if (!lease || !mounted_ || index >= recordCount_ || (index != 0 && cursor < HeaderBytes))
+      return false;
+    File input = owner_.open(filePath_, FILE_READ);
+    if (!input || !input.seek(index == 0 ? HeaderBytes : cursor))
+      return false;
+    uint8_t frame[RecordOverheadBytes + MaxPayloadBytes]{};
+    uint32_t body = 0;
+    if (!readFrame(input, frame, body))
+      return false;
+    const size_t actual = body - EnvelopeBytes;
+    if (actual > capacity || (actual && !payload))
+      return false;
+    size_t position = 4;
+    decodeEnvelope(frame, position, envelope);
+    if (actual) memcpy(payload, frame + position, actual);
+    cursor = input.position();
+    length = actual;
+    return true;
+  }
+
   StorageStatus status() const override {
     StorageStatus value{};
     value.health = health_;
@@ -166,14 +250,55 @@ public:
       return fail(StorageResult::Unavailable, FailureReason::BackendUnavailable);
     mounted_ = true;
     closeReadCursor();
-    if (!scanExisting()) {
+    open_ = false;
+    if (!restorePrimary()) {
       health_ = StorageHealth::Degraded;
       lastFailure_ = FailureReason::CorruptRecord;
       return StorageResult::Corrupt;
     }
-    health_ = StorageHealth::DurableSd;
-    lastFailure_ = FailureReason::None;
+    SequenceBoundaryStore boundaryStore(*this);
+    const auto a = boundaryStore.read(0);
+    const auto b = boundaryStore.read(1);
+    const bool metadataVirgin = a.state == BoundaryState::Missing &&
+                                b.state == BoundaryState::Missing &&
+                                owner_.missing(sequenceATemporaryPath_) &&
+                                owner_.missing(sequenceBTemporaryPath_);
+    const bool legacyStream = fileFormatVersion_ == 1;
+    const bool legacyAllowed = metadataVirgin && legacyStream && !migrationMarkerPresent();
+    if (!sequenceReservation_.reserve(boundaryStore, lastSequence_, legacyAllowed)) {
+      sequenceReservationFaulted_ = true;
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::CorruptRecord;
+      return StorageResult::Corrupt;
+    }
+    sequenceReservationFaulted_ = false;
+    sequenceFloor_ = sequenceReservation_.floor();
+    if (legacyStream && (!ensureMigrationMarker() || !migrateLegacyFile())) {
+      sequenceReservationFaulted_ = true;
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::WriteFailure;
+      return StorageResult::WriteFailed;
+    }
+    open_ = true;
+    if (!backupRestored_ && !legacySequenceHistoryUncertain_) {
+      health_ = StorageHealth::DurableSd;
+      lastFailure_ = FailureReason::None;
+    } else if (legacySequenceHistoryUncertain_) {
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::LegacyMigration;
+    }
     return StorageResult::Accepted;
+  }
+
+  template<class Recover>
+  void serviceWriteRecovery(Recover recover) {
+    auto lease = owner_.lock();
+    if (!lease || !owner_.available() || !owner_.recoveryAllowed() ||
+        (!writeRecoveryPending_ && !sequenceReservationPending_))
+      return;
+    writeRecoveryPending_ = false;
+    sequenceReservationPending_ = false;
+    recover();
   }
 
   StorageResult close() override {
@@ -190,14 +315,13 @@ public:
   bool evictOldest() override {
     auto lease = owner_.lock();
     if (!lease) return failCompaction();
-    if (!open_ || recordCount_ == 0) return false;
+    if (!open_ || recordCount_ == 0 || !owner_.recoveryAllowed()) return false;
     closeReadCursor();
     file_.close();
     open_ = false;
-    const char* temporaryPath = "/pp-diagnostics/records.roll.tmp";
-    owner_.remove(temporaryPath);
-    File input = owner_.open(FilePath, FILE_READ);
-    File output = owner_.open(temporaryPath, FILE_WRITE);
+    if (!discard(temporaryPath_)) return failCompaction();
+    File input = owner_.open(filePath_, FILE_READ);
+    File output = owner_.open(temporaryPath_, FILE_WRITE);
     if (!input || !output) {
       if (input) input.close();
       if (output) output.close();
@@ -216,44 +340,104 @@ public:
     input.close();
     output.flush();
     output.close();
-    if (!ok || !owner_.remove(FilePath) || !owner_.rename(temporaryPath, FilePath))
+    if (!ok || !publishCompaction(owner_, filePath_, backupPath_, temporaryPath_,
+                                 [this](const char* path, bool publish) {
+                                   return scanExisting(path, publish);
+                                 })) {
+      open_ = restorePrimary();
       return failCompaction();
-    recordCount_--;
-    File refreshed = owner_.open(FilePath, FILE_READ);
-    fileBytes_ = refreshed ? refreshed.size() : 0;
-    if (refreshed) refreshed.close();
+    }
     open_ = true;
     ++revision_;
     return true;
   }
-  uint64_t lastSequence() const override { return lastSequence_; }
-  uint64_t revision() const override { return revision_; }
+  uint64_t lastSequence() const override { return sequenceFloor_; }
+  uint64_t revision() const override { return revision_.load(); }
 
 private:
-  static constexpr const char* RootPath = "/pp-diagnostics";
-  static constexpr const char* FilePath = "/pp-diagnostics/records.bin";
+  const char* const rootPath_;
+  const char* const filePath_;
+  const char* const temporaryPath_;
+  const char* const backupPath_;
+  const char* const damagedPath_;
+  const char* const migrationMarkerPath_;
+  const char* const sequenceAPath_;
+  const char* const sequenceBPath_;
+  const char* const sequenceATemporaryPath_;
+  const char* const sequenceBTemporaryPath_;
   static constexpr uint32_t HeaderMagic = 0x44494147U; // DIAG
-  static constexpr uint16_t FormatVersion = 1;
+  static constexpr uint16_t FormatVersion = 2;
+
+  class SequenceBoundaryStore {
+  public:
+    explicit SequenceBoundaryStore(Esp32SpiSdDiagnosticStorage& storage) : storage_(storage) {}
+    BoundaryCopy read(unsigned index) const {
+      if (index > 1) return {BoundaryState::Invalid, {}};
+      const char* path = storage_.sequencePath(index);
+      if (storage_.owner_.missing(path)) return {BoundaryState::Missing, {}};
+      if (!storage_.owner_.exists(path)) return {BoundaryState::Invalid, {}};
+      return readPath(path);
+    }
+    bool publish(unsigned index, SequenceBoundary value) {
+      if (index > 1 || !value.generation) return false;
+      const char* target = storage_.sequencePath(index);
+      const char* temporary = storage_.sequenceTemporaryPath(index);
+      if (!storage_.discard(temporary)) return false;
+      uint8_t bytes[SequenceBoundaryCodec::Size]{};
+      SequenceBoundaryCodec::encode(value, bytes);
+      File output = storage_.owner_.open(temporary, FILE_WRITE);
+      if (!output) return false;
+      const bool written = output.write(bytes, sizeof(bytes)) == sizeof(bytes);
+      output.flush(); output.close();
+      if (!written) return false;
+      const auto staged = readPath(temporary);
+      if (staged.state != BoundaryState::Valid ||
+          staged.value.generation != value.generation ||
+          staged.value.through != value.through) return false;
+      if (storage_.owner_.exists(target)) {
+        if (!storage_.owner_.remove(target)) return false;
+      } else if (!storage_.owner_.missing(target)) return false;
+      if (!storage_.owner_.rename(temporary, target)) return false;
+      const auto committed = read(index);
+      return committed.state == BoundaryState::Valid &&
+             committed.value.generation == value.generation &&
+             committed.value.through == value.through;
+    }
+  private:
+    BoundaryCopy readPath(const char* path) const {
+      File input = storage_.owner_.open(path, FILE_READ);
+      uint8_t bytes[SequenceBoundaryCodec::Size]{};
+      const bool ok = input && input.size() == sizeof(bytes) &&
+                      input.read(bytes, sizeof(bytes)) == sizeof(bytes);
+      if (input) input.close();
+      SequenceBoundary value{};
+      return ok && SequenceBoundaryCodec::decode(bytes, sizeof(bytes), value)
+                 ? BoundaryCopy{BoundaryState::Valid, value}
+                 : BoundaryCopy{BoundaryState::Invalid, {}};
+    }
+    Esp32SpiSdDiagnosticStorage& storage_;
+  };
+  const char* sequencePath(unsigned i) const { return i==0 ? sequenceAPath_ : sequenceBPath_; }
+  const char* sequenceTemporaryPath(unsigned i) const { return i==0 ? sequenceATemporaryPath_ : sequenceBTemporaryPath_; }
 
   StorageResult fail(StorageResult result, FailureReason reason) {
-    if (result != StorageResult::Full)
-      health_ = StorageHealth::Fault;
-    else
+    if (result == StorageResult::Full || result == StorageResult::Busy)
       health_ = StorageHealth::Degraded;
+    else
+      health_ = StorageHealth::Fault;
     lastFailure_ = reason;
     return result;
   }
 
   bool failCompaction() {
     health_ = StorageHealth::Degraded;
-    lastFailure_ = FailureReason::StorageFull;
+    if (!backupRestored_) lastFailure_ = FailureReason::StorageFull;
     return false;
   }
 
   bool createFile() {
     closeReadCursor();
-    owner_.remove(FilePath);
-    File output = owner_.open(FilePath, FILE_WRITE);
+    File output = owner_.open(filePath_, FILE_WRITE);
     if (!output)
       return false;
     uint8_t header[HeaderBytes]{};
@@ -268,17 +452,125 @@ private:
     recordCount_ = 0;
     fileBytes_ = HeaderBytes;
     lastSequence_ = 0;
+    fileFormatVersion_ = FormatVersion;
+    legacySequenceHistoryUncertain_ = false;
     return ok;
   }
 
-  bool scanExisting() const {
+  bool discard(const char* path) const {
+    return owner_.missing(path) || owner_.remove(path);
+  }
+
+  // Upgrade a validated v1 legacy stream only after the durable reservation
+  // pair is committed. The v2 header permanently distinguishes an allocator-
+  // managed stream from legacy data if both reservation files later vanish.
+  bool migrateLegacyFile() {
+    if (fileFormatVersion_ != 1) return true;
+    if (!discard(temporaryPath_)) return false;
+    File input = owner_.open(filePath_, FILE_READ);
+    File output = owner_.open(temporaryPath_, FILE_WRITE);
+    if (!input || !output) {
+      if (input) input.close();
+      if (output) output.close();
+      return false;
+    }
+    uint8_t header[HeaderBytes]{};
+    bool ok = input.read(header, sizeof(header)) == sizeof(header) &&
+              read32(header) == HeaderMagic && read16(header + 4) == 1;
+    if (ok) {
+      header[4] = uint8_t(FormatVersion);
+      header[5] = uint8_t(FormatVersion >> 8);
+      header[6] = 1; // legacy sequence history cannot be reconstructed
+      header[7] = 0;
+      ok = output.write(header, sizeof(header)) == sizeof(header);
+    }
+    uint8_t chunk[256]{};
+    while (ok && input.available()) {
+      const int available = input.available();
+      const size_t wanted = available > static_cast<int>(sizeof(chunk))
+                                ? sizeof(chunk) : static_cast<size_t>(available);
+      const size_t got = input.read(chunk, wanted);
+      ok = got == wanted && output.write(chunk, got) == got;
+    }
+    input.close();
+    output.flush();
+    output.close();
+    if (!ok || !publishCompaction(owner_, filePath_, backupPath_, temporaryPath_,
+                                  [this](const char* path, bool publish) {
+                                    return scanExisting(path, publish);
+                                  })) {
+      (void)restorePrimary();
+      return false;
+    }
+    ++revision_;
+    return fileFormatVersion_ == FormatVersion;
+  }
+
+  bool migrationMarkerPresent() const {
+    return !owner_.missing(migrationMarkerPath_);
+  }
+
+  bool ensureMigrationMarker() {
+    if (migrationMarkerPresent()) return true;
+    static constexpr uint8_t marker[8] = {'P', 'P', 'M', 'G', 1, 0, 0, 0};
+    File output = owner_.open(migrationMarkerPath_, FILE_WRITE);
+    if (!output) return false;
+    const bool written = output.write(marker, sizeof(marker)) == sizeof(marker);
+    output.flush();
+    output.close();
+    if (!written) return false;
+    File input = owner_.open(migrationMarkerPath_, FILE_READ);
+    uint8_t observed[sizeof(marker)]{};
+    const bool verified = input && input.size() == sizeof(observed) &&
+                          input.read(observed, sizeof(observed)) == sizeof(observed) &&
+                          memcmp(observed, marker, sizeof(marker)) == 0;
+    if (input) input.close();
+    return verified;
+  }
+
+  bool isLegacyFile(const char* path) const {
+    if (owner_.missing(path)) return false;
+    File input = owner_.open(path, FILE_READ);
+    uint8_t header[HeaderBytes]{};
+    const bool legacy = input && input.read(header, sizeof(header)) == sizeof(header) &&
+                        read32(header) == HeaderMagic && read16(header + 4) == 1 &&
+                        read16(header + 6) == 0;
+    if (input) input.close();
+    return legacy;
+  }
+
+  bool restorePrimary() {
+    bool restored = false;
+    const bool valid = recoverPublication(owner_, filePath_, backupPath_, damagedPath_,
+                              [this](const char* path, bool publish) {
+                                return scanExisting(path, publish);
+                              }, migrationMarkerPresent(),
+                              [this](const char* path) { return isLegacyFile(path); },
+                              restored);
+    if (restored) {
+      backupRestored_ = true;
+      health_ = StorageHealth::Degraded;
+      lastFailure_ = FailureReason::CorruptRecord;
+    }
+    return valid;
+  }
+
+  bool scanExisting(const char* path, bool publish) const {
     closeReadCursor();
-    File input = owner_.open(FilePath, FILE_READ);
+    File input = owner_.open(path, FILE_READ);
     if (!input)
       return false;
     uint8_t header[HeaderBytes]{};
-    if (input.read(header, sizeof(header)) != sizeof(header) ||
-        read32(header) != HeaderMagic || read16(header + 4) != FormatVersion) {
+    if (input.read(header, sizeof(header)) != sizeof(header)) {
+      input.close();
+      return false;
+    }
+    const uint16_t version = read16(header + 4);
+    const uint16_t flags = read16(header + 6);
+    if (read32(header) != HeaderMagic ||
+        (version != 1 && version != FormatVersion) ||
+        (version == 1 && flags != 0) ||
+        (version == FormatVersion && (flags & ~uint16_t(1)) != 0)) {
       input.close();
       return false;
     }
@@ -307,10 +599,18 @@ private:
         return false;
       }
     }
+    const bool complete = bytes == input.size();
     input.close();
-    recordCount_ = records;
-    fileBytes_ = bytes;
-    lastSequence_ = sequence;
+    if (!complete)
+      return false;
+    if (publish) {
+      recordCount_ = records;
+      fileBytes_ = bytes;
+      lastSequence_ = sequence;
+      fileFormatVersion_ = version;
+      legacySequenceHistoryUncertain_ = (flags & 1U) != 0;
+      ++revision_;
+    }
     return true;
   }
 
@@ -409,7 +709,15 @@ private:
   mutable size_t recordCount_ = 0;
   mutable size_t fileBytes_ = 0;
   mutable uint64_t lastSequence_ = 0;
-  mutable uint64_t revision_ = 0;
+  mutable uint16_t fileFormatVersion_ = FormatVersion;
+  mutable bool legacySequenceHistoryUncertain_ = false;
+  DurableSequenceReservation sequenceReservation_{};
+  uint64_t sequenceFloor_ = 0;
+  mutable std::atomic<uint32_t> revision_{0};
+  bool writeRecoveryPending_ = false;
+  bool sequenceReservationPending_ = false;
+  bool sequenceReservationFaulted_ = false;
+  bool backupRestored_ = false;
   bool mounted_ = false;
   bool open_ = false;
 

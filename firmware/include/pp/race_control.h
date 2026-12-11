@@ -51,6 +51,7 @@ public:
   }
   bool simulatedSessionArmed()const{return setup_&&setup_->simulatedSession;}
   bool simulatedSessionActive()const{return definition_&&definition_->simulatedSession();}
+  uint32_t sessionExitRevision()const{return sessionExitRevision_;}
   // Named-MUG creation is a controller-authoritative installation operation.
   // Browser supplies only its current logical context; lifecycle and storage
   // gates remain here beside the existing setup authority.
@@ -318,7 +319,7 @@ private:
     }
     if(request.operation==SessionOperation::RaceAgain){
       if(state_!=SessionLifecycle::Finished||!definition_){reject(request.correlation,RequestRejection::LifecycleNotRaceAgain);return;}
-       copySetupFromDefinition(); active_.permitReplacement();active_.clearForFixture();definition_=nullptr;state_=SessionLifecycle::Ready;startCommitted_=false;
+       copySetupFromDefinition();active_.permitReplacement();retireSession();
       // RACE AGAIN starts a new session proposal. Clear all run-bound timing
       // and expiry state so a completed Endurance race cannot leak into the
       // next STARTING/RACING presentation.
@@ -352,7 +353,7 @@ private:
       if(mode()!=SessionMode::OpenPractice || (state_!=SessionLifecycle::Racing&&state_!=SessionLifecycle::Paused)){reject(request.correlation,RequestRejection::LifecycleNotEndable);return;}
       if(state_==SessionLifecycle::Paused&&!pauseSettled_){reject(request.correlation,RequestRejection::PauseSettlementPending);return;}
       publishOperation(SessionOperation::EndSession,RestartMethod::None,now);
-       active_.clearForFixture();definition_=nullptr;practiceSummaryPending_=true;state_=SessionLifecycle::Ready;startCommitted_=false;go_=pauseAt_=scheduledRestart_=settledAt_=0;restartMethod_=RestartMethod::None;pauseSettled_=false;resumeScheduled_=false;changed();result(request.correlation,RequestResult::Accepted);return;
+        retireSession();practiceSummaryPending_=true;go_=pauseAt_=scheduledRestart_=settledAt_=0;restartMethod_=RestartMethod::None;pauseSettled_=false;resumeScheduled_=false;changed();result(request.correlation,RequestResult::Accepted);return;
     }
     if(request.operation==SessionOperation::SkipFinishDisplay){
       if(state_!=SessionLifecycle::Finished||!finishDisplayActive(now)){reject(request.correlation,RequestRejection::LifecycleNotStartable);return;}
@@ -368,14 +369,14 @@ private:
       if(!enduranceRacing&&!settledPause){reject(request.correlation,RequestRejection::LifecycleNotAbandonable);return;}
       if(request.operation==SessionOperation::RestartRace){
         if(definition_){copySetupFromDefinition();active_.permitReplacement();}
-         active_.clearForFixture();definition_=nullptr;state_=SessionLifecycle::Ready;startCommitted_=false;go_=pauseAt_=scheduledRestart_=settledAt_=0;restartMethod_=RestartMethod::None;pauseSettled_=false;resumeScheduled_=false;changed();result(request.correlation,RequestResult::Accepted);return;
+         retireSession();go_=pauseAt_=scheduledRestart_=settledAt_=0;restartMethod_=RestartMethod::None;pauseSettled_=false;resumeScheduled_=false;changed();result(request.correlation,RequestResult::Accepted);return;
       }
        // END RACE is an abandonment, but the committed setup remains the
        // valid proposal for the next session. Copy it before clearing the
        // active definition so the Browser can edit mode/duration/finish
        // without losing entries or lane mappings.
         if(definition_){copySetupFromDefinition();active_.permitReplacement();}
-       active_.clearForFixture();definition_=nullptr;state_=SessionLifecycle::Ready;startCommitted_=false;go_=pauseAt_=scheduledRestart_=settledAt_=finalDelay_=durationExpiry_=durationRemaining_=goPresentationUntil_=0;restartMethod_=RestartMethod::None;pauseSettled_=false;durationExpired_=false;durationPublished_=false;resumeScheduled_=false;changed();result(request.correlation,RequestResult::Accepted);return;
+        retireSession();go_=pauseAt_=scheduledRestart_=settledAt_=finalDelay_=durationExpiry_=durationRemaining_=goPresentationUntil_=0;restartMethod_=RestartMethod::None;pauseSettled_=false;durationExpired_=false;durationPublished_=false;resumeScheduled_=false;changed();result(request.correlation,RequestResult::Accepted);return;
     }
     if(request.operation==SessionOperation::Pause){
       if(state_!=SessionLifecycle::Racing){reject(request.correlation,RequestRejection::LifecycleNotPausable);return;}
@@ -513,6 +514,20 @@ private:
   }
   void startFinishDisplay(Time now){finishDisplayActive_=finishDisplayDurationSeconds_!=0;finishDisplayUntil_=finishDisplayActive_?now+Time(finishDisplayDurationSeconds_)*1000000:0;}
   void changed(){advanceRemoteRevision();Message notice{};notice.type=Type::NoticeboardChanged;bus_.publish(endpoint_,notice);}
+  void retireSession(){
+    // A following START in the same bus drain must not consume readiness
+    // calculated for the retiring simulated session.
+    if(simulatedSessionActive()||simulatedSessionArmed())requiredCapabilityAvailable_=false;
+    if(setup_ && proposedSetup_.simulatedSession){
+      proposedSetup_.simulatedSession=false;
+      ++proposalRevision_;
+    }
+    active_.clearForFixture();
+    definition_=nullptr;
+    state_=SessionLifecycle::Ready;
+    startCommitted_=false;
+    ++sessionExitRevision_;
+  }
   void copySetupFromDefinition(){
     proposedSetup_={};
     proposedSetup_.lapTarget=definition_->lapTarget(); proposedSetup_.durationMinutes=definition_->durationMinutes(); proposedSetup_.finish=definition_->finishBehaviour(); proposedSetup_.activeLanes=definition_->entryCount();
@@ -521,7 +536,6 @@ private:
     proposedSetup_.redLightCount=definition_->redLightCount(); proposedSetup_.startSignal=definition_->startSignal(); proposedSetup_.startTiming=definition_->startTiming();
     proposedSetup_.redIntervalUs=definition_->redIntervalUs(); proposedSetup_.fixedFinalDelayUs=definition_->fixedFinalDelayUs();
     proposedSetup_.falseStartCapability=definition_->falseStartCapability(); proposedSetup_.falseStartPolicy=definition_->falseStartPolicy();
-    proposedSetup_.simulatedSession=definition_->simulatedSession();
     for(uint8_t i=0;i<definition_->entryCount();++i){proposedSetup_.entries[i].startFinish=definition_->role(i);proposedSetup_.entries[i].mugId=definition_->entry(i).mugId;copyMugName(proposedSetup_.entries[i].mugName,definition_->entry(i).mugName,definition_->entry(i).mugId);}
     // Keep accepted source-level aliases synchronized for legacy fixtures and
     // two-entry Browser/demo compatibility; indexed entries are authoritative.
@@ -563,7 +577,7 @@ private:
   Bus& bus_;Bus::Endpoint endpoint_;ActiveSessionDefinition& active_;HistoryStore* history_=nullptr;TrackRecordStore* records_=nullptr;DetectorProvider* detectorProvider_=nullptr;TrackConfigurationPersistence* trackConfigurationPersistence_=nullptr;RacerSelectionPersistence* racerSelectionPersistence_=nullptr;MugCatalog* mugCatalog_=nullptr;const SessionDefinition* definition_=nullptr;const ProposedRaceSetup* setup_=nullptr;uint16_t standaloneTasterSource_=0,controllerSource_=0;const StartAuthority* controllerAuthority_=nullptr;
   SessionLifecycle state_=SessionLifecycle::Ready;Time go_=0,pauseAt_=0,scheduledRestart_=0,settledAt_=0,finalDelay_=0,durationExpiry_=0,durationRemaining_=0,finishDisplayUntil_=0,goPresentationUntil_=0;RestartMethod restartMethod_=RestartMethod::None;bool requiredCapabilityAvailable_=false,startCommitted_=false,integrityFaulted_=false,practiceSummaryPending_=false,pauseSettled_=false,durationExpired_=false,durationPublished_=false,resumeScheduled_=false,finishDisplayActive_=false;uint8_t finishDisplayDurationSeconds_=5;Delivery lastFactDelivery_=Delivery::Invalid;RaceIntegrityReason integrityReason_=RaceIntegrityReason::None;
   uint32_t nextSessionId_=1,nextRaceEntryId_=1;
-  ProposedRaceSetup proposedSetup_{}; uint32_t proposalRevision_=1;
+  ProposedRaceSetup proposedSetup_{}; uint32_t proposalRevision_=1,sessionExitRevision_=0;
   taster_link::CommandGate remoteGate_{};
   taster_link::Session remoteSession_{};
   uint64_t remoteRevision_=1;

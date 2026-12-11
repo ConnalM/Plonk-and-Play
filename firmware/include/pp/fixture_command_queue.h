@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -31,17 +32,25 @@ public:
   struct Work {
     uint32_t requestId = 0;
     uint32_t deadlineMs = 0;
+    uint32_t generation = 0;
     Payload payload{};
   };
-  enum class Take : uint8_t { None, Busy, Expired, Ready };
+  enum class Take : uint8_t { None, Busy, Expired, Cancelled, Ready };
+
+  uint32_t generation() const { return generation_.load(); }
+  void invalidate() { ++generation_; }
 
   Submission submit(const Payload& payload, uint32_t nowMs, uint32_t timeoutMs) {
+    return submit(payload, nowMs, timeoutMs, generation());
+  }
+
+  Submission submit(const Payload& payload, uint32_t nowMs, uint32_t timeoutMs, uint32_t generation) {
     std::unique_lock<std::mutex> guard(lock_, std::try_to_lock);
     if (!guard.owns_lock()) return {0, FixtureQueueResult::Busy};
     if (count_ == QueueCapacity) return {0, FixtureQueueResult::Full};
     uint32_t requestId = ++nextRequestId_;
     if (!requestId) requestId = ++nextRequestId_;
-    queue_[tail_] = {requestId, nowMs + timeoutMs, payload};
+    queue_[tail_] = {requestId, nowMs + timeoutMs, generation, payload};
     tail_ = (tail_ + 1U) % QueueCapacity;
     ++count_;
     recordUnlocked(requestId, FixtureQueueResult::Queued);
@@ -57,6 +66,10 @@ public:
     work = queue_[head_];
     head_ = (head_ + 1U) % QueueCapacity;
     --count_;
+    if (work.generation != generation()) {
+      recordUnlocked(work.requestId, FixtureQueueResult::Cancelled);
+      return Take::Cancelled;
+    }
     if (expired(nowMs, work.deadlineMs)) {
       recordUnlocked(work.requestId, FixtureQueueResult::Expired);
       return Take::Expired;
@@ -71,19 +84,6 @@ public:
     return true;
   }
 
-  // Called at the reset/session boundary.  Cancelled commands have an
-  // observable terminal outcome and are never subsequently taken.
-  bool tryCancelPending() {
-    std::unique_lock<std::mutex> guard(lock_, std::try_to_lock);
-    if (!guard.owns_lock()) return false;
-    while (count_) {
-      recordUnlocked(queue_[head_].requestId, FixtureQueueResult::Cancelled);
-      head_ = (head_ + 1U) % QueueCapacity;
-      --count_;
-    }
-    return true;
-  }
-
   FixtureQueueResult result(uint32_t requestId) const {
     std::unique_lock<std::mutex> guard(lock_, std::try_to_lock);
     if (!guard.owns_lock()) return FixtureQueueResult::Busy;
@@ -94,6 +94,7 @@ public:
   }
 
 private:
+  std::atomic<uint32_t> generation_{0};
   struct Outcome {
     uint32_t requestId = 0;
     FixtureQueueResult result = FixtureQueueResult::Unknown;
