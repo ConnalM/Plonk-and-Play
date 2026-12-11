@@ -1051,7 +1051,7 @@ void loop(){
       pp::cancelSimulatedPassages(input, simulatedARelease, simulatedBRelease);
       browser.invalidateFixtureCommands();
     }
-#if defined(PP_WP7_ACCEPTANCE_SIMULATION)
+#if defined(PP_WP7_ACCEPTANCE_SIMULATION) || (defined(PP_PHASE8B_P1_TEST) && defined(PP_SIMULATED_RACING_TEST))
     // Process immutable HTTP work only after retiring old session input.
     browser.processFixtureCommands();
 #endif

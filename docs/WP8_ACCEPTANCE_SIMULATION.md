@@ -26,6 +26,11 @@ The isolated XIP build opts in with `PP_WP7_ACCEPTANCE_SIMULATION=1`; the
 dedicated PlatformIO physical-racing bench profile opts in via
 `PP_SIMULATED_RACING_TEST`.
 
+The separate PlatformIO `stage8bp1s3sd-simulated-racing` profile also exposes
+and services the engineering Browser fixture. Its P1 and simulation flags
+are sufficient for queue processing. The normal `stage8bp1s3sd` build
+omits the simulation flag and keeps this ingress unavailable.
+
 `simulatedSession` is frozen into `SessionDefinition`. The Race Engine gates
 History, Personal Bests, Track Records and persistent race details on that
 frozen flag. A simulated session may remain live on the Noticeboard, Taster
