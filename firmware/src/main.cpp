@@ -443,8 +443,7 @@ void browserFixtureReset(){
   // product main loop. Clear both asserted inputs and their scheduled release
   // before restoring READY, so an old HTTP fixture command cannot bleed into a
   // subsequent session.
-  input.setSimulatedSource(false);input.setSimulatedSourceB(false);
-  simulatedARelease=0;simulatedBRelease=0;
+  pp::cancelSimulatedPassages(input,simulatedARelease,simulatedBRelease);
   activeSession.clearForFixture();raceControl.resetRaceForFixture();raceControl.setProposedRaceSetup(proposedRaceSetup);
   refreshRequiredDetectorReadiness();raceEngine.resetForFixture();browser.clearRaceForFixture();
   diagnostics.log("[DEV] TEST RESET READY (Race Director retained)");
@@ -1038,15 +1037,6 @@ void loop(){
   const pp::Time loopStarted=systemTime();
 #endif
   memoryModule.tick();
-#if defined(PP_WP7_ACCEPTANCE_SIMULATION)
-  // Serialise all acceptance-fixture mutation with the authoritative loop.
-  // HTTPD only queues immutable requests and later reads their outcomes.
-  browser.processFixtureCommands();
-#endif
-#if defined(PP_SIMULATED_RACING_TEST) || defined(PP_LEGACY_PASSAGE_FIXTURE)
-  const pp::Time fixtureNow=systemTime();
-  pp::releaseSimulatedPassages(input, fixtureNow, simulatedARelease, simulatedBRelease);
-#endif
   // Race Control owns authoritative time boundaries.  Publish an Endurance
   // expiry before sampling a same-loop detector passage so Race Engine sees
   // the expiry marker before classifying any post-expiry input.
@@ -1055,7 +1045,21 @@ void loop(){
   // required detector becomes missing, faulted or unreconciled, while leaving
   // unassigned/optional provider entries non-blocking.
   refreshRequiredDetectorReadiness();
+#if defined(PP_SIMULATED_RACING_TEST) || defined(PP_LEGACY_PASSAGE_FIXTURE)
+  pp::advanceController(raceControl, input, raceEngine, [](bool sessionExited) {
+    if (sessionExited) {
+      pp::cancelSimulatedPassages(input, simulatedARelease, simulatedBRelease);
+      browser.invalidateFixtureCommands();
+    }
+#if defined(PP_WP7_ACCEPTANCE_SIMULATION)
+    // Process immutable HTTP work only after retiring old session input.
+    browser.processFixtureCommands();
+#endif
+    pp::releaseSimulatedPassages(input, systemTime(), simulatedARelease, simulatedBRelease);
+  });
+#else
   pp::advanceController(raceControl, input, raceEngine);
+#endif
 #if defined(PP_WP7_PHYSICAL_RACING_TEST)
   wp7PhysicalUi.tick(systemTime());
 #endif
@@ -1240,6 +1244,10 @@ void loop(){
 #endif
     else if(c=='t'){const bool ok=pp::busSelfTest(bus,testPublisher,testObserver,input.endpoint,report);diagnostics.log("[BUS SELF-TEST] %s",ok?"PASS":"FAIL");}
 #if defined(PP_SIMULATED_RACING_TEST)
+    else if(c=='a'){
+      const bool accepted=raceControl.armSimulatedSession();
+      diagnostics.log("[INPUT SOURCE] simulation arm %s",accepted?"ACCEPTED":"REJECTED");
+    }
     else if(c=='1'||c=='2'){
       const uint8_t lane=static_cast<uint8_t>(c-'0');
       auto& release=lane==1?simulatedARelease:simulatedBRelease;

@@ -17,8 +17,9 @@ Taster presentation and Browser projection. There is no second racing loop.
 | Automated Demo | Reserved future origin only; no customer feature in this build | Must arm `simulatedSession`; never official |
 | PC acceptance script | Opt-in engineering `/fixture` input | `simulatedSession` is frozen at START; never official |
 
-The engineering serial `1` and `2` keys use the same passage gate as the PC
-fixture in an explicitly enabled simulation image. Both lanes use the shared
+The engineering serial `a` key arms simulation for a new START, and `1` and
+`2` use the same passage gate as the PC fixture in an explicitly enabled
+simulation image. Both lanes use the shared
 busy check and timed release. Ordinary sessions reject the keys. Normal XIP
 builds omit these serial commands and leave the fixture action unavailable.
 The isolated XIP build opts in with `PP_WP7_ACCEPTANCE_SIMULATION=1`; the
@@ -30,6 +31,14 @@ History, Personal Bests, Track Records and persistent race details on that
 frozen flag. A simulated session may remain live on the Noticeboard, Taster
 and Browser, but cannot later become official through SMUG connection or
 control handover.
+
+Race Again, confirmed Restart Race, End Race and End Session preserve sporting
+setup and retire the previous fixture admission. The controller adapters clear
+both virtual source levels and release timers before the next input sample.
+The Browser reports stale queued commands and requests whose bodies straddled
+the exit as cancelled. A new engineering race needs explicit re-arm before
+START. Resume, Honour Restart and Grid Restart continue the same frozen
+session and retain its simulation and record eligibility.
 
 ## Standalone Taster bridge
 

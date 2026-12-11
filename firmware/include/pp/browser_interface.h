@@ -283,18 +283,11 @@ public:
   }
   // Called only by the Arduino main loop. HTTP handlers may enqueue fixture
   // work, but must never invoke a fixture callback directly.
+  void invalidateFixtureCommands() { fixtureQueue_.invalidate(); }
   void processFixtureCommands() {
     if (fixtureCompletionPending_) {
       if (!fixtureQueue_.tryComplete(fixtureCompletionRequest_, fixtureCompletionResult_)) return;
       fixtureCompletionPending_ = false;
-      if (fixtureCancelPending_) {
-        if (!fixtureQueue_.tryCancelPending()) return;
-        fixtureCancelPending_ = false;
-      }
-    }
-    if (fixtureCancelPending_) {
-      if (!fixtureQueue_.tryCancelPending()) return;
-      fixtureCancelPending_ = false;
     }
     FixtureWork work{};
     const auto taken = fixtureQueue_.tryTake(millis(), work);
@@ -304,7 +297,7 @@ public:
     fixtureCompletionResult_ = result;
     fixtureCompletionPending_ = true;
     if (work.payload.action == FixtureAction::Reset && result == FixtureQueueResult::Accepted)
-      fixtureCancelPending_ = true;
+      invalidateFixtureCommands();
   }
   // The public overload is retained for non-Browser test fixtures. HTTP calls
   // always include their server-resolved owner token below.
@@ -880,7 +873,6 @@ private:
   bool fixtureCompletionPending_ = false;
   uint32_t fixtureCompletionRequest_ = 0;
   FixtureQueueResult fixtureCompletionResult_ = FixtureQueueResult::Rejected;
-  bool fixtureCancelPending_ = false;
   bool (*fixturePass_)(uint8_t) = nullptr;
   void (*fixtureReset_)() = nullptr;
   bool (*fixtureArm_)() = nullptr;
@@ -934,8 +926,8 @@ private:
     }
     return accepted ? FixtureQueueResult::Accepted : FixtureQueueResult::Rejected;
   }
-  FixtureQueue::Submission enqueueFixture(const FixturePayload& payload) {
-    return fixtureQueue_.submit(payload, millis(), 1000);
+  FixtureQueue::Submission enqueueFixture(const FixturePayload& payload, uint32_t generation) {
+    return fixtureQueue_.submit(payload, millis(), 1000, generation);
   }
   FixtureQueueResult fixtureResult(uint32_t requestId) const { return fixtureQueue_.result(requestId); }
 #if defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
@@ -2620,8 +2612,9 @@ private:
       default: return "UNKNOWN";
     }
   }
-  static esp_err_t queueFixtureResponse(httpd_req_t* request, const FixturePayload& payload, const char* role) {
-    const auto submission = instance()->enqueueFixture(payload);
+  static esp_err_t queueFixtureResponse(httpd_req_t* request, const FixturePayload& payload,
+                                         const char* role, uint32_t generation) {
+    const auto submission = instance()->enqueueFixture(payload, generation);
     if (submission.result == FixtureQueueResult::Busy) {
       httpd_resp_set_status(request, "503 Service Unavailable");
       return httpd_resp_sendstr(request, "fixture queue busy");
@@ -2643,6 +2636,9 @@ private:
   }
   static esp_err_t fixtureRoute(httpd_req_t* request){
 #if defined(PP_CORE_ENGINEERING_SIMULATION) || (defined(PP_PHASE8B_P1_TEST) && defined(PP_SIMULATED_RACING_TEST)) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
+    // Bind before receiving the body so a request stalled across a session
+    // exit cannot acquire the new generation when it finally enqueues.
+    const auto generation = instance()->fixtureQueue_.generation();
     char body[512]{}; int n=httpd_req_recv(request,body,sizeof(body)-1); if(n<=0){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"fixture action required");return ESP_FAIL;} body[n]=0;
 #if defined(PP_WP7_ACCEPTANCE_SIMULATION)
     // These actions intentionally require no connected Race Director. The
@@ -2661,7 +2657,7 @@ private:
         case FixtureTasterAction::PassageLane2: payload.action=FixtureAction::PassageLane2; break;
         case FixtureTasterAction::Reset: payload.action=FixtureAction::Reset; break;
       }
-      return queueFixtureResponse(request,payload,"standalone-taster");
+      return queueFixtureResponse(request,payload,"standalone-taster",generation);
     }
     if(strstr(body,"taster-setup")){
       const char* mode=strstr(body,"\"mode\"");const char* laps=strstr(body,"\"lapTarget\"");const char* duration=strstr(body,"\"durationMinutes\"");const char* finish=strstr(body,"\"finishPolicy\"");
@@ -2671,7 +2667,7 @@ private:
       colon=strchr(duration,':'); if(!colon){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid standalone Taster setup");return ESP_FAIL;} setup.durationMinutes=uint16_t(strtoul(colon+1,nullptr,10));
       colon=strchr(finish,':'); if(!colon){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid standalone Taster setup");return ESP_FAIL;} const uint8_t finishValue=uint8_t(strtoul(colon+1,nullptr,10)); if(finishValue>2||setup.mode==SessionMode::None){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid standalone Taster setup");return ESP_FAIL;} setup.finish=static_cast<LapFinishBehaviour>(finishValue);
       FixturePayload payload{};payload.origin=FixtureOrigin::StandaloneTaster;payload.action=FixtureAction::TasterSetup;payload.setup=setup;
-      return queueFixtureResponse(request,payload,"standalone-taster");
+       return queueFixtureResponse(request,payload,"standalone-taster",generation);
     }
 #endif
     const uint64_t owner=client(request);
@@ -2683,7 +2679,7 @@ private:
     else if(strstr(body,"reset")&&instance()->fixtureReset_)payload.action=FixtureAction::Reset;
     else if(strstr(body,"target3")){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"session proposal must be changed through /request/setup");return ESP_FAIL;}
     else {httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"unknown fixture action");return ESP_FAIL;}
-    return queueFixtureResponse(request,payload,"race-director");
+    return queueFixtureResponse(request,payload,"race-director",generation);
 #else
     httpd_resp_send_err(request,HTTPD_404_NOT_FOUND,"fixture unavailable"); return ESP_FAIL;
 #endif

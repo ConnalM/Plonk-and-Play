@@ -214,18 +214,25 @@ class CoreRuntime {
     memoryModule_.tick();
     receiveConfiguration();
 #if defined(PP_CORE_ENGINEERING_SIMULATION)
-    browser_.processFixtureCommands();
-    pp::releaseSimulatedPassages(input_, pp::systemTime(), releaseA_, releaseB_);
-    // No real detector is present. Only an explicitly armed proposal may start.
-    const auto* setup = raceControl_.proposedRaceSetup();
-    raceControl_.setRequiredCapabilityAvailable(
-        raceControl_.simulatedSessionArmed() && setup &&
-        pp::requiredDetectorCapabilitiesHealthy(*setup, detectors_));
-    readEngineeringKeys();
+    pp::advanceController(raceControl_, input_, raceEngine_, [this](bool sessionExited) {
+      if (sessionExited) {
+        pp::cancelSimulatedPassages(input_, releaseA_, releaseB_);
+        browser_.invalidateFixtureCommands();
+      }
+      browser_.processFixtureCommands();
+      pp::releaseSimulatedPassages(input_, pp::systemTime(), releaseA_, releaseB_);
+      readEngineeringKeys();
+      // No real detector is present. Publish readiness for the newly armed
+      // proposal before the next START and before exposing it to the Browser.
+      const auto* setup = raceControl_.proposedRaceSetup();
+      raceControl_.setRequiredCapabilityAvailable(
+          raceControl_.simulatedSessionArmed() && setup &&
+          pp::requiredDetectorCapabilitiesHealthy(*setup, detectors_));
+    });
 #else
     raceControl_.setRequiredCapabilityAvailable(false);
-#endif
     pp::advanceController(raceControl_, input_, raceEngine_);
+#endif
     if (raceEngine_.historyEligible()) activeDetail_.drain();
     if (records_.hasPending()) {
       auto lease = sdPersistence_.storageLock();

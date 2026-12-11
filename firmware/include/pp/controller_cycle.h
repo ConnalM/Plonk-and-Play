@@ -33,6 +33,16 @@ inline void advanceController(RaceControlModule& control, InputModule& input,
   engine.tick();
 }
 
+template<class ServiceFixture>
+inline void advanceController(RaceControlModule& control, InputModule& input,
+                              RaceEngineModule& engine, ServiceFixture serviceFixture) {
+  const auto before=control.sessionExitRevision();
+  control.tick(systemTime());
+  serviceFixture(before!=control.sessionExitRevision());
+  input.tick(systemTime());
+  engine.tick();
+}
+
 inline bool acceptSimulatedPassage(RaceControlModule& control, InputModule& input,
                                   uint8_t lane, Time now, Time& release) {
   if (lane < 1 || lane > 2 || release || control.state() != SessionLifecycle::Racing ||
@@ -49,6 +59,12 @@ inline bool acceptSimulatedPassage(RaceControlModule& control, InputModule& inpu
 inline void releaseSimulatedPassages(InputModule& input, Time now, Time& a, Time& b) {
   if (a && now >= a) { input.setSimulatedSource(false); a = 0; }
   if (b && now >= b) { input.setSimulatedSourceB(false); b = 0; }
+}
+
+inline void cancelSimulatedPassages(InputModule& input, Time& a, Time& b) {
+  input.setSimulatedSource(false);
+  input.setSimulatedSourceB(false);
+  a=b=0;
 }
 
 }  // namespace pp
