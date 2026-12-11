@@ -360,7 +360,10 @@ void servicePhysicalSdRecovery() {
   });
 }
 #endif
-#if defined(PP_PHASE8B_P1_TEST) || defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
+#if defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
+#define PP_LEGACY_PASSAGE_FIXTURE 1
+#endif
+#if defined(PP_SIMULATED_RACING_TEST) || defined(PP_LEGACY_PASSAGE_FIXTURE)
 // Human/demo fixture: a trigger is a momentary passage; production input semantics are unchanged.
 pp::Time simulatedARelease=0,simulatedBRelease=0;
 #endif
@@ -369,7 +372,7 @@ bool stage10ServerReported=false;
 #endif
 bool browserWifiStateKnown=false,browserWifiState=false;
 bool browserHttpStateKnown=false,browserHttpState=false;
-#if defined(PP_PHASE8B_P1_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
+#if (defined(PP_PHASE8B_P1_TEST) && defined(PP_SIMULATED_RACING_TEST)) || defined(PP_LEGACY_PASSAGE_FIXTURE)
 bool browserFixturePass(uint8_t lane){
   // The demo trigger is only a momentary source at the normal Input Module
   // boundary.  Every active timing mode uses the same eligibility rule.
@@ -967,7 +970,7 @@ void setup(){
 #if defined(PP_WP7_PHYSICAL_RACING_TEST)
   testsPassed&=bus.subscribe(tasterEndpoint,pp::Type::RequestResult);
 #endif
-#if defined(PP_PHASE8B_P1_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
+#if (defined(PP_PHASE8B_P1_TEST) && defined(PP_SIMULATED_RACING_TEST)) || defined(PP_LEGACY_PASSAGE_FIXTURE)
 #if defined(PP_SIMULATED_RACING_TEST)
   browser.setFixtureCallbacks(browserFixturePass,browserFixtureReset,browserFixtureArm,
 #if defined(PP_WP7_ACCEPTANCE_SIMULATION) && defined(PP_WP7_PHYSICAL_RACING_TEST)
@@ -1027,19 +1030,6 @@ void serviceFirmwareUpdateHealthGate() {
   const auto result = firmwareUpdateAdapter.confirmHealth(true);
   diagnostics.log("[WP6 OTA] post-boot health=%s", result == pp::FirmwarePlatformResult::Ok ? "COMMITTED" : "FAILED");
 }
-bool acceptKeyboardPassage(uint8_t lane) {
-#if defined(PP_WP7_PHYSICAL_RACING_TEST)
-  if (raceControl.state() != pp::SessionLifecycle::Racing) {
-    diagnostics.log("[WP7 PHYS] detector lane=%u ignored state=%u",
-                    static_cast<unsigned>(lane),
-                    static_cast<unsigned>(raceControl.state()));
-    return false;
-  }
-#else
-  (void)lane;
-#endif
-  return true;
-}
 void loop(){
 #if defined(PP_WP7_PHYSICAL_RACING_TEST)
   const uint32_t wp7LoopStartedUs = micros();
@@ -1053,7 +1043,7 @@ void loop(){
   // HTTPD only queues immutable requests and later reads their outcomes.
   browser.processFixtureCommands();
 #endif
-#if defined(PP_PHASE8B_P1_TEST) || defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14A_DEMO) || defined(PP_STAGE14A_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
+#if defined(PP_SIMULATED_RACING_TEST) || defined(PP_LEGACY_PASSAGE_FIXTURE)
   const pp::Time fixtureNow=systemTime();
   pp::releaseSimulatedPassages(input, fixtureNow, simulatedARelease, simulatedBRelease);
 #endif
@@ -1237,9 +1227,8 @@ void loop(){
       nextStatus=systemTime()+10000000;
     }
   }
-  // Bounded serial command work. 0/1 control detector A and 2/3 control
-  // detector B. These are source-facing simulated detector controls, not P&P
-  // Requests or bus events.
+  // Bounded serial work. The opt-in simulation keys request momentary
+  // passages through the same admission and release path as PC fixtures.
   for(unsigned i=0;i<8&&Serial.available();++i){
     const char c=Serial.read();
     if(c=='q')diagnostics.enable(false);
@@ -1250,26 +1239,31 @@ void loop(){
     else if(c=='x'){if(!browser.clearForFixture()){diagnostics.log("[DEV] TEST RESET DEFERRED: HTTP stop failed");continue;}activeSession.clearForFixture();raceControl.resetForFixture();raceEngine.resetForFixture();browserAuthority.clearForFixture();diagnostics.log("[DEV] TEST RESET READY");}
 #endif
     else if(c=='t'){const bool ok=pp::busSelfTest(bus,testPublisher,testObserver,input.endpoint,report);diagnostics.log("[BUS SELF-TEST] %s",ok?"PASS":"FAIL");}
-    else if(c=='0'){input.setSimulatedSource(false);
-#if defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
-      simulatedARelease=0;
+#if defined(PP_SIMULATED_RACING_TEST)
+    else if(c=='1'||c=='2'){
+      const uint8_t lane=static_cast<uint8_t>(c-'0');
+      auto& release=lane==1?simulatedARelease:simulatedBRelease;
+      const bool accepted=pp::acceptSimulatedPassage(raceControl,input,lane,systemTime(),release);
+      diagnostics.log("[INPUT SOURCE] simulated detector lane=%u disposition=%s",
+                      unsigned(lane),accepted?"SOURCE_ASSERTED":"REJECTED");
+    }
+#elif defined(PP_LEGACY_PASSAGE_FIXTURE) || defined(PP_WOKWI_DEV) || defined(PP_ACCEPTANCE) || defined(PP_STAGE2_ACCEPTANCE) || defined(PP_STAGE3_ACCEPTANCE) || defined(PP_STAGE4_ACCEPTANCE) || defined(PP_STAGE5_ACCEPTANCE) || defined(PP_STAGE6_ACCEPTANCE) || defined(PP_STAGE6_DEMO) || defined(PP_STAGE7_ACCEPTANCE) || defined(PP_STAGE7_DEMO) || defined(PP_STAGE8_ACCEPTANCE) || defined(PP_STAGE9_ACCEPTANCE) || defined(PP_STAGE9_DEMO) || defined(PP_STAGE10_ACCEPTANCE) || defined(PP_STAGE10_DEMO)
+    // Historical development harnesses use explicit source levels.
+    else if(c=='0'||c=='1'||c=='2'||c=='3'){
+      const bool laneA=c=='0'||c=='1';
+      const bool active=c=='1'||c=='2';
+      if(laneA)input.setSimulatedSource(active);
+      else input.setSimulatedSourceB(active);
+#if defined(PP_LEGACY_PASSAGE_FIXTURE) && !defined(PP_STAGE14A_DEMO) && !defined(PP_STAGE14A_ACCEPTANCE)
+      auto& release=laneA?simulatedARelease:simulatedBRelease;
+      release=active?systemTime()+150000:0;
 #endif
-      diagnostics.log("[INPUT SOURCE] simulated detector INACTIVE");}
-    else if(c=='1'){if(!acceptKeyboardPassage(1))continue;input.setSimulatedSource(true);
-#if defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE) || defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
-      simulatedARelease=systemTime()+150000;
+      diagnostics.log(laneA?(active?"[INPUT SOURCE] simulated detector PASSAGE ACTIVE":
+                                  "[INPUT SOURCE] simulated detector INACTIVE"):
+                            (active?"[INPUT SOURCE] simulated detector B PASSAGE ACTIVE":
+                                    "[INPUT SOURCE] simulated detector B INACTIVE"));
+    }
 #endif
-      diagnostics.log("[INPUT SOURCE] simulated detector PASSAGE ACTIVE");}
-    else if(c=='2'){if(!acceptKeyboardPassage(2))continue;input.setSimulatedSourceB(true);
-#if defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE) || defined(PP_STAGE14B_DEMO) || defined(PP_STAGE14B_ACCEPTANCE)
-      simulatedBRelease=systemTime()+150000;
-#endif
-      diagnostics.log("[INPUT SOURCE] simulated detector B PASSAGE ACTIVE");}
-    else if(c=='3'){input.setSimulatedSourceB(false);
-#if defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE12_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE13_DEMO) || defined(PP_STAGE13_ACCEPTANCE)
-      simulatedBRelease=0;
-#endif
-      diagnostics.log("[INPUT SOURCE] simulated detector B INACTIVE");}
 #ifdef PP_WOKWI_DEV
     // This resets the simulated chip only. It is unavailable in normal, demo,
     // and acceptance builds, and avoids the web project's Restart action which

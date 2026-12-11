@@ -13,9 +13,17 @@ Taster presentation and Browser projection. There is no second racing loop.
 | Origin | Current use | Record policy |
 |---|---|---|
 | Physical detector | Normal racing | Existing frozen source/eligibility policy |
-| Manual SMUG simulation | Existing controller-authorised `fixture` crossing | `simulatedSession` is armed before START; never official |
+| Customer Manual Demo/Test via SMUG | Design §9.3. Customer ingress and context are still pending | Must be non-official |
 | Automated Demo | Reserved future origin only; no customer feature in this build | Must arm `simulatedSession`; never official |
-| PC acceptance script | This opt-in image, via the same fixture crossing | `simulatedSession` is armed before START; never official |
+| PC acceptance script | Opt-in engineering `/fixture` input | `simulatedSession` is frozen at START; never official |
+
+The engineering serial `1` and `2` keys use the same passage gate as the PC
+fixture in an explicitly enabled simulation image. Both lanes use the shared
+busy check and timed release. Ordinary sessions reject the keys. Normal XIP
+builds omit these serial commands and leave the fixture action unavailable.
+The isolated XIP build opts in with `PP_WP7_ACCEPTANCE_SIMULATION=1`; the
+dedicated PlatformIO physical-racing bench profile opts in via
+`PP_SIMULATED_RACING_TEST`.
 
 `simulatedSession` is frozen into `SessionDefinition`. The Race Engine gates
 History, Personal Bests, Track Records and persistent race details on that

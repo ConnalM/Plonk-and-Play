@@ -5,6 +5,7 @@
 #include "pp/race_control.h"
 #include "pp/race_engine.h"
 #include "pp/control_lease.h"
+#include "pp/controller_cycle.h"
 #include "pp/noticeboard.h"
 #include <cassert>
 #include <cstdio>
@@ -230,6 +231,66 @@ void lapRace(bool official,bool simulated=false) {
   assert(f.active.current()->simulatedSession()==simulated);
   f.check(official&&!simulated);
 }
+
+void simulatedPassageAdmission() {
+  {
+    Fixture race;
+    SimulatedDetectorProvider detectors;
+    InputModule input(race.bus,race.inputEp,detectors);
+    Time release=0;
+    assert(!acceptSimulatedPassage(race.control,input,1,race.now,release));
+    race.start(true);
+    const auto go=race.go();
+    assert(race.active.current()->officialRecordEligible()&&!race.control.simulatedSessionActive());
+    assert(!acceptSimulatedPassage(race.control,input,1,go+1'000'000,release));
+    assert(!acceptSimulatedPassage(race.control,input,2,go+1'000'000,release));
+    input.tick(go+1'000'000);
+    input.tick(go+1'030'000);
+    race.engine.tick();
+    assert(release==0&&input.cleanTriggers()==0&&race.records.writes==0&&race.history.writes==0);
+  }
+  {
+    Fixture race(SessionMode::LapRace,LapFinishBehaviour::CompleteFullRaceDistance,2,true);
+    auto proposal=*race.control.proposedRaceSetup();
+    proposal.entries[0].startFinish.input=InputModule::simulatedDetectorIdentity();
+    proposal.entries[1].startFinish.input=InputModule::simulatedDetectorBIdentity();
+    proposal.startFinish=proposal.entries[0].startFinish;
+    proposal.secondStartFinish=proposal.entries[1].startFinish;
+    race.control.setProposedRaceSetup(proposal);
+    SimulatedDetectorProvider detectors;
+    InputModule input(race.bus,race.inputEp,detectors);
+    Time releaseA=0, releaseB=0;
+    race.start(true);
+    assert(!acceptSimulatedPassage(race.control,input,1,race.now,releaseA));
+    const auto go=race.go();
+    input.tick(go);
+    for(unsigned lap=1;lap<=2;++lap) {
+      const Time at=go+lap*1'000'000;
+      assert(acceptSimulatedPassage(race.control,input,1,at,releaseA));
+      assert(acceptSimulatedPassage(race.control,input,2,at,releaseB));
+      assert(releaseA==at+150'000&&releaseB==releaseA);
+      assert(!acceptSimulatedPassage(race.control,input,1,at+1,releaseA));
+      assert(!acceptSimulatedPassage(race.control,input,2,at+1,releaseB));
+      input.tick(at);
+      input.tick(at+20'000);
+      race.pump(at+20'000);
+      assert(input.cleanTriggers()==lap*2);
+      releaseSimulatedPassages(input,at+149'999,releaseA,releaseB);
+      assert(releaseA&&releaseB);
+      releaseSimulatedPassages(input,at+150'000,releaseA,releaseB);
+      assert(!releaseA&&!releaseB);
+      if(lap==1) {
+        input.tick(at+150'000);
+        input.tick(at+170'000);
+      }
+    }
+    race.settle();
+    race.check(false);
+    assert(race.engine.completedResult().entries[0].laps==2);
+    assert(race.engine.completedResult().entries[1].laps==2);
+  }
+  std::puts("SIMULATED_PASSAGE_ADMISSION_PASS");
+}
 void endurance(bool official,LapFinishBehaviour policy) {
   Fixture f(SessionMode::Endurance,policy);
   f.start(official);
@@ -432,6 +493,7 @@ void longStandalone() {
 }
 int main() {
   lapRace(false); lapRace(true); lapRace(true,true);
+  simulatedPassageAdmission();
   for(bool official:{false,true}) {
     endurance(official,LapFinishBehaviour::Immediate);
     endurance(official,LapFinishBehaviour::CompleteCurrentLap);
