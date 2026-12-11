@@ -69,7 +69,9 @@ def definitions(legacy, managed):
     low, high = sorted(read_boundary(managed[path]) for path in (A, B))
     require(low[0] > 0 and high[0] == low[0] + 1 and high[1] == low[1] + 4096,
             "boundary copies must be consecutive reservations")
-    require(history and current[:len(history)] == history and backup and max(current + backup) <= high[1],
+    retained_history = history[history.index(current[0]):] if current and current[0] in history else []
+    require(retained_history and current[:len(retained_history)] == retained_history
+            and backup and max(current + backup) <= high[1],
             "inconsistent legacy/managed seed sequences")
     official = {name: content for name, content in legacy.items() if name.startswith("pp-p1/")}
     require(official and official == {name: content for name, content in managed.items() if name.startswith("pp-p1/")},
@@ -85,6 +87,7 @@ def definitions(legacy, managed):
         "staged-partial-and-corrupt-primary": {**good, PRIMARY: corrupt(good[PRIMARY]), TEMP: good[PRIMARY][:19]},
         "legacy-fallback-missing-primary": anti_fallback,
         "legacy-fallback-corrupt-primary": {**anti_fallback, PRIMARY: corrupt(good[PRIMARY])},
+        "managed-missing-both-peers": {name: data for name, data in good.items() if name not in (A, B)},
         "missing-peer": {name: data for name, data in good.items() if name != A},
         "corrupt-peer": {**good, A: corrupt(good[A])},
     }

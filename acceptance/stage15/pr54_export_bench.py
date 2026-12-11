@@ -18,6 +18,11 @@ SOURCE = "576c1760488e49755bae902e2c723ef74e187db4"
 ELF = "af5dd79b0169d23cc5e9380fbd714311981719b81f7e473844bedd91d0b39bbb"
 CASES = ("baseline", "normal", "throttled", "aborted")
 PERIOD = 1.15
+PACED_BYTES_PER_SECOND = 12_000
+PACED_SAMPLE_BYTES = 768
+MIN_ABORT_SECONDS = 3 * PERIOD
+READINESS_SECONDS = 20
+MAX_PACED_SNAPSHOT_BYTES = 90_000
 
 
 def require(condition, message):
@@ -56,8 +61,8 @@ def check_export(raw, complete=True, canary=None):
 
 
 class ExportConnection(http.client.HTTPConnection):
-    def __init__(self, target, receive_buffer):
-        super().__init__(target.hostname, target.port, timeout=12)
+    def __init__(self, target, receive_buffer, timeout):
+        super().__init__(target.hostname, target.port, timeout=timeout)
         self.receive_buffer = receive_buffer
 
     def connect(self):
@@ -70,37 +75,59 @@ class ExportConnection(http.client.HTTPConnection):
             self.sock = probe.dup()
 
 
-def download(target, case, out, canary):
-    connection = ExportConnection(target, 1024 if case in ("throttled", "aborted") else None)
+class ExportBusy(Exception):
+    pass
+
+
+def download(target, case, out, canary, timeout=12):
+    paced = case in ("throttled", "aborted")
+    connection = ExportConnection(target, 1024 if paced else None, timeout)
     body = bytearray()
     response = None
-    with (out / f"{case}.ndjson").open("xb") as raw:
-        try:
-            connection.connect()
-            meta = {"local": connection.sock.getsockname(), "remote": connection.sock.getpeername(),
-                    "receive_buffer": connection.sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF),
-                    "request_ns": time.time_ns()}
-            connection.request("GET", "/diag/download", headers={"Connection": "close"})
-            response = connection.getresponse()
-            require(response.status == 200, f"{case} export HTTP {response.status}")
-            deadline = time.monotonic() + 20
-            while piece := response.read1(128 if case in ("throttled", "aborted") else 8192):
-                require(time.monotonic() < deadline, "client-side capture deadline exceeded")
+    try:
+        connection.connect()
+        meta = {"local": connection.sock.getsockname(), "remote": connection.sock.getpeername(),
+                "receive_buffer": connection.sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF),
+                "request_ns": time.time_ns()}
+        requested = time.monotonic()
+        connection.request("GET", "/diag/download", headers={"Connection": "close"})
+        response = connection.getresponse()
+        if response.status == 503 and case in ("preflight", "retry"):
+            retry_after = response.getheader("Retry-After")
+            raise ExportBusy(int(retry_after) if retry_after and retry_after.isdecimal() else 2)
+        require(response.status == 200, f"{case} export HTTP {response.status}")
+        with (out / f"{case}.ndjson").open("xb") as raw:
+            while piece := response.read1(PACED_SAMPLE_BYTES if paced else 8192):
+                received = time.monotonic()
+                require(received < requested + 20, "client-side capture deadline exceeded")
                 meta.setdefault("first_read_ns", time.time_ns())
                 raw.write(piece)
                 body.extend(piece)
                 require(len(body) <= 2_000_000, "export exceeded capture bound")
-                if case == "aborted" and body.count(b"\n") >= 2:
+                if case == "aborted" and received - requested >= MIN_ABORT_SECONDS and body.count(b"\n") >= 2:
                     break
-                if case == "throttled":
-                    time.sleep(0.025)
-        finally:
-            if response is not None:
-                response.close()
-            connection.close()
+                if paced:
+                    time.sleep(max(0, requested + len(body) / PACED_BYTES_PER_SECOND - time.monotonic()))
+    finally:
+        if response is not None:
+            response.close()
+        connection.close()
     meta["closed_ns"] = time.time_ns()
+    meta["bytes"] = len(body)
     meta["sha256"] = check_export(bytes(body), complete=case != "aborted", canary=canary)
     return meta
+
+
+def wait_for_export(target, case, output, canary):
+    deadline = time.monotonic() + READINESS_SECONDS
+    while True:
+        try:
+            return download(target, case, output, canary, timeout=min(12, max(0.1, deadline - time.monotonic())))
+        except ExportBusy as busy:
+            delay = max(1, busy.args[0])
+            if time.monotonic() + delay >= deadline:
+                raise ValueError(f"{case}: diagnostic sender remained unavailable") from busy
+            time.sleep(delay)
 
 
 def stored_records(owner):
@@ -119,7 +146,13 @@ def capture(args):
     spectator, _ = bench.client()
     require(bench.state(owner)["lifecycle"] == "READY", "scratch Core must be READY")
     # Pin provenance and validate an in-budget settled cache before any POST.
-    download(target, "preflight", args.output, args.canary)
+    preflight = wait_for_export(target, "preflight", args.output, args.canary)
+    if args.case in ("throttled", "aborted"):
+        require(preflight["bytes"] <= MAX_PACED_SNAPSHOT_BYTES,
+                "pace budget exceeded: use a smaller settled snapshot")
+    if args.case == "aborted":
+        require(preflight["bytes"] > MIN_ABORT_SECONDS * PACED_BYTES_PER_SECOND + 2 * PACED_SAMPLE_BYTES,
+                "snapshot too small for a paced mid-stream abort window")
     proposal = bench.get_json(owner, "/proposal")
     require(proposal["mode"] == "LAP_RACE" and proposal["lapTarget"] == 10
             and proposal["activeLanes"] == 2 and proposal["finishBehaviour"] == "COMPLETE_FULL_RACE_DISTANCE",
@@ -175,8 +208,7 @@ def capture(args):
         require(result["result"] == "ACCEPTED", "Race Again was rejected")
         bench.wait_state(owner, "READY", timeout=15)
         if args.case == "aborted":
-            bench.wait_until(lambda: bench.call(owner, "/diag/records?cursor=0")[0], lambda code: code == 200)
-            download(target, "retry", args.output, args.canary)
+            wait_for_export(target, "retry", args.output, args.canary)
         post = stored_records(owner)
         save_json(args.output / "after.json", post)
         require(pre == post, "official History, records or Racers changed")
@@ -201,8 +233,10 @@ def compare(args):
             "wire times must be inside this request's timestamps")
     overlapped = [e for e in events if args.packet_ns[0] <= e["submitted_ns"]
                   and e["confirmed_ns"] <= args.packet_ns[-1]]
-    report = {"overlapped_crossings": overlapped,
-              "overlap_qualified": len({e["lap"] for e in overlapped}) >= 2,
+    complete_pairs = [lap for lap in range(1, 11)
+                      if {e["lane"] for e in overlapped if e["lap"] == lap} == {1, 2}]
+    report = {"overlapped_crossings": overlapped, "complete_pairs": complete_pairs,
+              "overlap_qualified": len(complete_pairs) >= 2,
               "timing_release_verdict": "pending review of timing resolution, observed baseline and serial logs",
               "lanes": {}}
     baseline_lanes = {entry["lane"]: entry["records"] for entry in baseline["details"]["entries"]}

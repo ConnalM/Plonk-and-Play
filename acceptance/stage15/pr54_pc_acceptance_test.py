@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import pr54_export_bench as export
@@ -67,7 +68,7 @@ class PcAcceptanceTest(unittest.TestCase):
                 (seed / "pp-diag").mkdir()
             original = stream(1, 0, [8, 9])
             (legacy / fixtures.PRIMARY).write_bytes(original)
-            (managed / fixtures.PRIMARY).write_bytes(stream(2, 1, range(8, 263)))
+            (managed / fixtures.PRIMARY).write_bytes(stream(2, 1, range(9, 264)))
             (managed / fixtures.BACKUP).write_bytes(stream(2, 1, [8, 9]))
             (managed / fixtures.MANAGED).write_bytes(fixtures.MARKER)
             (managed / fixtures.A).write_bytes(boundary(1, 9))
@@ -86,12 +87,16 @@ class PcAcceptanceTest(unittest.TestCase):
                    fixtures.BACKUP: stream(2, 1, [8, 9]), fixtures.MANAGED: fixtures.MARKER,
                    fixtures.A: boundary(1, 9), fixtures.B: boundary(2, 4105)}
         cases = fixtures.definitions(legacy, managed)
-        self.assertEqual(len(cases), 10)
+        self.assertEqual(len(cases), 11)
         self.assertEqual(cases["virgin"], official)
         self.assertEqual(cases["legacy-fallback-missing-primary"],
                          {**official, fixtures.BACKUP: legacy[fixtures.PRIMARY], fixtures.MANAGED: fixtures.MARKER})
         self.assertEqual(cases["missing-peer"][fixtures.B], managed[fixtures.B])
         self.assertNotIn(fixtures.A, cases["missing-peer"])
+        both_missing = cases["managed-missing-both-peers"]
+        self.assertEqual(both_missing[fixtures.PRIMARY], managed[fixtures.PRIMARY])
+        self.assertNotIn(fixtures.A, both_missing)
+        self.assertNotIn(fixtures.B, both_missing)
         self.assertEqual(cases["staged-partial"][fixtures.TEMP], managed[fixtures.PRIMARY][:19])
         self.assertNotEqual(cases["corrupt-primary"][fixtures.PRIMARY], managed[fixtures.PRIMARY])
         for case in cases.values():
@@ -122,7 +127,8 @@ class PcAcceptanceTest(unittest.TestCase):
                 output = Path(directory)
                 normal = export.download(target, "normal", output, None)
                 throttled = export.download(target, "throttled", output, None)
-                aborted = export.download(target, "aborted", output, None)
+                with patch.object(export, "MIN_ABORT_SECONDS", 0.04), patch.object(export, "PACED_SAMPLE_BYTES", 128):
+                    aborted = export.download(target, "aborted", output, None)
                 self.assertEqual(normal["sha256"], throttled["sha256"])
                 self.assertNotEqual(normal["sha256"], aborted["sha256"])
                 self.assertLessEqual(aborted["request_ns"], aborted["closed_ns"])
@@ -135,6 +141,9 @@ class PcAcceptanceTest(unittest.TestCase):
         events = [{"lap": lap, "lane": lane, "submitted_ns": lap * 100,
                    "confirmed_ns": lap * 100 + 10, "monotonic_ns": lap * 1150000000}
                   for lap in range(1, 11) for lane in (1, 2)]
+        for event in events:
+            if event["lane"] == 2:
+                event["submitted_ns"] += 4
         with TemporaryDirectory() as directory:
             base, observed = (Path(directory) / name for name in ("base", "observed"))
             base.mkdir()
@@ -147,12 +156,26 @@ class PcAcceptanceTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()) as report:
                 self.assertEqual(export.compare(args), 0)
             self.assertTrue(json.loads(report.getvalue())["overlap_qualified"])
+            args.packet_ns = [103, 220]
+            with redirect_stdout(io.StringIO()) as report:
+                self.assertEqual(export.compare(args), 2)
+            self.assertEqual(json.loads(report.getvalue())["complete_pairs"], [2])
             args.packet_ns = [90, 120]
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(export.compare(args), 2)
             args.packet_ns = [-1, 220]
             with self.assertRaisesRegex(ValueError, "wire times"):
                 export.compare(args)
+
+    def test_busy_wait_honours_retry_and_stops(self):
+        with patch.object(export, "download", side_effect=[export.ExportBusy(2), {"sha256": "ok"}]), patch.object(
+            export.time, "sleep"
+        ) as sleep:
+            self.assertEqual(export.wait_for_export(None, "retry", None, None), {"sha256": "ok"})
+            sleep.assert_called_once_with(2)
+        with patch.object(export, "download", side_effect=export.ExportBusy(60)):
+            with self.assertRaisesRegex(ValueError, "remained unavailable"):
+                export.wait_for_export(None, "preflight", None, None)
 
 
 if __name__ == "__main__":
