@@ -1,0 +1,21 @@
+{
+  "partition_sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce",
+  "app0_offset": "0x10000",
+  "app0_capacity": "0x640000",
+  "candidate": {
+    "source_sha": "33feb3b231081b6278e28256cde3a52209690b37",
+    "artifact_id": 16559725345,
+    "archive_sha256": "0d08ed317fbd63ab5b040009be50634b558a42b8776193de675bb5d1edec5540",
+    "app_bytes": 1339488,
+    "app_sha256": "b718ee27c264f03c8c400f192283962bfc2dae5b6431e9aea5415a32ab78be4a",
+    "elf_sha256": "9ccdda9fbcce5abeb4c340a89b027de6bfc725789ebed66ae5d432c5cc5bb1f6"
+  },
+  "rollback": {
+    "source_sha": "162eaf1aafca30b7d7a13f77336f2bb1f5f8e366",
+    "artifact_id": 16179249891,
+    "archive_sha256": "1e4aa1e7cb245fcdddf0c06e36332e74f8a209c398065125e858a67008841631",
+    "app_bytes": 1331616,
+    "app_sha256": "72fe62a8a5528148e561f8757c8a41a31faa0b010fbafec9828b0ac88a9103c7",
+    "elf_sha256": "0bbf88aaa8ee2b6d662aabbc939bbc3b7b35d5dc187ee10a1f719412127f2611"
+  }
+}

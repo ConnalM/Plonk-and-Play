@@ -12,10 +12,11 @@ import time
 from urllib.parse import urlsplit
 
 import multiclient_http_acceptance as bench
+from pr54_artifact_preflight import PINNED
 
 
-SOURCE = "576c1760488e49755bae902e2c723ef74e187db4"
-ELF = "af5dd79b0169d23cc5e9380fbd714311981719b81f7e473844bedd91d0b39bbb"
+SOURCE = PINNED["candidate"]["source_sha"]
+ELF = PINNED["candidate"]["elf_sha256"]
 CASES = ("baseline", "normal", "throttled", "aborted")
 PERIOD = 1.15
 PACED_BYTES_PER_SECOND = 12_000

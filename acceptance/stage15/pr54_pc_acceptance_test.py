@@ -16,6 +16,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import pr54_export_bench as export
+import pr54_artifact_preflight as preflight
 import pr54_scratch_fixtures as fixtures
 
 
@@ -58,6 +59,13 @@ class MockExport(BaseHTTPRequestHandler):
 
 
 class PcAcceptanceTest(unittest.TestCase):
+    def test_preflight_rejects_unpinned_archive(self):
+        with TemporaryDirectory() as directory:
+            wrong = Path(directory) / "wrong.zip"
+            wrong.write_bytes(b"unreviewed archive")
+            with self.assertRaisesRegex(ValueError, "archive digest mismatch"):
+                preflight.verify_archive(wrong, preflight.PINNED["candidate"])
+
     def test_fixture_cli_writes_only_new_output(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

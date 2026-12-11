@@ -1,21 +1,45 @@
 # PR #54 Core scratch acceptance preparation
 
-Candidate source `576c1760488e49755bae902e2c723ef74e187db4`. This package prepares evidence collection for the [S1–S11 procedure](../../docs/CORE_SD_HISTORY_TRACK_RECORDS_PLAN.md). Physical execution requires separate approval from Connal. The review branch adds PC tools and reference notes only.
+Candidate source `33feb3b231081b6278e28256cde3a52209690b37` on draft PR #56. This package prepares evidence collection for the [S1–S11 procedure](../../docs/CORE_SD_HISTORY_TRACK_RECORDS_PLAN.md). Physical execution requires separate approval from Connal. Run the tools on ConnalLaptop. The PC preparation branch contains the app and ELF provenance pins in [pr54_bench_candidate.json](pr54_bench_candidate.json).
 
 ## Installation and rollback preflight
 
 | Role | Source | Engineering archive | App0 image |
 | --- | --- | --- | --- |
-| Candidate | `576c1760488e49755bae902e2c723ef74e187db4` | [16414847411](https://github.com/ConnalM/Plonk-and-Play/actions/runs/48565628704/artifacts/16414847411) | 1,339,392 bytes, SHA-256 `3b67bffff5c6f9d6c4ca85136567bdfb3ac6e41bccb696212125964c86f99f3b` |
+| Candidate | `33feb3b231081b6278e28256cde3a52209690b37` | [16559725345](https://github.com/ConnalM/Plonk-and-Play/actions/runs/48850989813/artifacts/16559725345) | 1,339,488 bytes, SHA-256 `b718ee27c264f03c8c400f192283962bfc2dae5b6431e9aea5415a32ab78be4a` |
 | Rollback | `162eaf1aafca30b7d7a13f77336f2bb1f5f8e366` | [16179249891](https://github.com/ConnalM/Plonk-and-Play/actions/runs/48090670207/artifacts/16179249891) | 1,331,616 bytes, SHA-256 `72fe62a8a5528148e561f8757c8a41a31faa0b010fbafec9828b0ac88a9103c7` |
 
 Both archives must be available locally before an approved install. Verify the manifest, source SHA and ESP image/ELF identity. The retained partition binary hash is `bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce`; the app0 offset is `0x10000` and size is `0x640000`. Preserve the rollback archive past its GitHub expiry on 15 December. Use the installed rollback revision shown above unless Connal approves a different exact image.
+
+### Laptop-only preflight
+
+With both ZIPs in a laptop folder, stage and verify their exact app0 binaries:
+
+```powershell
+python acceptance/stage15/pr54_artifact_preflight.py CANDIDATE_ZIP ROLLBACK_ZIP NEW_PC_OUTPUT
+```
+
+Use a new output folder on the laptop's internal drive. The command validates both archive manifests, source and ELF pins, application descriptors and app0 layout, then creates `candidate-app0.bin`, `rollback-app0.bin` and `preflight.json`. The same candidate source and ELF pins govern the export collector. No device or SD access is needed for this step.
+
+### Device and spare-card handover after approval
 
 1. Connal approves the exact candidate, rollback and independent Core MAC `14:C1:9F:3A:91:50` with the bench powered and available. Before any write, verify current port, MAC, live partition and active app0, then read back the installed app bytes and confirm the rollback hash. Verify bootloader, partition, OTA data and NVS locations remain outside the planned write.
 2. Under approval, record pre-change read-only History and readable linked Details, PBs, Track Record, Racers, saved proposal and authority/network state. Preserve the known unreadable rows as part of the baseline. Keep private evidence local.
 3. Connal powers off and labels, removes and stores the owner SD offline. Prepare a separate expendable FAT32 card with a restorable, hashed fixture. Before first power-on of the candidate, confirm the owner card is absent. Al can capture hashes, export/serial logs and comparisons. Card swaps and power isolation are physical steps for Connal.
 4. The approved installation writes app0 only. Verify full application byte-for-byte readback, READY and the exact source plus application descriptor from the export. Run each approved case from its named fixture. Stop on an unexplained failure and preserve the evidence before altering the scratch state.
 5. After the campaign, restore the approved rollback with the owner card still offline. Confirm the rollback app readback and READY, then power off. With approval to return to service, Connal reinstalls the untouched owner card. Compare the original read-only baseline before returning it to service.
+
+Use the installed ESP32-S3 tool only after device access is authorised. Confirm the port and MAC before the read-only commands below. Save the live readbacks to the same laptop evidence folder and compare their SHA-256 hashes with the matching retained evidence. The partition table occupies a full sector on flash, so compare the table binary prefix and erased padding with the retained readback. If the installed application hash or active slot differs, stop and have Connal identify the correct rollback.
+
+```powershell
+python -m esptool --chip esp32s3 --port BENCH_PORT read_mac
+python -m esptool --chip esp32s3 --port BENCH_PORT read_flash 0x8000 0x1000 live-partition-sector.bin
+python -m esptool --chip esp32s3 --port BENCH_PORT read_flash 0xe000 0x2000 live-ota-data.bin
+python -m esptool --chip esp32s3 --port BENCH_PORT read_flash 0x10000 1331616 installed-app0.bin
+Get-FileHash -Algorithm SHA256 .\installed-app0.bin
+```
+
+Connal has a designated 1 GB FAT32 spare card. Confirm its label and actual volume before copying any generated files, and keep the owner card offline once removed. First save a restorable image of the spare and record its SHA-256. The offline fixture generator expects approved synthetic official seed files, a v1 diagnostic capture and a managed post-compaction v2 capture. If those seeds are unavailable, run only the separately qualified virgin-card case and leave the dependent cases open until the seeds are staged and identified. Fabricated test results never qualify as official records.
 
 ## Offline fixture preparation
 
