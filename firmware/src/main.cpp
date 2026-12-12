@@ -374,24 +374,9 @@ bool browserWifiStateKnown=false,browserWifiState=false;
 bool browserHttpStateKnown=false,browserHttpState=false;
 #if (defined(PP_PHASE8B_P1_TEST) && defined(PP_SIMULATED_RACING_TEST)) || defined(PP_LEGACY_PASSAGE_FIXTURE)
 bool browserFixturePass(uint8_t lane){
-  // The demo trigger is only a momentary source at the normal Input Module
-  // boundary.  Every active timing mode uses the same eligibility rule.
-  if(raceControl.state()!=pp::SessionLifecycle::Racing){
-    diagnostics.log("[INPUT] fixture_pass lane=%u disposition=REJECTED reason=NO_ACTIVE_RACING_SESSION",unsigned(lane));
-    return false;
-  }
-  // A fixture crossing is never allowed to contribute to an ordinary race.
-  // The frozen session boundary is the invariant, independent of which
-  // acceptance build made the test hook available.
-  if(!raceControl.simulatedSessionActive()){
-    diagnostics.log("[INPUT] fixture_pass lane=%u disposition=REJECTED reason=SIMULATED_SESSION_REQUIRED",unsigned(lane));
-    return false;
-  }
   const auto mode=raceControl.mode();
-  if(mode!=pp::SessionMode::LapRace&&mode!=pp::SessionMode::OpenPractice&&mode!=pp::SessionMode::Endurance){
-    diagnostics.log("[INPUT] fixture_pass lane=%u disposition=REJECTED reason=UNSUPPORTED_SESSION_MODE",unsigned(lane));
-    return false;
-  }
+  // Use the same simulated-session and lane checks as the serial trigger.
+  // Drag can stage while Ready and detect an early passage during Starting.
   auto& release = lane == 1 ? simulatedARelease : simulatedBRelease;
   if (!pp::acceptSimulatedPassage(raceControl, input, lane, systemTime(), release)) {
     diagnostics.log("[INPUT] fixture_pass lane=%u disposition=REJECTED reason=INVALID_OR_BUSY", unsigned(lane));
