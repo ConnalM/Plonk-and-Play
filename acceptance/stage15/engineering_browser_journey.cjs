@@ -1,0 +1,65 @@
+// Browser-only witness. Controller snapshots and HTTP responses are fixtures.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_page.inc','utf8').match(/R"PPHTML\(([\s\S]*)\)PPHTML";\s*$/)[1];
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try {
+  const page=await browser.newPage();
+  page.setDefaultTimeout(4500);
+  page.on('dialog',d=>d.accept());
+  const errors=[],posts=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const modes=['LAP_RACE','TIMED_STAGE','DRAG'];
+  const p={proposalRevision:1,mode:modes[0],lapTarget:5,durationMinutes:1,startable:true,
+   entries:[{lane:1,mugId:1}],supportedModes:modes.map(mode=>({mode,available:true}))};
+  const ready=()=>({lifecycle:'READY',sessionMode:'NONE',entries:[],finishDisplay:{active:false},run:{staging:2}});
+  let state=ready();
+  await page.route('**/*',route=>{
+   const req=route.request(),path=new URL(req.url()).pathname;
+   const json=(json,status=200)=>route.fulfill({json,status});
+   if(path==='/')return route.fulfill({body:html,contentType:'text/html'});
+   if(path==='/events')return route.fulfill({body:'event: heartbeat\ndata: {}\n\n',contentType:'text/event-stream'});
+   if(path==='/proposal')return json(p);
+   if(path==='/state')return json(state);
+   if(path==='/context')return json({hasMaster:true,isMaster:true,role:'Race Director'});
+   if(path==='/request-result')return json({result:'ACCEPTED'});
+   if(path==='/request/setup'){
+    const {mode,lapTarget,durationMinutes}=req.postDataJSON();
+    Object.assign(p,{mode,lapTarget,durationMinutes});p.proposalRevision++;
+   }
+   if(path==='/request/start'){
+    Object.assign(state,{lifecycle:'RACING',sessionMode:p.mode,simulatedSession:true,lapTarget:p.lapTarget,
+     run:{launched:1,elapsedUs:1000000,reactionUs:120000,penaltyUs:0,lastSplitUs:0,splits:0}});
+   }
+   if(path==='/request/end-race/confirm'){state=ready();p.proposalRevision++}
+   if(path.startsWith('/request/')){posts.push(path);return json({accepted:true},202)}
+   return json({});
+  });
+  await page.goto('http://pp.test/');
+  await page.click('#change');
+  for(const mode of modes.slice(1)){
+   await page.click('[data-m="'+mode+'"]');
+   await page.waitForFunction(m=>P.mode===m&&!setupRunning,mode);
+   await page.click('#back');
+   await page.getByRole('heading',{name:mode==='DRAG'?'DRAG':'RALLY · LOOP',exact:true}).waitFor();
+   assert.doesNotMatch(await page.locator('body').innerText(),/0 LAPS/);
+   await page.click('#change');
+   await page.click('#start');
+   await page.getByText('RUNNING',{exact:true}).waitFor();
+   state.lifecycle='FINISHED';
+   Object.assign(state.run,{sealed:1,elapsedUs:7000000,adjustedUs:7000000});
+   await page.evaluate(()=>window.poll('reconnect'));
+   await page.getByText('New setup',{exact:true}).waitFor();
+   const result=await page.locator('body').innerText();
+   assert.match(result,/SIMULATED/);
+   assert.match(result,mode==='DRAG'?/ET 7.000 s/:/Adjusted 7.000 s/);
+   await page.click('#leaveRun');
+   await page.locator('#fields').waitFor();
+   assert.doesNotMatch(await page.locator('body').innerText(),/7\.000 s/);
+  }
+  assert.deepEqual(posts,Array(2).fill(['/request/setup','/request/start','/request/end-race','/request/end-race/confirm']).flat());
+  assert.deepEqual(errors,[]);
+  console.log('Embedded simulated Rally and Drag Browser journeys PASS');
+ } finally {await browser.close()}
+})().catch(err=>{console.error(err);process.exitCode=1});
