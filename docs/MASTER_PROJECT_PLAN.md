@@ -534,6 +534,8 @@ Browser contract correction 2936ee8 (same engineering comparison profiles) uses 
 
 Browser journey e11e57b adds 320 bytes per image vs 2936ee8. Core comparison uses 1,287,248 bytes with 5,266,352 (80.36%) free. Integrated Taster test uses 1,390,656 with 5,162,944 (78.78%) free. Static DRAM remains 111,764 and 127,996. Embedded page with intercepted HTTP passed simulated setup, run, results and retirement. Real device transport and pinned IDF builds remain open.
 
+Standalone Taster after #67 — the schema 2 text renderer passed host projection, freshness and expiry tests and the ESP32-S3 standalone role compile probe. No Core or integrated application code path changed. Standalone probe objects are not linked app images, so slot and runtime memory figures for this target remain unavailable. Panel and wireless qualification remain open.
+
 Static DRAM growth warrants checking runtime margins. No separate static PSRAM payload identified in ELF (.ext_ram.dummy is mapping space). Dal to check heap minima, PSRAM, stack, timing and watchdog under concurrent racing, Browser, display and storage load at the next physical witness. AntyG review pending.
 
 

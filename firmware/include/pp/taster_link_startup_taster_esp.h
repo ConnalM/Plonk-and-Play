@@ -1,4 +1,5 @@
 #pragma once
+#include "taster_link_racing_view.h"
 #include "taster_link_startup_common_esp.h"
 #include "taster_link_platform_taster_esp.h"
 
@@ -59,6 +60,9 @@ public:
     else state_=enabled?State::Operating:State::Waiting;
   }
   health::View view(){return owner_?owner_->view():health::View{};}
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  bool racingCard(RacingCard& card){return renderRacingCard(view(),card);}
+#endif
   const ds::Selector* selection() const{return owner_?&owner_->selection():nullptr;}
   bool choose(uint64_t token,const ds::Bssid& b){return owner_ && owner_->choose(token,b);}
   void observeReleased(){if(owner_)owner_->observeReleased();}

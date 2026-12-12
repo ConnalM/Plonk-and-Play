@@ -16,6 +16,9 @@ void composition(transport::EspCrypto::EntropyReady entropy,nvs_sec_cfg_t& cfg,
   auto& role=st::TasterRuntime::bootInstance(entropy,port);
   (void)role.begin(cfg,false);role.poll(approval);
   (void)role.view();(void)role.selection();(void)role.linkState();
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  RacingCard card{}; (void)role.racingCard(card);
+#endif
   role.observeReleased();(void)role.beginTouch();role.cancelTouch();
 }
 } // namespace pp::taster_link::taster_compile_probe

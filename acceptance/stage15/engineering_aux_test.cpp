@@ -1,6 +1,7 @@
 #define PP_TIMED_STAGE_ENGINEERING 1
 #define PP_DRAG_ENGINEERING 1
 #include "engineering_rig.h"
+#include "pp/taster_link_racing_view.h"
 #include "pp/taster_link_display_projection.h"
 #include "pp/taster_link_wire.h"
 
@@ -58,10 +59,66 @@ int main() {
       assert(decoded.activeMode==w::DisplayMode::TimedStage && decoded.splits==1);
       assert(decoded.lastSplitUs==7000000 && decoded.adjustedUs==7000000);
     }
+    // Feed the actual decoded result through a synchronised client.
+    health::Client client;
+    const auto t=clockUs-2200;
+    assert(client.open(context.session,t));
+    RacingCard card{};
+    assert(!renderRacingCard(client.view(t),card));
+    w::Ping ping{};
+    assert(client.startPing(t,ping));
+    assert(client.acceptPong(context.session,{ping.token,t,t+1000,t+1200},clockUs));
+    assert(client.acceptSnapshot(decoded,clockUs));
+    assert(renderRacingCard(client.view(clockUs),card));
+    assert(strstr(card.title,"simulated"));
+    assert(!strcmp(card.status,drag?"Red light":"Finished"));
+    assert(!strcmp(card.time,drag?"ET 6.710 s":"Adjusted 7.000 s"));
+    assert(strstr(card.detail,drag?"Reaction -0.080 s":"Last 7.000 s"));
+    assert(!client.beginTouch(clockUs));
+    if(drag) {
+      auto active=decoded;
+      active.lifecycle=w::DisplayLifecycle::Racing;
+      active.flags=w::Simulated;
+      active.red=active.launched=false;
+      active.light=5;
+      active.phase=w::Phase::None;
+      active.phaseUntilUs=clockUs+10000;
+      assert(client.acceptSnapshot(active,clockUs));
+      assert(renderRacingCard(client.view(clockUs),card) && !strcmp(card.status,"GO"));
+      assert(renderRacingCard(client.view(clockUs+10000),card) && strcmp(card.status,"GO"));
+    }
+    assert(renderRacingCard(client.view(clockUs+second),card));
+    assert(!strcmp(card.status,"Link stale") && !card.time[0] && !card.detail[0]);
+    assert(!renderRacingCard(health::View{},card) && !card.status[0]);
     bytes[322]=1;
     assert(!w::decodeDisplay(context.session,bytes,sizeof(bytes),decoded));
     view.tasterAllowed=true;
     assert(!w::validDisplay(view));
+  }
+  {
+    Rig r;
+    r.cross(second);
+    r.clear();
+    r.start();
+    r.step(r.c.control.scheduledGo()+10000);
+    TasterSnapshot sample{};
+    sample.state=r.c.noticeboard.current();
+    sample.proposal=r.setup;
+    sample.proposalRevision=sample.state.proposalRevision;
+    Context context{{12,34},5,9,42,sample.proposalRevision,Lifecycle::Racing,true};
+    health::View live{};
+    live.hasSnapshot=true;
+    live.state=health::State::Fresh;
+    live.coreNow.upper=clockUs;
+    assert(w::projectDisplay(sample,nullptr,0,context,clockUs,live.snapshot));
+    RacingCard card{};
+    assert(renderRacingCard(live,card) && !strcmp(card.status,"GO"));
+    live.coreNow.upper=live.snapshot.phaseUntilUs;
+    assert(renderRacingCard(live,card) && strcmp(card.status,"GO"));
+    live.snapshot.lifecycle=w::DisplayLifecycle::Faulted;
+    assert(renderRacingCard(live,card) && !strcmp(card.status,"Timing fault"));
+    live.snapshot.activeMode=live.snapshot.proposalMode=w::DisplayMode::Laps;
+    assert(!renderRacingCard(live,card) && !card.title[0]);
   }
   puts("Read-only auxiliary display PASS");
 }
