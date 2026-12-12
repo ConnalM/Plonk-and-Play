@@ -181,14 +181,17 @@ int main() {
   ok &= require(bus.publish(presentation, again) == Delivery::Delivered, "Race Again request enters the normal operation path");
   control.tick(go + 6'200'000);
   ok &= require(control.state() == SessionLifecycle::Ready && control.proposedRaceSetup() &&
-                control.proposedRaceSetup()->simulatedSession && !control.definition(),
-                "Race Again preserves the armed test boundary without reboot");
+                !control.proposedRaceSetup()->simulatedSession && !control.definition(),
+                "Race Again retires the simulation boundary");
+  ok &= require(!control.simulatedSessionArmed() && control.armSimulatedSession(),
+                "fresh simulation arm required after retirement");
+  control.setRequiredCapabilityAvailable(true);
   Message secondStart = start; secondStart.correlation = 3; secondStart.clientContext = ClientContext::StandaloneTaster;
   ok &= require(bus.publish(taster, secondStart) == Delivery::Delivered, "standalone Taster START enters the same bus without reboot");
   control.tick(go + 6'300'000);
   ok &= require(control.state() == SessionLifecycle::Starting && control.definition() &&
                 control.definition()->simulatedSession(), "second session starts with the same authoritative test boundary");
-  ok &= require(!control.definition()->officialRecordEligible(),
+  ok &= require(control.definition() && !control.definition()->officialRecordEligible(),
                 "simulated standalone Taster session remains frozen outside official records");
 
   std::cout << (ok ? "Simulated racing journey PASS\n" : "Simulated racing journey FAIL\n");

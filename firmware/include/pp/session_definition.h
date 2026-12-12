@@ -2,6 +2,9 @@
 #include "core.h"
 #include <new>
 
+#ifdef PP_DRAG_ENGINEERING
+#include "drag_run.h"
+#endif
 namespace pp {
 #if defined(ARDUINO)
 constexpr bool DefaultOfficialRecordEligibility = false;
@@ -33,6 +36,9 @@ struct ProposedRaceSetup {
   // and a separate finish identity to that same entry, never a second MUG.
   InputIdentity stageFinish{};
   StageSlot stageSlot{};
+#endif
+#ifdef PP_DRAG_ENGINEERING
+  DragTree dragTree=DragTree::Sportsman;
 #endif
   ProposedRaceEntry entries[PP_MAX_ENTRIES]{};
   uint8_t activeLanes=1;
@@ -97,6 +103,18 @@ inline bool valid(const ProposedRaceSetup& original) {
     return valid(common);
   }
 #endif
+#ifdef PP_DRAG_ENGINEERING
+  if (s.mode==SessionMode::Drag) {
+    if (!s.simulatedSession || s.activeLanes!=1 || s.lapTarget || s.durationMinutes ||
+        s.entries[0].startFinish.input!=InputModule::simulatedDetectorIdentity(0) ||
+        s.secondStartFinish.input!=InputModule::simulatedDetectorIdentity(1) ||
+        s.dragTree>DragTree::Pro || !s.redIntervalUs || s.redIntervalUs>INT64_MAX/3) return false;
+    auto common=s;
+    common.mode=SessionMode::LapRace;
+    common.lapTarget=1;
+    return valid(common);
+  }
+#endif
    if (!s.activeLanes || s.activeLanes>PP_MAX_ENTRIES ||
        (s.mode==SessionMode::LapRace && !s.lapTarget) ||
        (s.mode==SessionMode::Endurance && (s.durationMinutes<1 || s.durationMinutes>999)) ||
@@ -138,6 +156,10 @@ inline bool requiredDetectorCapabilitiesHealthy(const ProposedRaceSetup& origina
   if (setup.mode==SessionMode::TimedStage && !setup.lapTarget &&
       !detectorCapabilityHealthy(provider,setup.stageFinish)) return false;
 #endif
+#ifdef PP_DRAG_ENGINEERING
+  if (setup.mode==SessionMode::Drag &&
+      !detectorCapabilityHealthy(provider,setup.secondStartFinish.input)) return false;
+#endif
   if (!setup.activeLanes || setup.activeLanes > PP_MAX_ENTRIES) return false;
   for (uint8_t requiredIndex = 0; requiredIndex < setup.activeLanes; ++requiredIndex) {
     if (!detectorCapabilityHealthy(provider, setup.entries[requiredIndex].startFinish.input)) return false;
@@ -155,6 +177,9 @@ public:
 #ifdef PP_TIMED_STAGE_ENGINEERING
     stageFinish_=s.stageFinish;
     stageSlot_=s.stageSlot;
+#endif
+#ifdef PP_DRAG_ENGINEERING
+    tree_=s.dragTree; dragFinish_=s.secondStartFinish.input;
 #endif
     redLightCount_=s.redLightCount; startSignal_=s.startSignal; startTiming_=s.startTiming; redIntervalUs_=s.redIntervalUs;
     fixedFinalDelayUs_=s.fixedFinalDelayUs; falseStartCapability_=s.falseStartCapability; falseStartPolicy_=s.falseStartPolicy;
@@ -184,12 +209,20 @@ public:
   const StageSlot& stageSlot() const { return stageSlot_; }
   InputIdentity stageFinish() const { return stageFinish_; }
 #endif
+#ifdef PP_DRAG_ENGINEERING
+  DragTree dragTree() const { return tree_; }
+  InputIdentity dragFinish() const { return dragFinish_; }
+#endif
   bool simulatedSession()const{return simulatedSession_;}
   bool officialRecordEligible()const{return officialRecordEligible_;}
 private:
 #ifdef PP_TIMED_STAGE_ENGINEERING
   InputIdentity stageFinish_{};
   StageSlot stageSlot_{};
+#endif
+#ifdef PP_DRAG_ENGINEERING
+  DragTree tree_=DragTree::Sportsman;
+  InputIdentity dragFinish_{};
 #endif
   SessionInputRole roles_[PP_MAX_ENTRIES]{}; RaceEntryDefinition entries_[PP_MAX_ENTRIES]{};
   uint32_t sessionId_=0; uint8_t count_=1; uint32_t lapTarget_=0; uint16_t durationMinutes_=0; LapFinishBehaviour finish_=LapFinishBehaviour::Immediate; bool simulatedSession_=false,officialRecordEligible_=DefaultOfficialRecordEligibility; SessionMode mode_=SessionMode::LapRace;
@@ -202,6 +235,10 @@ inline bool requiredDetectorCapabilitiesHealthy(const SessionDefinition& definit
 #ifdef PP_TIMED_STAGE_ENGINEERING
   if (definition.mode()==SessionMode::TimedStage && !definition.lapTarget() &&
       !detectorCapabilityHealthy(provider,definition.stageFinish())) return false;
+#endif
+#ifdef PP_DRAG_ENGINEERING
+  if (definition.mode()==SessionMode::Drag &&
+      !detectorCapabilityHealthy(provider,definition.dragFinish())) return false;
 #endif
   for (uint8_t i = 0; i < definition.entryCount(); ++i) {
     if (!detectorCapabilityHealthy(provider, definition.role(i).input)) return false;
