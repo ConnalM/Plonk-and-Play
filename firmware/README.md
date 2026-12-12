@@ -285,3 +285,7 @@ The engineering Browser refreshes controller snapshots on compact presentation e
 ### Engineering History boundary
 
 The current History codec rejects unsupported modes before writing a payload. Wire IDs 4 and 5 require dedicated scoring fields and remain outside the readable v3/v4 contract. No stored format or eligibility changes. Run acceptance/persistent_storage/foundation_test.cpp with both engineering flags and again without either. The MODE case checks that a rejected append leaves the previous Endurance result readable. The combined controller test seeds writable History and track record slots and requires zero additional writes through four simulated finishes and retirements.
+
+### Engineering Browser journey
+
+From the repository root run `node acceptance/stage15/engineering_browser_journey.cjs` with Playwright and Chromium. It loads the generated firmware page, intercepts HTTP and checks the Director path through Rally Loop and Sportsman Drag. It verifies the simulated result, the two-step retirement request, return to setup, disabled START after retirement and external re-arm before Drag. The fixture supplies detector readiness. Use engineering_browser_test.cpp for actual controller passage admission and combined_racing_test.cpp for writable storage isolation. Hardware, network timing and official records remain outside this Browser witness.

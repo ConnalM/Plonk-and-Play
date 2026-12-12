@@ -532,6 +532,8 @@ History guard 198db26 (both flags, same profiles and partitions) uses 1,286,944 
 
 Browser contract correction 2936ee8 (same engineering comparison profiles) uses 1,286,928 Core bytes and 1,390,336 integrated Taster bytes, each down 16 from 198db26. Free per slot is 5,266,672 (80.36%) and 5,163,264 (78.79%). Static DRAM remains 111,764 and 127,996. Pinned IDF images unavailable. Local Chromium 156 with Playwright 1.62.1 passed the unchanged B2 suite including rejected draft save and successful retry. Local S2 and C1 gates passed.
 
+Browser journey e11e57b adds 320 bytes per image vs 2936ee8. Core comparison uses 1,287,248 bytes with 5,266,352 (80.36%) free. Integrated Taster test uses 1,390,656 with 5,162,944 (78.78%) free. Static DRAM remains 111,764 and 127,996. Embedded page with intercepted HTTP passed simulated setup, run, results and retirement. Real device transport and pinned IDF builds remain open.
+
 Static DRAM growth warrants checking runtime margins. No separate static PSRAM payload identified in ELF (.ext_ram.dummy is mapping space). Dal to check heap minima, PSRAM, stack, timing and watchdog under concurrent racing, Browser, display and storage load at the next physical witness. AntyG review pending.
 
 
