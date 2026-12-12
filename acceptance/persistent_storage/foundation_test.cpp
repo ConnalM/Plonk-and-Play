@@ -47,6 +47,25 @@ static RaceEngineModule::CompletedRaceResult sampleResult(){
 }
 
 int main(){
+  {
+    MemoryHistoryBackend backend;
+    VersionedHistoryStore history(backend);
+    auto race=sampleResult();
+    uint32_t sequence=0;
+    auto append=[&] { return history.append(reinterpret_cast<const uint8_t*>(&race),sizeof race,sequence); };
+    bool ok=append();
+    // Wire IDs 4 and 5 must also fail closed when engineering flags are off.
+    for(unsigned id : {0u,4u,5u,255u}) {
+      race.mode=static_cast<SessionMode>(id);
+      sequence=99;
+      if(append() || sequence || backend.appendCalls!=1 || backend.count()!=1) ok=false;
+    }
+    RaceEngineModule::CompletedRaceResult restored{};
+    size_t length=0;
+    check("MODE",ok && history.loadNewest(0,reinterpret_cast<uint8_t*>(&restored),sizeof restored,length,sequence)
+          && restored.mode==SessionMode::Endurance && sequence==1,
+          "Unsupported modes never publish or displace readable circuit History");
+  }
   const auto original=sampleResult();uint8_t encoded[VersionedResultCodec::MaxBytes]{};size_t encodedLength=0;bool encodedOk=VersionedResultCodec::encode(original,encoded,sizeof(encoded),encodedLength);RaceEngineModule::CompletedRaceResult decoded{};bool decodedOk=encodedOk&&VersionedResultCodec::decode(encoded,encodedLength,decoded)&&decoded.entries[0].recordCount==original.entries[0].recordCount&&decoded.entries[1].detail.records[2].lapNumber==3;check("PSF.2",decodedOk,"versioned_codec_roundtrip=1");
   auto stopAtZero=original;stopAtZero.behaviour=LapFinishBehaviour::Immediate;stopAtZero.overtime=false;stopAtZero.expiryTime=60000000;stopAtZero.finishTime=60000000;RaceEngineModule::CompletedRaceResult stopDecoded{};uint8_t stopBytes[VersionedResultCodec::MaxBytes]{};size_t stopLength=0;bool stopRoundTrip=VersionedResultCodec::encode(stopAtZero,stopBytes,sizeof(stopBytes),stopLength)&&VersionedResultCodec::decode(stopBytes,stopLength,stopDecoded)&&stopDecoded.behaviour==LapFinishBehaviour::Immediate&&stopDecoded.expiryTime==60000000;check("PSF.4",stopRoundTrip,"endurance_stop_at_zero_reconstruct=1");
   auto finishCurrent=original;finishCurrent.behaviour=LapFinishBehaviour::CompleteCurrentLap;RaceEngineModule::CompletedRaceResult finishDecoded{};uint8_t finishBytes[VersionedResultCodec::MaxBytes]{};size_t finishLength=0;bool finishRoundTrip=VersionedResultCodec::encode(finishCurrent,finishBytes,sizeof(finishBytes),finishLength)&&VersionedResultCodec::decode(finishBytes,finishLength,finishDecoded)&&finishDecoded.behaviour==LapFinishBehaviour::CompleteCurrentLap&&finishDecoded.overtime&&finishDecoded.entries[0].classifiedLaps==4;check("PSF.5",finishRoundTrip,"endurance_finish_current_lap_reconstruct=1");
