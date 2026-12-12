@@ -2,15 +2,45 @@
 #define PP_DRAG_ENGINEERING 1
 #include "engineering_rig.h"
 
+#include <map>
+#include <vector>
+
+struct WritableStore final : Store {
+  std::map<unsigned,std::vector<uint8_t>> slots;
+  unsigned writes=0;
+  bool available() const override { return true; }
+  bool read(unsigned id,uint8_t* out,size_t n) override {
+    auto it=slots.find(id);
+    if(it==slots.end() || it->second.size()!=n)return false;
+    memcpy(out,it->second.data(),n);
+    return true;
+  }
+  bool write(unsigned id,const uint8_t* data,size_t n) override {
+    ++writes;
+    slots[id].assign(data,data+n);
+    return true;
+  }
+};
+
 int main() {
-  Rig r;
+  WritableStore storage;
+  SlotHistoryStore history(storage);
+  SlotTrackRecordStore records(storage);
+  uint32_t sequence=0;
+  const uint8_t marker[]={1,2,3};
+  assert(history.append(marker,sizeof marker,sequence));
+  assert(records.observe(1,20*second));
+  const auto writes=storage.writes;
+  Rig r(&history,&records);
   auto& engine=r.c.engine;
   auto& control=r.c.control;
   auto retire=[&](SessionOperation operation) {
     assert(control.state()==SessionLifecycle::Finished);
     assert(!engine.recordsEligible() && !engine.historyEligible());
-    assert(!r.history.count() && !r.records.trackRecord());
+    assert(r.history.count()==1 && r.records.trackRecord()==20*second);
+    assert(r.records.lanePb(1)==20*second && storage.writes==writes);
     r.request(clockUs,Type::SessionOperationRequest,operation);
+    assert(storage.writes==writes);
     assert(!r.c.session.current() && !control.simulatedSessionArmed());
     assert(!engine.completedResult().sealed && !engine.stageAttempt().sealed && !engine.dragRun().sealed);
     assert(r.detectors.staging()==DetectorProvider::Staging::Approach);

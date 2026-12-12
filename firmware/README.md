@@ -281,3 +281,7 @@ The paired PP_TIMED_STAGE_ENGINEERING and PP_DRAG_ENGINEERING flags opt both pee
 Run `acceptance/stage15/engineering_aux_test.cpp` like the combined test. The host witness checks a red-light finish, a settled Loop, disabled Taster actions, schema rejection and a display payload round trip. The default `acceptance/stage14c/taster_link_display_test.cpp` also needs `-lcrypto`. Full layout, physical touch and reconnect qualification remain outstanding.
 
 The engineering Browser refreshes controller snapshots on compact presentation events during Rally, Drag and staging. The Taster fixture and serial triggers share simulated passage admission, including Ready staging and early launch.
+
+### Engineering History boundary
+
+The current History codec rejects unsupported modes before writing a payload. Wire IDs 4 and 5 require dedicated scoring fields and remain outside the readable v3/v4 contract. No stored format or eligibility changes. Run acceptance/persistent_storage/foundation_test.cpp with both engineering flags and again without either. The MODE case checks that a rejected append leaves the previous Endurance result readable. The combined controller test seeds writable History and track record slots and requires zero additional writes through four simulated finishes and retirements.

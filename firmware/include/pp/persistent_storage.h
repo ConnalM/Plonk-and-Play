@@ -10,6 +10,12 @@ namespace pp {
 // Stable wire/storage schema. This is deliberately independent of C++ object
 // layout and remains separate from CompletedRaceResult::formatVersion.
 class VersionedResultCodec {
+  // Keep both directions on the same wire contract until a new schema
+  // can represent stage and drag results without losing their scoring data.
+  static constexpr bool supportedMode(uint8_t mode) {
+    return mode>=static_cast<uint8_t>(SessionMode::LapRace) &&
+           mode<=static_cast<uint8_t>(SessionMode::Endurance);
+  }
 public:
   static constexpr uint32_t Magic = 0x50534631u; // PSF1
   static constexpr uint16_t Version = 4;
@@ -24,6 +30,8 @@ public:
   static bool encode(const RaceEngineModule::CompletedRaceResult& value,
                      uint8_t* out, size_t capacity, size_t& length,
                      const DetailSource* source=nullptr) {
+    length=0;
+    if(!supportedMode(static_cast<uint8_t>(value.mode)))return false;
     Writer w(out, capacity);
     w.u32(Magic); w.u16(Version); w.u16(0); size_t lengthOffset=w.position(); w.u32(0);
     w.u16(value.formatVersion);
@@ -80,7 +88,7 @@ public:
     const bool legacyResult=(version==2&&resultVersion==2);
     if(resultVersion!=RaceEngineModule::ResultFormatVersion&&!legacyResult)return false;
     RaceEngineModule::clearResult(out);out.formatVersion=RaceEngineModule::ResultFormatVersion;out.sealed=flags&1u;out.valid=flags&2u;out.deadHeat=flags&4u;out.fastestLapTied=flags&8u;out.overtime=flags&16u;
-    if(mode<static_cast<uint8_t>(SessionMode::LapRace)||mode>static_cast<uint8_t>(SessionMode::Endurance)||behaviour>static_cast<uint8_t>(LapFinishBehaviour::CompleteCurrentLap))return false;
+    if(!supportedMode(mode)||behaviour>static_cast<uint8_t>(LapFinishBehaviour::CompleteCurrentLap))return false;
     out.mode=static_cast<SessionMode>(mode);out.behaviour=static_cast<LapFinishBehaviour>(behaviour);out.entryCount=count;out.durationMinutes=duration;out.lapTarget=lapTarget;
     uint32_t unused32=0;if(!r.u64(out.winningTime)||!r.u64(out.finishTime)||!r.u64(out.expiryTime)||!r.u64(out.durationUs)||!r.u64(out.fastestLap)||!r.u32(out.fastestEntryId)||!r.u32(unused32))return false;
     for(uint8_t i=0;i<count;++i){auto&e=out.entries[i];uint8_t entryFlags=0,lane=0,legacyCount=0;uint32_t recordCount=0;if(!r.u32(e.raceEntryId)||!r.u32(e.mugId)||!r.u32(e.laps)||!r.u32(e.classifiedLaps)||!r.u32(e.rank)||!r.u32(e.lapsBehind)||!r.u32(e.lapPenalty)||!r.u8(lane)||!r.u8(entryFlags))return false;if(version==2){uint8_t pad=0;if(!r.u8(legacyCount)||!r.u8(pad))return false;recordCount=legacyCount;}else if(!r.u32(recordCount))return false;if(version==Version){uint16_t nameLength=0;if(!r.u16(nameLength)||nameLength>MugNameMaxBytes||!r.take(reinterpret_cast<uint8_t*>(e.mugName),MugNameMaxBytes))return false;e.mugName[nameLength]='\0';}else{copyMugName(e.mugName,nullptr,e.mugId);}if(!r.u64(e.completionTime)||!r.u64(e.bestLap))return false;e.lane=lane;e.tied=entryFlags&1u;e.completed=entryFlags&2u;e.detailComplete=version==2?true:((entryFlags&4u)!=0);e.recordCount=0;if(!e.detail.prepare(recordCount,PP_REHYDRATED_DETAIL_BUDGET_BYTES))return false;for(uint32_t j=0;j<recordCount;++j){RaceEngineModule::LapRecord lap{};uint8_t valid=0;uint8_t pad8=0;uint16_t pad16=0;if(!r.u32(lap.lapNumber)||!r.u64(lap.startTime)||!r.u64(lap.finishTime)||!r.u64(lap.lapTime)||!r.u64(lap.racingFinishTime)||!r.u8(valid)||!r.u8(pad8)||!r.u16(pad16))return false;lap.valid=valid!=0;if(!e.detail.append(lap))return false;}if(e.detail.recordCount!=recordCount)return false;e.records=e.detail.records;e.recordCount=e.detail.recordCount;}
@@ -101,6 +109,7 @@ class VersionedHistoryStore final : public HistoryStore {
 public:
   explicit VersionedHistoryStore(HistoryStore& backend):backend_(backend){}
   bool append(const uint8_t*bytes,size_t length,uint32_t&sequence) override {
+    sequence=0;
     if(!bytes||length!=sizeof(RaceEngineModule::CompletedRaceResult))return false;
     auto* encoded=static_cast<uint8_t*>(malloc(VersionedResultCodec::MaxBytes));if(!encoded)return false;size_t encodedLength=0;
     const bool encodedOk=VersionedResultCodec::encode(*reinterpret_cast<const RaceEngineModule::CompletedRaceResult*>(bytes),encoded,VersionedResultCodec::MaxBytes,encodedLength);
