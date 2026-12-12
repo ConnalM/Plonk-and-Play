@@ -45,6 +45,9 @@ enum class SessionMode : uint8_t { None=0, LapRace=1, OpenPractice=2, Endurance=
 #ifdef PP_TIMED_STAGE_ENGINEERING
   , TimedStage=4
 #endif
+#ifdef PP_DRAG_ENGINEERING
+  , Drag=5
+#endif
 };
 // Numeric values through DiagnosticProbe are the accepted Stage 7 compatibility baseline.
 // Stage 14C appends EnduranceExpired; earlier values remain stable.
@@ -97,6 +100,9 @@ struct Message {
   uint16_t source = 0; // Set by bus, never trusted from a caller.
 #ifdef PP_TIMED_STAGE_ENGINEERING
   Time countdownAt = 0;
+#endif
+#ifdef PP_DRAG_ENGINEERING
+  Time treeStart=0;
 #endif
   Time relevantTime = 0;
   uint32_t correlation = 0;
@@ -465,6 +471,12 @@ public:
     }
     return false;
   }
+#ifdef PP_DRAG_ENGINEERING
+  bool stableBlocked() const { return !armed_; }
+  bool confirmedClear(Time now) const {
+    return armed_ && !sourceActive_ && now>=stableSince_ && now-stableSince_>=ClearStableUs;
+  }
+#endif
   InputIdentity identity() const { return identity_; }
 private:
   InputIdentity identity_;
@@ -495,6 +507,12 @@ public:
   virtual ~DetectorProvider() = default;
   virtual uint8_t detectorCount() const = 0;
   virtual bool sample(uint8_t index, Time sampleTime, Time& triggerTime) = 0;
+#ifdef PP_DRAG_ENGINEERING
+  enum class Staging { Approach, RollBack, Ready };
+  virtual Staging staging() const { return Staging::Approach; }
+  virtual bool stagedClear() const { return false; }
+  virtual void resetStaging() {}
+#endif
   virtual DetectorStatus status(uint8_t index) const = 0;
   // Test/simulation providers may expose a source stimulus seam. Physical
   // providers leave it as a no-op; it is never part of the event contract.
@@ -519,8 +537,27 @@ public:
   uint8_t detectorCount() const override { return static_cast<uint8_t>(MaxDetectors); }
   bool sample(uint8_t index, Time sampleTime, Time& triggerTime) override {
     if (index>=MaxDetectors || !statuses_[index].healthy()) return false;
-    return detectors_[index].sample(sources_[index],sampleTime,triggerTime);
+    const bool triggered=detectors_[index].sample(sources_[index],sampleTime,triggerTime);
+#ifdef PP_DRAG_ENGINEERING
+    if (index==0) {
+      lastSample_=sampleTime;
+      if (triggered) staged_=true;
+    }
+#endif
+    return triggered;
   }
+#ifdef PP_DRAG_ENGINEERING
+  Staging staging() const override {
+    if (!staged_ || !statuses_[0].healthy()) return Staging::Approach;
+    return detectors_[0].stableBlocked() ? Staging::RollBack : Staging::Ready;
+  }
+  // Never start while an edge is waiting for debounce. Only stable
+  // transitions change the displayed staging state.
+  bool stagedClear() const override {
+    return staging()==Staging::Ready && !sources_[0] && detectors_[0].confirmedClear(lastSample_);
+  }
+  void resetStaging() override { staged_=false; }
+#endif
   DetectorStatus status(uint8_t index) const override {
     return index<MaxDetectors ? statuses_[index] : DetectorStatus{};
   }
@@ -528,12 +565,18 @@ public:
   void setAvailable(uint8_t index, bool available) {
     if (index>=MaxDetectors) return;
     auto& s=statuses_[index];
+#ifdef PP_DRAG_ENGINEERING
+    if (!available && index==0) resetStaging();
+#endif
     s.availability=available?DetectorAvailability::Available:DetectorAvailability::Missing;
     if (!available) { s.health=DetectorHealth::Unknown; return; }
     refreshHealth(index);
   }
   void setFault(uint8_t index, bool fault) {
     if (index>=MaxDetectors) return;
+#ifdef PP_DRAG_ENGINEERING
+    if (fault && index==0) resetStaging();
+#endif
     faults_[index]=fault;
     refreshHealth(index);
   }
@@ -553,6 +596,10 @@ private:
     else if (s.availability!=DetectorAvailability::Available) s.health=DetectorHealth::Unknown;
     else s.health=faults_[index]?DetectorHealth::Fault:DetectorHealth::Healthy;
   }
+#ifdef PP_DRAG_ENGINEERING
+  Time lastSample_=0;
+  bool staged_=false;
+#endif
   SimulatedDetector detectors_[MaxDetectors]{};
   bool sources_[MaxDetectors]{};
   bool faults_[MaxDetectors]{};

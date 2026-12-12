@@ -253,3 +253,17 @@ StageSlot freezes the stage and attempt numbers and one sanction at start. Warni
 The host witness uses TimedStageEvent with a single controller across sessions. It requests the next MUG/stage/attempt, starts the engineering proposal and submits the settled engine before EndRace. A Director may replace only a DNF under a retry-enabled card. The scorer rejects duplicate sessions and requires a fallback. It compares complete tables only, uses competition ranks, and keeps excluded MUGs eligible for subsequent starts. The host bounds of four MUGs, four stages and four attempts per card are engineering limits only.
 
 Best Run uses the slowest of the valid **selected** adjusted best runs for that stage. Discarded runs never set the DNF time. With runs of 30 and 50 seconds and a 10-second DNF penalty, an all-DNF rival scores 40 seconds. All Runs replaces each failed attempt using the slowest valid adjusted attempt plus that penalty. With no valid completion use the configured fixed fallback. A completed event has no durable storage. The host harness supplies route and sanction settings for each session. Director UI, cross-session configuration locking, full result details, independent review and physical acceptance remain open.
+
+### Basic Drag engineering witness (V1 §5.1a)
+
+Run from the repository root with
+`g++ -std=c++17 -Wall -Wextra -Werror -I firmware/include acceptance/stage15/drag_test.cpp -o /tmp/pp-drag && /tmp/pp-drag`.
+Only this single-translation-unit host witness enables PP_DRAG_ENGINEERING. The shared controller samples the simulated provider through InputModule. Sensor 1 must register a stable block and rollback to stable clear before Director START. A pending edge inhibits START. A stable reblock before the tree requires rollback again. Sensor 2 is the finish for the same MUG.
+
+Sportsman sequences three amber indications. Pro shows them together. The test supplies a 500 ms interval for deterministic simulation only. RaceEngineModule uses recognised event times for signed reaction (start minus GO) and ET (finish minus start), including red-light finishes. Input settlement precedes sealing. EndRace retires the run and requires a fresh staging cycle. No lap result or official record is created.
+
+This checkpoint excludes customer controls, physical sensors, configurable product intervals, speed, replay/setup UI, persistent results and auxiliary presentation.
+
+### Combined controller checkpoint
+
+Run `g++ -std=c++17 -Wall -Wextra -Werror -I firmware/include acceptance/stage15/combined_racing_test.cpp -o /tmp/combined && /tmp/combined` at the repository root. The test opts into both flags, runs circuit, Loop, Drag and circuit again without recreating the controller, and checks retirement, settlement, no simulated records and fresh staging. Neither flag is enabled by default. This incorporates the Drag revision e6bf21a0926949a4af5cd308d75bfbf9445d1496 on corrected Timed Stage 9ea9d9fbaff8262555e6ea6aa21a8ed86c4fd80f. Independent integration review pending.
