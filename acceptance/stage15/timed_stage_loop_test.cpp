@@ -1,0 +1,144 @@
+#define PP_TIMED_STAGE_ENGINEERING 1
+#include "pp/core_runtime_contract.h"
+#include "pp/core_runtime_wiring.h"
+#include "pp/controller_cycle.h"
+#include <cassert>
+#include <cstdio>
+
+using namespace pp;
+using namespace pp::core_runtime;
+static Time clockUs;
+uint64_t pp::systemTime() { return clockUs; }
+constexpr Time second=1000000;
+
+struct Rig : StartAuthority, TrackConfigurationPersistence {
+  bool authorizesStart(uint64_t owner) const override { return owner==7; }
+  bool hasController() const override { return true; }
+  bool save(const TrackConfiguration&) override { assert(false); return false; }
+  Bus bus;
+  RuntimeEndpoints e{bus.attach(Role::Lifecycle),bus.attach(Role::Memory),bus.attach(Role::Input),
+                     bus.attach(Role::RaceControl),bus.attach(Role::RaceEngine),bus.attach(Role::Presentation)};
+  SimulatedDetectorProvider detectors;
+  UnavailableHistoryStore history;
+  UnavailableTrackRecordStore records;
+  Controller c{bus,e.raceControl,e.raceEngine,history,records,detectors,*this,nullptr,nullptr,nullptr};
+  InputModule input{bus,e.input,detectors};
+  ProposedRaceSetup setup{};
+  Rig() {
+    clockUs=0;
+    assert(subscribeRuntime(bus,e));
+    c.control.setControllerStartAuthority(e.presentation,*this);
+    setup.mode=SessionMode::TimedStage;
+    setup.startFinish={InputModule::simulatedDetectorIdentity(),1,InputRole::StartFinish};
+    setup.selectedMugId=1;
+    setup.lapTarget=1;
+    setup.startTiming=0;
+    setup.falseStartCapability=true;
+    setup.falseStartPolicy=1;
+    setup.simulatedSession=true;
+  }
+  void step(Time t) {
+    assert(t>=clockUs);
+    clockUs=t;
+    advanceController(c.control,input,c.engine);
+    Message m;
+    while(bus.receive(e.presentation,m)) {}
+  }
+  void request(Time t,Type type,SessionOperation op=SessionOperation::Pause,int confirm=1) {
+    Message m{};
+    m.type=type; m.operation=op; m.probe=confirm;
+    m.clientContext=ClientContext::RaceDirectorSmug;
+    m.controlOwner=7; m.sessionMode=SessionMode::None;
+    m.correlation=42;
+    assert(bus.publish(e.presentation,m)==Delivery::Delivered);
+    step(t);
+  }
+  void start(Time t=5*second) {
+    c.control.setProposedRaceSetup(setup);
+    c.control.setRequiredCapabilityAvailable(true);
+    request(t,Type::StartRequest);
+  }
+  void cross(Time t,int channel=0,Time lag=0) {
+    input.setSimulatedSource(channel,true);
+    step(t-SimulatedDetector::DetectionStableUs);
+    step(t+lag);
+    input.setSimulatedSource(channel,false);
+  }
+  void clear() {
+    step(clockUs);
+    step(clockUs+SimulatedDetector::ClearStableUs);
+  }
+  const auto& attempt() const { return c.engine.stageAttempt(); }
+};
+
+int main() {
+  {
+    Rig r;
+    r.start();
+    assert(r.c.control.scheduledGo()==10*second);
+    r.step(10*second);
+    assert(!r.attempt().start);
+    r.cross(11*second,1);
+    assert(!r.attempt().start);
+    r.cross(12*second,0,100000);
+    assert(r.attempt().start==12*second);
+    r.input.setSimulatedSource(true);
+    r.step(13*second); // continuously blocked, no second edge
+    assert(!r.attempt().finish);
+    r.input.setSimulatedSource(false);
+    r.clear();
+    r.cross(19*second,0,300000);
+    assert(!r.attempt().sealed && r.attempt().finish==19*second);
+    r.clear();
+    assert(r.attempt().sealed && r.attempt().raw==7*second && r.attempt().adjusted==7*second);
+    assert(r.c.control.state()==SessionLifecycle::Finished);
+    assert(!r.c.engine.recordsEligible() && !r.c.engine.historyEligible() && !r.c.engine.persistencePending());
+    assert(!r.history.count() && !r.records.trackRecord());
+  }
+  {
+    Rig r;
+    r.start();
+    r.cross(10*second-1,0,100);
+    r.clear();
+    assert(r.attempt().warning && !r.attempt().start && r.c.control.state()==SessionLifecycle::Paused);
+    r.request(11*second,Type::SessionOperationRequest,SessionOperation::RestartRace,0);
+    assert(!r.c.control.scheduledGo());
+    r.request(12*second,Type::SessionOperationRequest,SessionOperation::RestartRace);
+    assert(r.c.control.scheduledGo()==17*second);
+    r.cross(17*second);
+    assert(r.attempt().start==17*second);
+    r.clear();
+    r.cross(18*second);
+    r.request(18*second,Type::SessionOperationRequest,SessionOperation::EndRace);
+    assert(!r.c.session.current() && !r.attempt().sealed && !r.attempt().start);
+    r.clear();
+    r.start(19*second);
+    r.cross(24*second);
+    assert(r.attempt().start==24*second && !r.attempt().finish);
+  }
+  {
+    Rig r;
+    r.setup.simulatedSession=false;
+    assert(!valid(r.setup));
+    r.setup.simulatedSession=true;
+    r.detectors.setFault(0,true);
+    r.start();
+    assert(!r.c.session.current());
+  }
+  {
+    Rig r;
+    r.start();
+    r.cross(12*second);
+    r.clear();
+    r.cross(19*second);
+    // A fault from the Input endpoint before settlement must suppress sealing.
+    Message failure{};
+    failure.type=Type::RaceIntegrityFault;
+    failure.integrityReason=RaceIntegrityReason::InputEventDeliveryOverrun;
+    assert(r.bus.publish(r.e.input,failure)==Delivery::Delivered);
+    r.clear();
+    assert(r.c.engine.faulted() && !r.attempt().sealed);
+    assert(r.c.control.state()==SessionLifecycle::Faulted);
+  }
+  puts("Timed Stage Loop PASS");
+}

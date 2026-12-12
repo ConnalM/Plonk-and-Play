@@ -97,6 +97,14 @@ public:
     Time lastLapRaceDuration=0;
     uint32_t lapPenalty=0; LapRecordBuffer detail{}; LapRecord* records=nullptr; uint32_t recordCount=0;
   };
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  struct StageAttempt {
+    uint32_t session=0, mug=0, stage=1, attempt=1;
+    Time start=0, finish=0, raw=0, penalty=0, adjusted=0;
+    bool warning=false, sealed=false;
+  };
+  const StageAttempt& stageAttempt() const { return stage_; }
+#endif
   struct ResultEntry {
     uint32_t raceEntryId=0,mugId=0,laps=0,classifiedLaps=0,rank=0,lapsBehind=0,lapPenalty=0;
     uint8_t lane=0; bool tied=false,completed=false,detailComplete=true; Time completionTime=0,bestLap=0;
@@ -249,7 +257,49 @@ private:
   // operation in place so the loopTask stack does not depend on result
   // retention capacity.
   void clearCompletedResult(){clearResult(result_);historySequence_=0;}
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  StageAttempt stage_{};
+  Time countdownAt_=0;
+  bool warningPending_=false;
+
+  void stageCrossing(const Message& m) {
+    if (faulted_ || stage_.warning || finishReady_ || m.relevantTime<countdownAt_ ||
+        m.input!=definition_->role(0).input) return;
+    if (m.relevantTime<go_) {
+      stage_.warning=warningPending_=true;
+      return;
+    }
+    if (!stage_.start) { stage_.start=m.relevantTime; return; }
+    if (m.relevantTime<=stage_.start) return;
+    candidateF_=stage_.finish=m.relevantTime;
+    winner_=definition_->entry(0).raceEntryId;
+    finishReady_=true;
+  }
+
+  void settleStage() {
+    if (faulted_ || complete_) return;
+    Message fact{};
+    fact.sessionMode=SessionMode::TimedStage;
+    fact.correlation=definition_->sessionId();
+    if (warningPending_) {
+      fact.type=Type::FalseStart;
+      if (bus_.publish(endpoint_,fact)==Delivery::Delivered) warningPending_=false;
+      return;
+    }
+    if (!finishReady_ || !finishSettlementSent_ || !finishSettled_) return;
+    stage_.raw=stage_.finish-stage_.start;
+    stage_.adjusted=stage_.raw;
+    fact.type=Type::CompetitionComplete;
+    fact.relevantTime=stage_.finish;
+    fact.raceEntryId=winner_;
+    if (bus_.publish(endpoint_,fact)==Delivery::Delivered)
+      stage_.sealed=completionPublished_=complete_=true;
+  }
+#endif
   void reset(Time go){
+#ifdef PP_TIMED_STAGE_ENGINEERING
+    stage_={}; countdownAt_=0; warningPending_=false;
+#endif
     // Abort only a previously eligible active stream. A standalone session
     // must not touch official detail storage while its new definition loads.
     if(detailStore_&&historyEligible_)detailStore_->abort();
@@ -270,7 +320,17 @@ private:
     if(usesDetailStore()&&definition_&&(definition_->mode()==SessionMode::LapRace||definition_->mode()==SessionMode::Endurance))detailStore_->begin(definition_->sessionId(),entryCount());
   }
   void synchronise(){if(active_.revision()!=observedRevision_){definition_=active_.current();observedRevision_=active_.revision();if(definition_&&definition_->mode()==SessionMode::OpenPractice)practiceSummary_={};reset(0);}}
-  void scheduled(const Message&m){if(!definition_||!m.relevantTime)return;go_=m.relevantTime;for(uint8_t i=0;i<entryCount();++i){entries_[i].lastCrossing=go_;if(definition_->mode()==SessionMode::Endurance)entries_[i].timingOriginEstablished=true;}}
+  void scheduled(const Message&m){if(!definition_||!m.relevantTime)return;
+#ifdef PP_TIMED_STAGE_ENGINEERING
+    if (definition_->mode()==SessionMode::TimedStage) {
+      if (m.correlation!=definition_->sessionId()) return;
+      countdownAt_=m.countdownAt;
+      stage_={};
+      stage_.session=m.correlation;
+      stage_.mug=definition_->entry(0).mugId;
+    }
+#endif
+    go_=m.relevantTime;for(uint8_t i=0;i<entryCount();++i){entries_[i].lastCrossing=go_;if(definition_->mode()==SessionMode::Endurance)entries_[i].timingOriginEstablished=true;}}
   void enduranceExpired(const Message&m){if(!definition_||definition_->mode()!=SessionMode::Endurance)return;enduranceExpired_=true;expiryTime_=m.relevantTime;for(uint8_t i=0;i<entryCount();++i){if(!entries_[i].timingOriginEstablished||entries_[i].postExpiryCompleted)observed_[i]=true;}if(finishBehaviour_==LapFinishBehaviour::Immediate||finishBehaviour_==LapFinishBehaviour::CompleteFullRaceDistance){candidateF_=expiryTime_;finishReady_=true;}else finishCurrentPending_=true;publishNoticeboardChanged();}
   void operation(const Message&m){
     if(m.operation==SessionOperation::PracticeAgain){practiceSummary_={};return;}
@@ -286,6 +346,9 @@ private:
   void process(){if(!definition_||complete_||faulted_)return;for(uint8_t i=1;i<pendingCount_;++i){Message x=pending_[i];int j=i-1;while(j>=0&&pending_[j].relevantTime>x.relevantTime){pending_[j+1]=pending_[j];--j;}pending_[j+1]=x;}for(uint8_t i=0;i<pendingCount_;++i)interpret(pending_[i]);pendingCount_=0;evaluateFinish();}
   uint8_t indexOf(uint32_t id)const{for(uint8_t i=0;i<entryCount();++i)if(entries_[i].raceEntryId==id)return i;return MaxEntries;}
   void interpret(const Message&m){
+#ifdef PP_TIMED_STAGE_ENGINEERING
+    if (definition_->mode()==SessionMode::TimedStage) { stageCrossing(m); return; }
+#endif
     if(finishReady_&&m.relevantTime>candidateF_)return;
     if(restartScheduled_&&m.relevantTime<restartAt_)return;
     SessionInputRole role;RaceEntryDefinition def;if(!definition_||!definition_->resolve(m.input,role,def)||role.role!=InputRole::StartFinish)return;const uint8_t i=indexOf(def.raceEntryId);if(i>=entryCount())return;EntryState&s=entries_[i];
@@ -349,6 +412,9 @@ private:
   void publishPauseSettlement(){if(!settlementSeen_||settlementPublished_||pendingCount_)return;if(definition_&&definition_->mode()==SessionMode::OpenPractice){for(uint8_t i=0;i<entryCount();++i){entries_[i].waitingForTimingOrigin=true;entries_[i].lastCrossing=0;}}Message m{};m.type=Type::PauseSettled;m.relevantTime=settlementAt_;if(bus_.publish(endpoint_,m)==Delivery::Delivered)settlementPublished_=true;}
   void publishFinishSettlement(){if(!finishReady_||finishSettlementSent_||pendingCount_)return;Message m{};m.type=Type::FinishSettlement;m.relevantTime=candidateF_;if(bus_.publish(endpoint_,m)==Delivery::Delivered)finishSettlementSent_=true;}
   void completeAfterSettlement(){
+#ifdef PP_TIMED_STAGE_ENGINEERING
+    if (definition_ && definition_->mode()==SessionMode::TimedStage) { settleStage(); return; }
+#endif
 #if defined(PP_STAGE6_ACCEPTANCE)
     if(finishReady_&&!completionPublished_&&!finishSettlementSent_){if(!result_.sealed)seal();Message m{};m.type=Type::CompetitionComplete;m.relevantTime=result_.finishTime;m.raceEntryId=winner_;m.probe=deadHeat_?1:0;if(bus_.publish(endpoint_,m)==Delivery::Delivered){completionPublished_=true;complete_=true;}return;}
 #endif

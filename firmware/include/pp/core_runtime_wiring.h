@@ -33,6 +33,9 @@ inline bool subscribeRuntime(Bus& bus, const RuntimeEndpoints& endpoints) {
   add(endpoints.raceControl, Type::SessionOperationRequest);
   add(endpoints.raceControl, Type::PauseSettled);
   add(endpoints.raceControl, Type::RaceIntegrityFault);
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  add(endpoints.raceControl, Type::FalseStart);
+#endif
   add(endpoints.raceControl, Type::CompetitionComplete);
   add(endpoints.raceEngine, Type::InputEvent);
   add(endpoints.raceEngine, Type::GoScheduled);

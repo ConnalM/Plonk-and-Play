@@ -41,7 +41,11 @@ public:
 };
 enum class Role : uint8_t { Lifecycle, Memory, Input, RaceControl, RaceEngine, Output, Presentation, Diagnostics };
 constexpr uint16_t mask(Role r) { return uint16_t(1u << unsigned(r)); }
-enum class SessionMode : uint8_t { None=0, LapRace=1, OpenPractice=2, Endurance=3 };
+enum class SessionMode : uint8_t { None=0, LapRace=1, OpenPractice=2, Endurance=3
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  , TimedStage=4
+#endif
+};
 // Numeric values through DiagnosticProbe are the accepted Stage 7 compatibility baseline.
 // Stage 14C appends EnduranceExpired; earlier values remain stable.
 enum class Type : uint8_t { LoadConfiguration=0, ConfigurationLoaded=1, InputEvent=2, GoScheduled=3, LapCompleted=4, CompetitionComplete=5, NoticeboardChanged=6, DiagnosticProbe=7, StartRequest=8, RequestResult=9, RaceIntegrityFault=10, SessionOperationRequest=11, SessionOperation=12, InputSettlement=13, PauseSettled=14, Paused=15, RestartScheduled=16, Resumed=17, FinishSettlement=18, FinishSettled=19, FalseStart=20, HistoryStored=21, StorageFault=22, EnduranceExpired=23, SetupRequest=24, Count=25 };
@@ -91,6 +95,9 @@ enum class LoadStatus : uint8_t { Remembered, DefaultsMissing, DefaultsInvalid, 
 struct Message {
   Type type = Type::DiagnosticProbe;
   uint16_t source = 0; // Set by bus, never trusted from a caller.
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  Time countdownAt = 0;
+#endif
   Time relevantTime = 0;
   uint32_t correlation = 0;
   uint64_t controlOwner = 0;

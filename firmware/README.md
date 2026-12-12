@@ -231,3 +231,11 @@ passed: it synchronised and displayed authoritative State and LAP_COMPLETED
 Facts through a complete two-lap race to FINISHED, then reconstructed current
 FINISHED State after a Ctrl+F5 reload. Retained automated, human-checkpoint and
 historical gateway evidence are in `acceptance/stage7/`.
+
+### Timed Stage engineering test (V1 §5.1a)
+
+From the repository root run
+`g++ -std=c++17 -Wall -Wextra -Werror -I firmware/include acceptance/stage15/timed_stage_loop_test.cpp -o /tmp/pp-loop && /tmp/pp-loop`.
+Only the host test opts into PP_TIMED_STAGE_ENGINEERING. It runs the shared controller with simulated input and an authorised Director. One MUG, one Loop attempt, one timed lap. GO arms at zero. The next two mapped triggers bound the measured interval. A premature trigger requires repositioning and a Director-confirmed RestartRace for a fresh countdown. EndRace retires the session. The in-memory attempt seals only after input settlement. It cannot create official History, PB or track records.
+
+Outstanding V1 work includes additional geometries, splits, scoring, event management, Browser and auxiliary views, eligible storage and physical qualification. No customer mode is enabled.
