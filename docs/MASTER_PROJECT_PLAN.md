@@ -503,6 +503,32 @@ Evidence: [PR #3](https://github.com/ConnalM/Plonk-and-Play/pull/3), [issue #2](
 
 ### 5.1a Owner-promoted V1 race modes — 21 November 2026
 
+#### Engineering checkpoint · 12 December 2026 · #54
+
+#58 at 9ea9d9f corrects selected Best Run DNF scoring. #60 exercises circuit → Rally → Drag → circuit on one controller with simulated inputs. #61 adds Browser Loop and Sportsman controls. #62 adds read-only engineering display facts. Host tests and S3 links cover engineering integration only. Physical, full UI, official records, interoperability and release gates remain open.
+
+Each generated partition table has two 6,553,600-byte app slots at 0x10000 and 0x650000. Figures in bytes use firmware.bin length and ELF static sections. Deltas compare each target with 33feb3b231081b6278e28256cde3a52209690b37 in the same role. Baseline and normalBase are that revision. Combined is 95f5549, browser is 97ea121 and aux is c4825d9, each with PP_TIMED_STAGE_ENGINEERING and PP_DRAG_ENGINEERING. Off and normal use c4825d9 without either flag.
+
+| Target | Build | App | Δ app | Free per slot | DRAM data + BSS | Δ DRAM | IRAM incl. vectors and padding |
+|---|---|---:|---:|---:|---:|---:|---:|
+| core | baseline | 1277840 | +0 | 5275760 (80.50%) | 107396 | +0 | 81664 |
+| core | combined | 1281120 | +3280 | 5272480 (80.45%) | 111268 | +3872 | 81664 |
+| core | browser | 1286768 | +8928 | 5266832 (80.37%) | 111764 | +4368 | 81664 |
+| core | off | 1279856 | +2016 | 5273744 (80.47%) | 107396 | +0 | 81664 |
+| core | aux | 1286768 | +8928 | 5266832 (80.37%) | 111764 | +4368 | 81664 |
+| core | normalBase | 1272864 | +0 | 5280736 (80.58%) | 107268 | +0 | 81664 |
+| core | normal | 1274800 | +1936 | 5278800 (80.55%) | 107268 | +0 | 81664 |
+| taster | baseline | 1376912 | +0 | 5176688 (78.99%) | 123452 | +0 | 83200 |
+| taster | combined | 1383120 | +6208 | 5170480 (78.90%) | 127388 | +3936 | 83200 |
+| taster | browser | 1388752 | +11840 | 5164848 (78.81%) | 127996 | +4544 | 83200 |
+| taster | off | 1379712 | +2800 | 5173888 (78.95%) | 123452 | +0 | 83200 |
+| taster | aux | 1390192 | +13280 | 5163408 (78.79%) | 127996 | +4544 | 83200 |
+
+PlatformIO espressif32 8.0.0, Arduino, esp32-8048s070. Core comparison links core_runtime_esp32.cpp and system_time.cpp using partitions_16mb.csv, bench MUG trace, two entries, four SSE clients and PP_CORE_ENGINEERING_SIMULATION or PP_S4_PRODUCTION_CORE (normal rows). This isolated comparison cannot certify the pinned ESP-IDF release. Integrated Taster uses stage8bp1s3sd-wp7-physical-racing-test with test key only. Normal signed Taster remains unmeasured.
+
+Static DRAM growth warrants checking runtime margins. No separate static PSRAM payload identified in ELF (.ext_ram.dummy is mapping space). Dal to check heap minima, PSRAM, stack, timing and watchdog under concurrent racing, Browser, display and storage load at the next physical witness. AntyG review pending.
+
+
 **Scope decision:** Timed Stage (Rally/Hill Climb/Sprint) and base single-lane two-sensor Drag are **required for V1**, not post-V1. Owner has no fixed go-live date and accepts the additional implementation, integration and qualification work. Neither design-only sign-off nor simulated prototype tests count as firmware/product acceptance. WP8-02 physical acceptance is closed. Al should assess dependencies and effort before scheduling the approved V21 Browser implementation and the new mode implementation; neither is authorised merely by this status correction. New release gate: both modes must pass complete race-engine, sensor, controller, Browser, auxiliary-display, records/persistence, negative/lifecycle and physical acceptance alongside existing V1 modes.
 
 | V1 requirement / responsible work | Approved baseline and outstanding delivery |
