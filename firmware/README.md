@@ -247,3 +247,9 @@ The same test now covers Loop inter-crossing splits (1–16 laps in this bounded
 #### Attempt sanctions
 
 StageSlot freezes the stage and attempt numbers and one sanction at start. Warning is the default. A configured penalty accumulates across confirmed countdown restarts within the same attempt. A DNF stops immediately and settles without fabricating a finish crossing. The host test checks 72.34 s raw plus two 5 s penalties and a premature DNF.
+
+#### Event scoring checkpoint
+
+The host witness uses TimedStageEvent with a single controller across sessions. It requests the next MUG/stage/attempt, starts the engineering proposal and submits the settled engine before EndRace. A Director may replace only a DNF under a retry-enabled card. The scorer rejects duplicate sessions and requires a fallback. It compares complete tables only, uses competition ranks, and keeps excluded MUGs eligible for subsequent starts. The host bounds of four MUGs, four stages and four attempts per card are engineering limits only.
+
+The scorer returns ComparatorDecision without publishing ranks if the slowest raw and adjusted comparator differ and a slowest-plus DNF needs that value. Owner clarification is required. A completed event has no durable storage. The host harness supplies route and sanction settings for each session. Director UI, cross-session configuration locking, full result details, independent review and physical acceptance remain open.

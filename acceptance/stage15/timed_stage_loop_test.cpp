@@ -1,4 +1,5 @@
 #define PP_TIMED_STAGE_ENGINEERING 1
+#include "pp/timed_stage_event.h"
 #include "pp/core_runtime_contract.h"
 #include "pp/core_runtime_wiring.h"
 #include "pp/controller_cycle.h"
@@ -71,7 +72,97 @@ struct Rig : StartAuthority, TrackConfigurationPersistence {
   const auto& attempt() const { return c.engine.stageAttempt(); }
 };
 
+static void eventTest() {
+  using Event=TimedStageEvent;
+  Event::Plan p{};
+  p.mugs=3; p.stages=2;
+  p.roster[0]=1; p.roster[1]=2; p.roster[2]=3;
+  p.cards[0]={2,true,true,Event::Dnf::Fixed,90*second,0};
+  assert(!Event(p).valid());
+  p.cards[1]={1,false,false,Event::Dnf::Fixed,90*second,0};
+  Event event(p);
+  Event::Place rows[Event::MaxMugs]{};
+  Rig r;
+  auto run=[&](Event& ev,unsigned mug, unsigned stage,unsigned attempt,unsigned duration,bool retry=false) {
+    const auto slot=ev.next();
+    assert(slot.mug==mug && slot.stage==stage && slot.attempt==attempt);
+    r.setup.selectedMugId=mug;
+    r.setup.stageSlot={stage,attempt,duration ? StageSanction::Warning : StageSanction::Dnf,0};
+    r.start(clockUs+second);
+    const Time go=r.c.control.scheduledGo();
+    r.cross(duration ? go : go-second);
+    r.clear();
+    if (duration) {
+      r.cross(go+duration*second);
+      r.clear();
+      assert(!ev.accept(r.c.engine,true));
+    }
+    assert(ev.accept(r.c.engine,retry));
+    assert(!ev.accept(r.c.engine));
+    r.request(clockUs,Type::SessionOperationRequest,SessionOperation::EndRace);
+    assert(!r.c.session.current());
+  };
+  run(event,1,1,1,0,true);
+  run(event,1,1,1,7);
+  run(event,2,1,1,0);
+  run(event,3,1,1,12);
+  run(event,1,1,2,9);
+  run(event,2,1,2,7);
+  run(event,3,1,2,8);
+  assert(event.classify(rows,1)==Event::Status::Classified);
+  assert(rows[0].total==7*second && rows[1].rank==1 && rows[2].rank==3);
+  run(event,1,2,1,5);
+  assert(event.classify(rows)==Event::Status::Pending);
+  run(event,2,2,1,5);
+  run(event,3,2,1,6);
+  assert(event.complete() && event.classify(rows)==Event::Status::Classified);
+  assert(rows[0].total==12*second && rows[0].rank==1 && rows[1].rank==1 && !rows[1].gap);
+  assert(rows[2].rank==3 && rows[2].gap==2*second);
+
+  p.order=Event::Order::MugFirst;
+  p.mugs=2;
+  p.cards[0]={2,true,false,Event::Dnf::SlowestPlus,90*second,5*second};
+  p.cards[1]={2,false,false,Event::Dnf::SlowestPlus,90*second,5*second};
+  Event all(p);
+  for (unsigned i : {1,2}) {
+    run(all,i,1,1,0);
+    run(all,i,1,2,0);
+    run(all,i,2,1,7);
+    run(all,i,2,2,i==1 ? 0 : 8);
+  }
+  assert(all.classify(rows)==Event::Status::Classified);
+  assert(rows[0].total==110*second && rows[1].total==105*second);
+  p.order=Event::Order::Racer;
+  p.cards[0].fallback=Event::Dnf::Exclude;
+  Event exclude(p);
+  for (unsigned s : {1,2})
+    for (unsigned i : {1,2})
+      for (unsigned a : {1,2}) run(exclude,i,s,a,s==1 && i==1 ? 0 : 7);
+  assert(exclude.classify(rows)==Event::Status::Classified);
+  assert(rows[0].excluded && !rows[0].rank && rows[1].rank==1);
+
+  // A penalised comparator makes the unspecified raw/adjusted choice material.
+  p.stages=1;
+  p.cards[0]={1,false,false,Event::Dnf::SlowestPlus,90*second,5*second};
+  Event unresolved(p);
+  r.setup.selectedMugId=1;
+  r.setup.stageSlot={1,1,StageSanction::Penalty,second};
+  r.start(clockUs+second);
+  r.cross(r.c.control.scheduledGo()-second);
+  r.clear();
+  r.request(clockUs,Type::SessionOperationRequest,SessionOperation::RestartRace);
+  r.cross(r.c.control.scheduledGo());
+  r.clear();
+  r.cross(r.attempt().start+7*second);
+  r.clear();
+  assert(unresolved.accept(r.c.engine));
+  r.request(clockUs,Type::SessionOperationRequest,SessionOperation::EndRace);
+  run(unresolved,2,1,1,0);
+  assert(unresolved.classify(rows)==Event::Status::ComparatorDecision && !rows[0].rank);
+}
+
 int main() {
+  eventTest();
   {
     Rig r;
     r.setup.stageSlot={2,3,StageSanction::Penalty,5*second};
