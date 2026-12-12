@@ -239,3 +239,17 @@ From the repository root run
 Only the host test opts into PP_TIMED_STAGE_ENGINEERING. It runs the shared controller with simulated input and an authorised Director. One MUG, one Loop attempt, one timed lap. GO arms at zero. The next two mapped triggers bound the measured interval. A premature trigger requires repositioning and a Director-confirmed RestartRace for a fresh countdown. EndRace retires the session. The in-memory attempt seals only after input settlement. It cannot create official History, PB or track records.
 
 Outstanding V1 work includes additional geometries, splits, scoring, event management, Browser and auxiliary views, eligible storage and physical qualification. No customer mode is enabled.
+
+#### Geometry checkpoint
+
+The same test now covers Loop inter-crossing splits (1–16 laps in this bounded host fixture) and point-to-point with zero laps. Map the actual start identity to entry 0 and the distinct finish to stageFinish. Swap identities to reverse direction. Both must be healthy. Point-to-point emits no lap splits. No track schema changes.
+
+#### Attempt sanctions
+
+StageSlot freezes the stage and attempt numbers and one sanction at start. Warning is the default. A configured penalty accumulates across confirmed countdown restarts within the same attempt. A DNF stops immediately and settles without fabricating a finish crossing. The host test checks 72.34 s raw plus two 5 s penalties and a premature DNF.
+
+#### Event scoring checkpoint
+
+The host witness uses TimedStageEvent with a single controller across sessions. It requests the next MUG/stage/attempt, starts the engineering proposal and submits the settled engine before EndRace. A Director may replace only a DNF under a retry-enabled card. The scorer rejects duplicate sessions and requires a fallback. It compares complete tables only, uses competition ranks, and keeps excluded MUGs eligible for subsequent starts. The host bounds of four MUGs, four stages and four attempts per card are engineering limits only.
+
+Slowest-plus uses the slowest valid adjusted stage finish including sanctions, plus the DNF penalty. With no valid finish it uses the fixed fallback. A completed event has no durable storage. The host harness supplies route and sanction settings for each session. Director UI, cross-session configuration locking, full result details, independent review and physical acceptance remain open.

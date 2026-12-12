@@ -101,7 +101,9 @@ public:
   struct StageAttempt {
     uint32_t session=0, mug=0, stage=1, attempt=1;
     Time start=0, finish=0, raw=0, penalty=0, adjusted=0;
-    bool warning=false, sealed=false;
+    Time splits[StageSplitCapacity]{};
+    uint32_t splitCount=0;
+    bool warning=false, sealed=false, dnf=false;
   };
   const StageAttempt& stageAttempt() const { return stage_; }
 #endif
@@ -259,18 +261,37 @@ private:
   void clearCompletedResult(){clearResult(result_);historySequence_=0;}
 #ifdef PP_TIMED_STAGE_ENGINEERING
   StageAttempt stage_{};
-  Time countdownAt_=0;
+  Time warningAt_=0, countdownAt_=0, lastStageCrossing_=0, splitOrigin_=0;
   bool warningPending_=false;
 
   void stageCrossing(const Message& m) {
     if (faulted_ || stage_.warning || finishReady_ || m.relevantTime<countdownAt_ ||
-        m.input!=definition_->role(0).input) return;
+        m.relevantTime<=lastStageCrossing_) return;
+    const auto target=definition_->lapTarget();
+    const auto start=definition_->role(0).input;
+    const auto expected=(!target && stage_.start) ? definition_->stageFinish() : start;
+    if (m.input!=expected) return;
+    lastStageCrossing_=m.relevantTime;
     if (m.relevantTime<go_) {
+      const auto& slot=definition_->stageSlot();
+      if (slot.sanction==StageSanction::Dnf) {
+        stage_.dnf=finishReady_=true;
+        candidateF_=m.relevantTime;
+        winner_=definition_->entry(0).raceEntryId;
+        return;
+      }
+      if (slot.penaltyUs>UINT64_MAX-stage_.penalty) { faulted_=true; return; }
+      stage_.penalty+=slot.penaltyUs;
+      warningAt_=m.relevantTime;
       stage_.warning=warningPending_=true;
       return;
     }
-    if (!stage_.start) { stage_.start=m.relevantTime; return; }
-    if (m.relevantTime<=stage_.start) return;
+    if (!stage_.start) { splitOrigin_=stage_.start=m.relevantTime; return; }
+    if (target) {
+      stage_.splits[stage_.splitCount++]=m.relevantTime-splitOrigin_;
+      splitOrigin_=m.relevantTime;
+      if (stage_.splitCount<target) return;
+    }
     candidateF_=stage_.finish=m.relevantTime;
     winner_=definition_->entry(0).raceEntryId;
     finishReady_=true;
@@ -283,14 +304,16 @@ private:
     fact.correlation=definition_->sessionId();
     if (warningPending_) {
       fact.type=Type::FalseStart;
+      fact.relevantTime=warningAt_;
       if (bus_.publish(endpoint_,fact)==Delivery::Delivered) warningPending_=false;
       return;
     }
     if (!finishReady_ || !finishSettlementSent_ || !finishSettled_) return;
     stage_.raw=stage_.finish-stage_.start;
-    stage_.adjusted=stage_.raw;
+    if (stage_.raw>UINT64_MAX-stage_.penalty) { faulted_=true; return; }
+    stage_.adjusted=stage_.raw+stage_.penalty;
     fact.type=Type::CompetitionComplete;
-    fact.relevantTime=stage_.finish;
+    fact.relevantTime=candidateF_;
     fact.raceEntryId=winner_;
     if (bus_.publish(endpoint_,fact)==Delivery::Delivered)
       stage_.sealed=completionPublished_=complete_=true;
@@ -298,7 +321,7 @@ private:
 #endif
   void reset(Time go){
 #ifdef PP_TIMED_STAGE_ENGINEERING
-    stage_={}; countdownAt_=0; warningPending_=false;
+    stage_={}; countdownAt_=lastStageCrossing_=splitOrigin_=0; warningPending_=false;
 #endif
     // Abort only a previously eligible active stream. A standalone session
     // must not touch official detail storage while its new definition loads.
@@ -325,7 +348,10 @@ private:
     if (definition_->mode()==SessionMode::TimedStage) {
       if (m.correlation!=definition_->sessionId()) return;
       countdownAt_=m.countdownAt;
-      stage_={};
+      // Repositioning restarts the countdown, never the penalty tally.
+      stage_.warning=false;
+      stage_.stage=definition_->stageSlot().stage;
+      stage_.attempt=definition_->stageSlot().attempt;
       stage_.session=m.correlation;
       stage_.mug=definition_->entry(0).mugId;
     }

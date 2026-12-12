@@ -1915,7 +1915,7 @@ Scoring choices include:
 
 Owner decision (20 November 2026): within the stage, default multiple-attempt ordering is all racers complete attempt 1 before attempt 2, and so on. Advanced may allow a racer to complete all their attempts before the next racer. This is distinct from the event-level Stage order/MUG order choice.
 
-Owner decision (20 November 2026, final sporting review): Best Run takes the fastest valid adjusted time if at least one attempt succeeds; unsuccessful attempts do not disadvantage a racer with a valid run. If every attempt is DNF, apply the configured DNF scoring rule. Where slowest completed time plus penalty has no completed comparator, use a predetermined fixed DNF fallback time, configured in setup.
+Owner decision (20 November 2026, final sporting review): Best Run takes the fastest valid adjusted time if at least one attempt succeeds; unsuccessful attempts do not disadvantage a racer with a valid run. If every attempt is DNF, apply the configured DNF scoring rule. Where slowest valid adjusted stage time (including accrued penalties) plus penalty has no completed comparator, use a predetermined fixed DNF fallback time, configured in setup.
 
 A Drop Worst option is not required unless a real product need emerges.
 
@@ -1938,7 +1938,7 @@ Hill Climb is not currently specified as a fake technically distinct timing mode
 DNF scoring is configurable and may include:
 
 - fixed DNF time;
-- slowest completed time + configurable penalty;
+- slowest valid adjusted stage time (including accrued penalties) plus the configured DNF penalty. Owner decision, 12 December 2026. A 30 s finish with 5 s in sanctions and a 10 s DNF penalty gives 45 s. Without a valid completion use the configured fixed DNF time.
 - exclude from overall classification;
 - retry stage.
 

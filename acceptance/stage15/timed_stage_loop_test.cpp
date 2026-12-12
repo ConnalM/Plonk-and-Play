@@ -1,4 +1,5 @@
 #define PP_TIMED_STAGE_ENGINEERING 1
+#include "pp/timed_stage_event.h"
 #include "pp/core_runtime_contract.h"
 #include "pp/core_runtime_wiring.h"
 #include "pp/controller_cycle.h"
@@ -71,7 +72,165 @@ struct Rig : StartAuthority, TrackConfigurationPersistence {
   const auto& attempt() const { return c.engine.stageAttempt(); }
 };
 
+static void eventTest() {
+  using Event=TimedStageEvent;
+  Event::Plan p{};
+  p.mugs=3; p.stages=2;
+  p.roster[0]=1; p.roster[1]=2; p.roster[2]=3;
+  p.cards[0]={2,true,true,Event::Dnf::Fixed,90*second,0};
+  assert(!Event(p).valid());
+  p.cards[1]={1,false,false,Event::Dnf::Fixed,90*second,0};
+  Event event(p);
+  Event::Place rows[Event::MaxMugs]{};
+  Rig r;
+  auto run=[&](Event& ev,unsigned mug, unsigned stage,unsigned attempt,unsigned duration,bool retry=false) {
+    const auto slot=ev.next();
+    assert(slot.mug==mug && slot.stage==stage && slot.attempt==attempt);
+    r.setup.selectedMugId=mug;
+    r.setup.stageSlot={stage,attempt,duration ? StageSanction::Warning : StageSanction::Dnf,0};
+    r.start(clockUs+second);
+    const Time go=r.c.control.scheduledGo();
+    r.cross(duration ? go : go-second);
+    r.clear();
+    if (duration) {
+      r.cross(go+duration*second);
+      r.clear();
+      assert(!ev.accept(r.c.engine,true));
+    }
+    assert(ev.accept(r.c.engine,retry));
+    assert(!ev.accept(r.c.engine));
+    r.request(clockUs,Type::SessionOperationRequest,SessionOperation::EndRace);
+    assert(!r.c.session.current());
+  };
+  run(event,1,1,1,0,true);
+  run(event,1,1,1,7);
+  run(event,2,1,1,0);
+  run(event,3,1,1,12);
+  run(event,1,1,2,9);
+  run(event,2,1,2,7);
+  run(event,3,1,2,8);
+  assert(event.classify(rows,1)==Event::Status::Classified);
+  assert(rows[0].total==7*second && rows[1].rank==1 && rows[2].rank==3);
+  run(event,1,2,1,5);
+  assert(event.classify(rows)==Event::Status::Pending);
+  run(event,2,2,1,5);
+  run(event,3,2,1,6);
+  assert(event.complete() && event.classify(rows)==Event::Status::Classified);
+  assert(rows[0].total==12*second && rows[0].rank==1 && rows[1].rank==1 && !rows[1].gap);
+  assert(rows[2].rank==3 && rows[2].gap==2*second);
+
+  p.order=Event::Order::MugFirst;
+  p.mugs=2;
+  p.cards[0]={2,true,false,Event::Dnf::SlowestPlus,90*second,5*second};
+  p.cards[1]={2,false,false,Event::Dnf::SlowestPlus,90*second,5*second};
+  Event all(p);
+  for (unsigned i : {1,2}) {
+    run(all,i,1,1,0);
+    run(all,i,1,2,0);
+    run(all,i,2,1,7);
+    run(all,i,2,2,i==1 ? 0 : 8);
+  }
+  assert(all.classify(rows)==Event::Status::Classified);
+  assert(rows[0].total==110*second && rows[1].total==105*second);
+  p.order=Event::Order::Racer;
+  p.cards[0].fallback=Event::Dnf::Exclude;
+  Event exclude(p);
+  for (unsigned s : {1,2})
+    for (unsigned i : {1,2})
+      for (unsigned a : {1,2}) run(exclude,i,s,a,s==1 && i==1 ? 0 : 7);
+  assert(exclude.classify(rows)==Event::Status::Classified);
+  assert(rows[0].excluded && !rows[0].rank && rows[1].rank==1);
+
+  // Owner example: 30 s raw + 5 s sanctions + 10 s DNF penalty.
+  p.stages=1;
+  p.cards[0]={1,false,false,Event::Dnf::SlowestPlus,90*second,10*second};
+  Event adjustedEvent(p);
+  r.setup.selectedMugId=1;
+  r.setup.stageSlot={1,1,StageSanction::Penalty,5*second};
+  r.start(clockUs+second);
+  r.cross(r.c.control.scheduledGo()-second);
+  r.clear();
+  r.request(clockUs,Type::SessionOperationRequest,SessionOperation::RestartRace);
+  r.cross(r.c.control.scheduledGo());
+  r.clear();
+  r.cross(r.attempt().start+30*second);
+  r.clear();
+  assert(adjustedEvent.accept(r.c.engine));
+  r.request(clockUs,Type::SessionOperationRequest,SessionOperation::EndRace);
+  run(adjustedEvent,2,1,1,0);
+  assert(adjustedEvent.classify(rows)==Event::Status::Classified);
+  assert(rows[0].total==35*second && rows[1].total==45*second && rows[1].rank==2);
+}
+
 int main() {
+  eventTest();
+  {
+    Rig r;
+    r.setup.stageSlot={2,3,StageSanction::Penalty,5*second};
+    r.start();
+    for (Time t : {9,14}) {
+      r.cross(t*second);
+      r.clear();
+      assert(r.attempt().warning && !r.attempt().start);
+      r.request((t+1)*second,Type::SessionOperationRequest,SessionOperation::RestartRace);
+    }
+    r.cross(21*second);
+    r.clear();
+    r.cross(93*second+340000);
+    r.clear();
+    const auto& a=r.attempt();
+    assert(a.sealed && a.stage==2 && a.attempt==3 && a.penalty==10*second);
+    assert(a.raw==72340000 && a.adjusted==82340000);
+  }
+  {
+    Rig r;
+    r.setup.stageSlot.sanction=StageSanction::Dnf;
+    r.start();
+    r.cross(9*second);
+    r.clear();
+    assert(r.attempt().dnf && r.attempt().sealed && !r.attempt().start);
+    assert(r.c.control.state()==SessionLifecycle::Finished);
+  }
+  {
+    Rig r;
+    r.setup.lapTarget=StageSplitCapacity+1;
+    assert(!valid(r.setup));
+    r.setup.lapTarget=3;
+    r.start();
+    for (Time t : {12,14,17,21}) {
+      r.cross(t*second);
+      r.clear();
+      assert(r.attempt().sealed==(t==21));
+    }
+    const auto& a=r.attempt();
+    assert(a.raw==9*second && a.splitCount==3);
+    assert(a.splits[0]==2*second && a.splits[1]==3*second && a.splits[2]==4*second);
+  }
+  for (int from : {0,1}) {
+    Rig r;
+    const int to=1-from;
+    r.setup.lapTarget=0;
+    r.setup.startFinish.input=InputModule::simulatedDetectorIdentity(from);
+    r.setup.stageFinish=r.setup.startFinish.input;
+    assert(!valid(r.setup));
+    r.setup.stageFinish=InputModule::simulatedDetectorIdentity(to);
+    r.detectors.setFault(to,true);
+    r.start();
+    assert(!r.c.session.current());
+    r.detectors.setFault(to,false);
+    r.start();
+    r.cross(11*second,to);
+    r.clear();
+    assert(!r.attempt().start);
+    r.cross(12*second,from);
+    r.clear();
+    r.cross(14*second,from);
+    r.clear();
+    assert(!r.attempt().finish);
+    r.cross(19*second,to);
+    r.clear();
+    assert(r.attempt().sealed && !r.attempt().splitCount && r.attempt().raw==7*second);
+  }
   {
     Rig r;
     r.start();
