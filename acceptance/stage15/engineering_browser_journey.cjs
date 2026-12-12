@@ -32,13 +32,21 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
     Object.assign(state,{lifecycle:'RACING',sessionMode:p.mode,simulatedSession:true,lapTarget:p.lapTarget,
      run:{launched:1,elapsedUs:1000000,reactionUs:120000,penaltyUs:0,lastSplitUs:0,splits:0}});
    }
-   if(path==='/request/end-race/confirm'){state=ready();p.proposalRevision++}
+   if(path==='/request/end-race/confirm'){state=ready();p.proposalRevision++;p.startable=false;
+    for(const option of p.supportedModes)option.available=option.mode==='LAP_RACE';}
    if(path.startsWith('/request/')){posts.push(path);return json({accepted:true},202)}
    return json({});
   });
   await page.goto('http://pp.test/');
   await page.click('#change');
   for(const mode of modes.slice(1)){
+   if(mode==='DRAG'){
+    // An external ARM and stage clearance are controller facts, never Browser commands.
+    assert.ok(await page.isDisabled('[data-m="DRAG"]'));
+    p.proposalRevision++;p.startable=true;
+    for(const option of p.supportedModes)option.available=true;
+    await page.evaluate(()=>window.poll('reconnect'));
+   }
    await page.click('[data-m="'+mode+'"]');
    await page.waitForFunction(m=>P.mode===m&&!setupRunning,mode);
    await page.click('#back');
@@ -56,6 +64,7 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    assert.match(result,mode==='DRAG'?/ET 7.000 s/:/Adjusted 7.000 s/);
    await page.click('#leaveRun');
    await page.locator('#fields').waitFor();
+   assert.ok(await page.isDisabled('#start'));
    assert.doesNotMatch(await page.locator('body').innerText(),/7\.000 s/);
   }
   assert.deepEqual(posts,Array(2).fill(['/request/setup','/request/start','/request/end-race','/request/end-race/confirm']).flat());
