@@ -80,12 +80,16 @@ public:
     for (unsigned s=stage ? stage-1 : 0;s<(stage ? stage : plan_.stages);++s) {
       const auto& c=plan_.cards[s];
       Time slowAdjusted=0;
-      for (unsigned i=0;i<plan_.mugs;++i)
+      for (unsigned i=0;i<plan_.mugs;++i) {
+        Time selected=0;
         for (unsigned j=0;j<c.attempts;++j) {
           const auto& r=runs_[s][i][j];
           if (r.dnf) continue;
-          if (r.adjusted>slowAdjusted) slowAdjusted=r.adjusted;
+          if (!selected || (c.best ? r.adjusted<selected : r.adjusted>selected))
+            selected=r.adjusted;
         }
+        if (selected>slowAdjusted) slowAdjusted=selected;
+      }
       for (unsigned i=0;i<plan_.mugs;++i) {
         Time subtotal=0;
         unsigned failures=0;

@@ -1935,6 +1935,8 @@ Hill Climb is not currently specified as a fake technically distinct timing mode
 <a id="race-modes-product-spec--54-dnf-handling"></a>
 ##### 5.4 DNF handling
 
+Best Run uses the slowest of the valid **selected** adjusted best runs for that stage. Discarded runs never set the DNF time. With runs of 30 and 50 seconds and a 10-second DNF penalty, an all-DNF rival scores 40 seconds. All Runs replaces each failed attempt using the slowest valid adjusted attempt plus that penalty. With no valid completion use the configured fixed fallback.
+
 DNF scoring is configurable and may include:
 
 - fixed DNF time;

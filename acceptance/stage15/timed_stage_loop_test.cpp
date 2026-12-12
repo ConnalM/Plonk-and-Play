@@ -141,6 +141,18 @@ static void eventTest() {
   assert(exclude.classify(rows)==Event::Status::Classified);
   assert(rows[0].excluded && !rows[0].rank && rows[1].rank==1);
 
+  p.stages=1;
+  for (bool best : {true,false}) {
+    p.cards[0]={2,best,false,Event::Dnf::SlowestPlus,90*second,10*second};
+    Event scoring(p);
+    run(scoring,1,1,1,30);
+    run(scoring,1,1,2,50);
+    run(scoring,2,1,1,0);
+    run(scoring,2,1,2,0);
+    assert(scoring.classify(rows)==Event::Status::Classified);
+    assert(rows[0].total==(best ? 30 : 80)*second);
+    assert(rows[1].total==(best ? 40 : 120)*second);
+  }
   // Owner example: 30 s raw + 5 s sanctions + 10 s DNF penalty.
   p.stages=1;
   p.cards[0]={1,false,false,Event::Dnf::SlowestPlus,90*second,10*second};
