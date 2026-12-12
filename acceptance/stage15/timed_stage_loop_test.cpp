@@ -141,24 +141,25 @@ static void eventTest() {
   assert(exclude.classify(rows)==Event::Status::Classified);
   assert(rows[0].excluded && !rows[0].rank && rows[1].rank==1);
 
-  // A penalised comparator makes the unspecified raw/adjusted choice material.
+  // Owner example: 30 s raw + 5 s sanctions + 10 s DNF penalty.
   p.stages=1;
-  p.cards[0]={1,false,false,Event::Dnf::SlowestPlus,90*second,5*second};
-  Event unresolved(p);
+  p.cards[0]={1,false,false,Event::Dnf::SlowestPlus,90*second,10*second};
+  Event adjustedEvent(p);
   r.setup.selectedMugId=1;
-  r.setup.stageSlot={1,1,StageSanction::Penalty,second};
+  r.setup.stageSlot={1,1,StageSanction::Penalty,5*second};
   r.start(clockUs+second);
   r.cross(r.c.control.scheduledGo()-second);
   r.clear();
   r.request(clockUs,Type::SessionOperationRequest,SessionOperation::RestartRace);
   r.cross(r.c.control.scheduledGo());
   r.clear();
-  r.cross(r.attempt().start+7*second);
+  r.cross(r.attempt().start+30*second);
   r.clear();
-  assert(unresolved.accept(r.c.engine));
+  assert(adjustedEvent.accept(r.c.engine));
   r.request(clockUs,Type::SessionOperationRequest,SessionOperation::EndRace);
-  run(unresolved,2,1,1,0);
-  assert(unresolved.classify(rows)==Event::Status::ComparatorDecision && !rows[0].rank);
+  run(adjustedEvent,2,1,1,0);
+  assert(adjustedEvent.classify(rows)==Event::Status::Classified);
+  assert(rows[0].total==35*second && rows[1].total==45*second && rows[1].rank==2);
 }
 
 int main() {

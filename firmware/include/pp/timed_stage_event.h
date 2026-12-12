@@ -28,7 +28,7 @@ public:
     Time total=0, gap=0;
     unsigned rank=0;
   };
-  enum class Status { Pending, Classified, ComparatorDecision, Overflow };
+  enum class Status { Pending, Classified, Overflow };
   struct Slot { uint32_t mug=0, stage=0, attempt=0; };
 
   explicit TimedStageEvent(const Plan& p): plan_(p) {
@@ -64,7 +64,7 @@ public:
         (retry && (!a.dnf || !plan_.cards[stage_].allowRetry))) return false;
     lastSession_=a.session;
     if (retry) return true;
-    runs_[stage_][mug_][attempt_]={a.raw,a.adjusted,a.dnf};
+    runs_[stage_][mug_][attempt_]={a.adjusted,a.dnf};
     advance();
     return true;
   }
@@ -79,12 +79,11 @@ public:
     Place scores[MaxMugs]{};
     for (unsigned s=stage ? stage-1 : 0;s<(stage ? stage : plan_.stages);++s) {
       const auto& c=plan_.cards[s];
-      Time slowRaw=0, slowAdjusted=0;
+      Time slowAdjusted=0;
       for (unsigned i=0;i<plan_.mugs;++i)
         for (unsigned j=0;j<c.attempts;++j) {
           const auto& r=runs_[s][i][j];
           if (r.dnf) continue;
-          if (r.raw>slowRaw) slowRaw=r.raw;
           if (r.adjusted>slowAdjusted) slowAdjusted=r.adjusted;
         }
       for (unsigned i=0;i<plan_.mugs;++i) {
@@ -101,10 +100,8 @@ public:
         if (failures && c.fallback==Dnf::Exclude) scores[i].excluded=true;
         else if (failures) {
           Time substitute=c.fixed;
-          if (c.fallback==Dnf::SlowestPlus && slowRaw) {
-            // Frozen text does not specify raw vs adjusted comparator.
-            if (slowRaw!=slowAdjusted) return Status::ComparatorDecision;
-            substitute=slowRaw;
+          if (c.fallback==Dnf::SlowestPlus && slowAdjusted) {
+            substitute=slowAdjusted;
             if (!add(substitute,c.extra)) return Status::Overflow;
           }
           for (unsigned j=0;j<failures;++j)
@@ -131,7 +128,7 @@ public:
   }
 
 private:
-  struct Run { Time raw=0, adjusted=0; bool dnf=false; };
+  struct Run { Time adjusted=0; bool dnf=false; };
   const Plan plan_;
   Run runs_[MaxStages][MaxMugs][MaxAttempts]{};
   unsigned mug_=0, stage_=0, attempt_=0;
