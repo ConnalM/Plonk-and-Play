@@ -101,6 +101,8 @@ public:
   struct StageAttempt {
     uint32_t session=0, mug=0, stage=1, attempt=1;
     Time start=0, finish=0, raw=0, penalty=0, adjusted=0;
+    Time splits[StageSplitCapacity]{};
+    uint32_t splitCount=0;
     bool warning=false, sealed=false;
   };
   const StageAttempt& stageAttempt() const { return stage_; }
@@ -259,18 +261,27 @@ private:
   void clearCompletedResult(){clearResult(result_);historySequence_=0;}
 #ifdef PP_TIMED_STAGE_ENGINEERING
   StageAttempt stage_{};
-  Time countdownAt_=0;
+  Time countdownAt_=0, lastStageCrossing_=0, splitOrigin_=0;
   bool warningPending_=false;
 
   void stageCrossing(const Message& m) {
     if (faulted_ || stage_.warning || finishReady_ || m.relevantTime<countdownAt_ ||
-        m.input!=definition_->role(0).input) return;
+        m.relevantTime<=lastStageCrossing_) return;
+    const auto target=definition_->lapTarget();
+    const auto start=definition_->role(0).input;
+    const auto expected=(!target && stage_.start) ? definition_->stageFinish() : start;
+    if (m.input!=expected) return;
+    lastStageCrossing_=m.relevantTime;
     if (m.relevantTime<go_) {
       stage_.warning=warningPending_=true;
       return;
     }
-    if (!stage_.start) { stage_.start=m.relevantTime; return; }
-    if (m.relevantTime<=stage_.start) return;
+    if (!stage_.start) { splitOrigin_=stage_.start=m.relevantTime; return; }
+    if (target) {
+      stage_.splits[stage_.splitCount++]=m.relevantTime-splitOrigin_;
+      splitOrigin_=m.relevantTime;
+      if (stage_.splitCount<target) return;
+    }
     candidateF_=stage_.finish=m.relevantTime;
     winner_=definition_->entry(0).raceEntryId;
     finishReady_=true;
@@ -298,7 +309,7 @@ private:
 #endif
   void reset(Time go){
 #ifdef PP_TIMED_STAGE_ENGINEERING
-    stage_={}; countdownAt_=0; warningPending_=false;
+    stage_={}; countdownAt_=lastStageCrossing_=splitOrigin_=0; warningPending_=false;
 #endif
     // Abort only a previously eligible active stream. A standalone session
     // must not touch official detail storage while its new definition loads.

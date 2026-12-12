@@ -239,3 +239,7 @@ From the repository root run
 Only the host test opts into PP_TIMED_STAGE_ENGINEERING. It runs the shared controller with simulated input and an authorised Director. One MUG, one Loop attempt, one timed lap. GO arms at zero. The next two mapped triggers bound the measured interval. A premature trigger requires repositioning and a Director-confirmed RestartRace for a fresh countdown. EndRace retires the session. The in-memory attempt seals only after input settlement. It cannot create official History, PB or track records.
 
 Outstanding V1 work includes additional geometries, splits, scoring, event management, Browser and auxiliary views, eligible storage and physical qualification. No customer mode is enabled.
+
+#### Geometry checkpoint
+
+The same test now covers Loop inter-crossing splits (1–16 laps in this bounded host fixture) and point-to-point with zero laps. Map the actual start identity to entry 0 and the distinct finish to stageFinish. Swap identities to reverse direction. Both must be healthy. Point-to-point emits no lap splits. No track schema changes.

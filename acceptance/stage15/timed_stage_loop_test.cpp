@@ -74,6 +74,46 @@ struct Rig : StartAuthority, TrackConfigurationPersistence {
 int main() {
   {
     Rig r;
+    r.setup.lapTarget=StageSplitCapacity+1;
+    assert(!valid(r.setup));
+    r.setup.lapTarget=3;
+    r.start();
+    for (Time t : {12,14,17,21}) {
+      r.cross(t*second);
+      r.clear();
+      assert(r.attempt().sealed==(t==21));
+    }
+    const auto& a=r.attempt();
+    assert(a.raw==9*second && a.splitCount==3);
+    assert(a.splits[0]==2*second && a.splits[1]==3*second && a.splits[2]==4*second);
+  }
+  for (int from : {0,1}) {
+    Rig r;
+    const int to=1-from;
+    r.setup.lapTarget=0;
+    r.setup.startFinish.input=InputModule::simulatedDetectorIdentity(from);
+    r.setup.stageFinish=r.setup.startFinish.input;
+    assert(!valid(r.setup));
+    r.setup.stageFinish=InputModule::simulatedDetectorIdentity(to);
+    r.detectors.setFault(to,true);
+    r.start();
+    assert(!r.c.session.current());
+    r.detectors.setFault(to,false);
+    r.start();
+    r.cross(11*second,to);
+    r.clear();
+    assert(!r.attempt().start);
+    r.cross(12*second,from);
+    r.clear();
+    r.cross(14*second,from);
+    r.clear();
+    assert(!r.attempt().finish);
+    r.cross(19*second,to);
+    r.clear();
+    assert(r.attempt().sealed && !r.attempt().splitCount && r.attempt().raw==7*second);
+  }
+  {
+    Rig r;
     r.start();
     assert(r.c.control.scheduledGo()==10*second);
     r.step(10*second);
