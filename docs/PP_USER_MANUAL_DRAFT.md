@@ -202,6 +202,8 @@ If a Browser closes or loses its connection, P&P itself continues to control rac
 
 ### 6.5 Timed Stage (Rally / Hill Climb / Sprint) — V1 release chapter pending
 
+Best Run uses the slowest of the valid **selected** adjusted best runs for that stage. Discarded runs never set the DNF time. With runs of 30 and 50 seconds and a 10-second DNF penalty, an all-DNF rival scores 40 seconds. All Runs replaces each failed attempt using the slowest valid adjusted attempt plus that penalty. With no valid completion use the configured fixed fallback.
+
 Timed Stage is a required V1 racing mode. Its approved design supports ordered stages/attempts, split timing where configured, false-start rules, Director-controlled retry/DNF and stage/event classifications. **Editorial checkpoint:** verify all operation against the implemented firmware and the approved [Timed Stage design/manual](https://github.com/ConnalM/Plonk-and-Play/blob/d3f46e8a56e134e11388e6127d957283259167af/design/smugland/PP_Timed_Stage_manual.md) before writing customer button-by-button instructions. Do not present illustrative prototype timing as official results.
 
 ### 6.6 Drag — V1 release chapter pending

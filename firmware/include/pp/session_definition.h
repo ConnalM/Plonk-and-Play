@@ -17,7 +17,23 @@ struct RaceEntryDefinition {
 };
 struct ProposedRaceEntry { SessionInputRole startFinish{InputIdentity{},0,InputRole::StartFinish}; uint32_t mugId=0; char mugName[MugNameMaxBytes+1]{}; };
 
+#ifdef PP_TIMED_STAGE_ENGINEERING
+// Engineering capacity only. No release limit is implied.
+constexpr uint32_t StageSplitCapacity=16;
+enum class StageSanction { Warning, Penalty, Dnf };
+struct StageSlot {
+  uint32_t stage=1, attempt=1;
+  StageSanction sanction=StageSanction::Warning;
+  Time penaltyUs=0;
+};
+#endif
 struct ProposedRaceSetup {
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  // Zero means Loop. A point-to-point route binds its start to entry 0
+  // and a separate finish identity to that same entry, never a second MUG.
+  InputIdentity stageFinish{};
+  StageSlot stageSlot{};
+#endif
   ProposedRaceEntry entries[PP_MAX_ENTRIES]{};
   uint8_t activeLanes=1;
   uint32_t lapTarget=0;
@@ -63,12 +79,21 @@ inline bool valid(const ProposedRaceSetup& original) {
   const ProposedRaceSetup s=normalised(original);
 #ifdef PP_TIMED_STAGE_ENGINEERING
   if (s.mode == SessionMode::TimedStage) {
-    if (!s.simulatedSession || s.activeLanes != 1 || s.lapTarget != 1 ||
+    if (!s.simulatedSession || s.activeLanes != 1 || s.lapTarget > StageSplitCapacity ||
         s.durationMinutes || s.finish != LapFinishBehaviour::Immediate ||
         !s.falseStartCapability || s.falseStartPolicy != 1) return false;
+    const auto& slot=s.stageSlot;
+    if (!slot.stage || !slot.attempt ||
+        (slot.sanction==StageSanction::Penalty)!=(slot.penaltyUs!=0) ||
+        slot.sanction>StageSanction::Dnf) return false;
+    if (!s.lapTarget) {
+      if (!s.stageFinish.device || !s.stageFinish.capability ||
+          s.stageFinish==s.entries[0].startFinish.input) return false;
+    } else if (s.stageFinish!=InputIdentity{}) return false;
     // Apply the ordinary one-entry identity and start configuration checks.
     auto common = s;
     common.mode = SessionMode::LapRace;
+    common.lapTarget=1;
     return valid(common);
   }
 #endif
@@ -109,6 +134,10 @@ inline bool detectorCapabilityHealthy(const DetectorProvider& provider, InputIde
 inline bool requiredDetectorCapabilitiesHealthy(const ProposedRaceSetup& original,
                                                 const DetectorProvider& provider) {
   const ProposedRaceSetup setup = normalised(original);
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  if (setup.mode==SessionMode::TimedStage && !setup.lapTarget &&
+      !detectorCapabilityHealthy(provider,setup.stageFinish)) return false;
+#endif
   if (!setup.activeLanes || setup.activeLanes > PP_MAX_ENTRIES) return false;
   for (uint8_t requiredIndex = 0; requiredIndex < setup.activeLanes; ++requiredIndex) {
     if (!detectorCapabilityHealthy(provider, setup.entries[requiredIndex].startFinish.input)) return false;
@@ -123,6 +152,10 @@ public:
   }
   SessionDefinition(const ProposedRaceSetup& original,uint32_t session,uint32_t firstId,bool officialRecordEligible=DefaultOfficialRecordEligibility):sessionId_(session),lapTarget_(original.lapTarget),durationMinutes_(original.durationMinutes),finish_(original.finish),simulatedSession_(original.simulatedSession),officialRecordEligible_(officialRecordEligible),mode_(original.mode) {
     const ProposedRaceSetup s=normalised(original); count_=s.activeLanes;
+#ifdef PP_TIMED_STAGE_ENGINEERING
+    stageFinish_=s.stageFinish;
+    stageSlot_=s.stageSlot;
+#endif
     redLightCount_=s.redLightCount; startSignal_=s.startSignal; startTiming_=s.startTiming; redIntervalUs_=s.redIntervalUs;
     fixedFinalDelayUs_=s.fixedFinalDelayUs; falseStartCapability_=s.falseStartCapability; falseStartPolicy_=s.falseStartPolicy;
     for(uint8_t i=0;i<count_;++i){ roles_[i]=s.entries[i].startFinish; entries_[i]=RaceEntryDefinition{firstId+uint32_t(i),s.entries[i].mugId,s.entries[i].startFinish.lane}; copyMugName(entries_[i].mugName,s.entries[i].mugName,entries_[i].mugId); }
@@ -147,9 +180,17 @@ public:
   Time fixedFinalDelayUs()const{return fixedFinalDelayUs_;}
   bool falseStartCapability()const{return falseStartCapability_;}
   uint8_t falseStartPolicy()const{return falseStartPolicy_;}
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  const StageSlot& stageSlot() const { return stageSlot_; }
+  InputIdentity stageFinish() const { return stageFinish_; }
+#endif
   bool simulatedSession()const{return simulatedSession_;}
   bool officialRecordEligible()const{return officialRecordEligible_;}
 private:
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  InputIdentity stageFinish_{};
+  StageSlot stageSlot_{};
+#endif
   SessionInputRole roles_[PP_MAX_ENTRIES]{}; RaceEntryDefinition entries_[PP_MAX_ENTRIES]{};
   uint32_t sessionId_=0; uint8_t count_=1; uint32_t lapTarget_=0; uint16_t durationMinutes_=0; LapFinishBehaviour finish_=LapFinishBehaviour::Immediate; bool simulatedSession_=false,officialRecordEligible_=DefaultOfficialRecordEligibility; SessionMode mode_=SessionMode::LapRace;
   uint8_t redLightCount_=5,startSignal_=0,startTiming_=2,falseStartPolicy_=0;
@@ -158,6 +199,10 @@ private:
 
 inline bool requiredDetectorCapabilitiesHealthy(const SessionDefinition& definition,
                                                 const DetectorProvider& provider) {
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  if (definition.mode()==SessionMode::TimedStage && !definition.lapTarget() &&
+      !detectorCapabilityHealthy(provider,definition.stageFinish())) return false;
+#endif
   for (uint8_t i = 0; i < definition.entryCount(); ++i) {
     if (!detectorCapabilityHealthy(provider, definition.role(i).input)) return false;
   }
