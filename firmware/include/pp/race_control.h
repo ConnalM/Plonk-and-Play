@@ -81,6 +81,10 @@ public:
       else if(event.type==Type::SessionOperationRequest) handleOperation(event,now);
       else if(event.type==Type::SetupRequest) handleSetup(event);
       else if(event.type==Type::PauseSettled){pauseSettled_=true;settledAt_=event.relevantTime;changed();}
+#ifdef PP_DRAG_ENGINEERING
+      else if(event.type==Type::CompetitionComplete && event.sessionMode==SessionMode::Drag &&
+              (mode()!=SessionMode::Drag || event.correlation!=definition_->sessionId())) continue;
+#endif
       else if(event.type==Type::CompetitionComplete){if(state_!=SessionLifecycle::Faulted){state_=SessionLifecycle::Finished;restartMethod_=RestartMethod::None;scheduledRestart_=0;startFinishDisplay(now);changed();}}
       else if(event.type==Type::RaceIntegrityFault){integrityFaulted_=true;integrityReason_=event.integrityReason;state_=SessionLifecycle::Faulted;restartMethod_=RestartMethod::None;scheduledRestart_=0;changed();}
     }
@@ -263,11 +267,24 @@ private:
     Time scheduledGo=0, delay=0;
     if(!calculateStartSchedule(now,scheduledGo,delay))return false;
     Message scheduled{};scheduled.type=Type::GoScheduled;scheduled.relevantTime=scheduledGo;
+#ifdef PP_DRAG_ENGINEERING
+    if (mode()==SessionMode::Drag) {
+      scheduled.treeStart=now;
+      scheduled.correlation=definition_->sessionId();
+    }
+#endif
     if(bus_.publish(endpoint_,scheduled)!=Delivery::Delivered)return false;
     go_=scheduledGo; finalDelay_=delay; goPresentationUntil_=0; state_=SessionLifecycle::Starting; changed();return true;
   }
   bool calculateStartSchedule(Time now,Time& scheduledGo,Time& delay)const{
     if(!definition_)return false;
+#ifdef PP_DRAG_ENGINEERING
+    if (mode()==SessionMode::Drag) {
+      delay=definition_->redIntervalUs()*(definition_->dragTree()==DragTree::Pro ? 1 : 3);
+      scheduledGo=now+delay;
+      return scheduledGo>now;
+    }
+#endif
 #if defined(PP_STAGE8_ACCEPTANCE) || defined(PP_STAGE9_ACCEPTANCE) || defined(PP_STAGE9_DEMO) || defined(PP_STAGE10_ACCEPTANCE) || defined(PP_STAGE10_DEMO) || defined(PP_STAGE11_ACCEPTANCE) || defined(PP_STAGE11_DEMO) || defined(PP_STAGE12_ACCEPTANCE) || defined(PP_STAGE12_DEMO)
     scheduledGo=now+StartLeadUs; delay=StartLeadUs;
 #else
@@ -306,6 +323,19 @@ private:
     const bool fixtureControl=false;
 #endif
     if(!tasterControl&&!controllerControl&&!fixtureControl){reject(request.correlation,RequestRejection::PermissionDenied);return;}
+#ifdef PP_DRAG_ENGINEERING
+    if (mode()==SessionMode::Drag) {
+      if (!controllerControl || request.probe!=1 || request.operation!=SessionOperation::EndRace ||
+          state_==SessionLifecycle::Faulted) {
+        reject(request.correlation,RequestRejection::LifecycleNotAbandonable); return;
+      }
+      detectorProvider_->resetStaging();
+      retireSession();
+      go_=goPresentationUntil_=0;
+      finishDisplayActive_=false;
+      changed(); result(request.correlation,RequestResult::Accepted); return;
+    }
+#endif
     if(request.operation==SessionOperation::ClearHistory||request.operation==SessionOperation::ClearLane1Records||request.operation==SessionOperation::ClearLane2Records||request.operation==SessionOperation::ClearTrackRecord||request.operation==SessionOperation::ClearAllRecords){
       if(request.probe!=1){reject(request.correlation,RequestRejection::ConfirmationRequired);return;}
       bool cleared=false;
@@ -496,13 +526,24 @@ private:
     if(remoteExecuting_ && setup_->mode==SessionMode::LapRace && setup_->lapTarget>999) {
       reject(request.correlation,RequestRejection::InvalidRaceSetup);return;
     }
+#ifdef PP_DRAG_ENGINEERING
+    if (setup_->mode==SessionMode::Drag &&
+        (!controllerStart || !controllerAuthority_ || !detectorProvider_ ||
+         !detectorProvider_->stagedClear() ||
+         !requiredDetectorCapabilitiesHealthy(*setup_,*detectorProvider_))) {
+      reject(request.correlation,RequestRejection::RequiredCapabilityUnavailable); return;
+    }
+#endif
     ProposedRaceSetup requested=*setup_;
     if (!freezeMugNames(requested)) {
       reject(request.correlation, RequestRejection::InvalidRaceSetup);
       return;
     }
     const uint32_t sessionId=nextSessionId_,firstEntryId=nextRaceEntryId_;
-    const bool officialRecordEligible=controllerStart;
+    bool officialRecordEligible=controllerStart;
+#ifdef PP_DRAG_ENGINEERING
+    if (requested.mode==SessionMode::Drag) officialRecordEligible=false;
+#endif
     if(!active_.commit(requested,sessionId,firstEntryId,officialRecordEligible)){reject(request.correlation,RequestRejection::SessionDefinitionUnavailable);return;}
     ++nextSessionId_;nextRaceEntryId_+=requested.activeLanes;
     definition_=active_.current(); practiceSummaryPending_=false;

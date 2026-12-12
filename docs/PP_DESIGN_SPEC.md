@@ -2030,7 +2030,7 @@ The base display presents reaction and ET to **0.01 s**. Internal timing may be 
 <a id="race-modes-product-spec--64-false-start"></a>
 ##### 6.4 False start
 
-Triggering the Start sensor before GO is a false start.
+After the start procedure begins, triggering the Start sensor before GO is a false start. A reblock before the procedure begins returns the car to ROLL BACK.
 
 The run may continue so ET is still recorded. Reaction time may therefore be negative.
 

@@ -97,6 +97,9 @@ public:
     Time lastLapRaceDuration=0;
     uint32_t lapPenalty=0; LapRecordBuffer detail{}; LapRecord* records=nullptr; uint32_t recordCount=0;
   };
+#ifdef PP_DRAG_ENGINEERING
+  const DragRun& dragRun() const { return drag_; }
+#endif
   struct ResultEntry {
     uint32_t raceEntryId=0,mugId=0,laps=0,classifiedLaps=0,rank=0,lapsBehind=0,lapPenalty=0;
     uint8_t lane=0; bool tied=false,completed=false,detailComplete=true; Time completionTime=0,bestLap=0;
@@ -249,7 +252,13 @@ private:
   // operation in place so the loopTask stack does not depend on result
   // retention capacity.
   void clearCompletedResult(){clearResult(result_);historySequence_=0;}
+#ifdef PP_DRAG_ENGINEERING
+  DragRun drag_{};
+#endif
   void reset(Time go){
+#ifdef PP_DRAG_ENGINEERING
+    drag_={};
+#endif
     // Abort only a previously eligible active stream. A standalone session
     // must not touch official detail storage while its new definition loads.
     if(detailStore_&&historyEligible_)detailStore_->abort();
@@ -270,7 +279,16 @@ private:
     if(usesDetailStore()&&definition_&&(definition_->mode()==SessionMode::LapRace||definition_->mode()==SessionMode::Endurance))detailStore_->begin(definition_->sessionId(),entryCount());
   }
   void synchronise(){if(active_.revision()!=observedRevision_){definition_=active_.current();observedRevision_=active_.revision();if(definition_&&definition_->mode()==SessionMode::OpenPractice)practiceSummary_={};reset(0);}}
-  void scheduled(const Message&m){if(!definition_||!m.relevantTime)return;go_=m.relevantTime;for(uint8_t i=0;i<entryCount();++i){entries_[i].lastCrossing=go_;if(definition_->mode()==SessionMode::Endurance)entries_[i].timingOriginEstablished=true;}}
+  void scheduled(const Message&m){if(!definition_||!m.relevantTime)return;
+#ifdef PP_DRAG_ENGINEERING
+    if (definition_->mode()==SessionMode::Drag) {
+      if (m.correlation!=definition_->sessionId()) return;
+      drag_.treeStart=m.treeStart;
+      drag_.go=m.relevantTime;
+      drag_.tree=definition_->dragTree();
+    }
+#endif
+    go_=m.relevantTime;for(uint8_t i=0;i<entryCount();++i){entries_[i].lastCrossing=go_;if(definition_->mode()==SessionMode::Endurance)entries_[i].timingOriginEstablished=true;}}
   void enduranceExpired(const Message&m){if(!definition_||definition_->mode()!=SessionMode::Endurance)return;enduranceExpired_=true;expiryTime_=m.relevantTime;for(uint8_t i=0;i<entryCount();++i){if(!entries_[i].timingOriginEstablished||entries_[i].postExpiryCompleted)observed_[i]=true;}if(finishBehaviour_==LapFinishBehaviour::Immediate||finishBehaviour_==LapFinishBehaviour::CompleteFullRaceDistance){candidateF_=expiryTime_;finishReady_=true;}else finishCurrentPending_=true;publishNoticeboardChanged();}
   void operation(const Message&m){
     if(m.operation==SessionOperation::PracticeAgain){practiceSummary_={};return;}
@@ -286,6 +304,16 @@ private:
   void process(){if(!definition_||complete_||faulted_)return;for(uint8_t i=1;i<pendingCount_;++i){Message x=pending_[i];int j=i-1;while(j>=0&&pending_[j].relevantTime>x.relevantTime){pending_[j+1]=pending_[j];--j;}pending_[j+1]=x;}for(uint8_t i=0;i<pendingCount_;++i)interpret(pending_[i]);pendingCount_=0;evaluateFinish();}
   uint8_t indexOf(uint32_t id)const{for(uint8_t i=0;i<entryCount();++i)if(entries_[i].raceEntryId==id)return i;return MaxEntries;}
   void interpret(const Message&m){
+#ifdef PP_DRAG_ENGINEERING
+    if (definition_->mode()==SessionMode::Drag) {
+      if (drag_.crossing(m,definition_->role(0).input,definition_->dragFinish())) {
+        candidateF_=drag_.finish;
+        winner_=definition_->entry(0).raceEntryId;
+        finishReady_=true;
+      }
+      return;
+    }
+#endif
     if(finishReady_&&m.relevantTime>candidateF_)return;
     if(restartScheduled_&&m.relevantTime<restartAt_)return;
     SessionInputRole role;RaceEntryDefinition def;if(!definition_||!definition_->resolve(m.input,role,def)||role.role!=InputRole::StartFinish)return;const uint8_t i=indexOf(def.raceEntryId);if(i>=entryCount())return;EntryState&s=entries_[i];
@@ -349,6 +377,20 @@ private:
   void publishPauseSettlement(){if(!settlementSeen_||settlementPublished_||pendingCount_)return;if(definition_&&definition_->mode()==SessionMode::OpenPractice){for(uint8_t i=0;i<entryCount();++i){entries_[i].waitingForTimingOrigin=true;entries_[i].lastCrossing=0;}}Message m{};m.type=Type::PauseSettled;m.relevantTime=settlementAt_;if(bus_.publish(endpoint_,m)==Delivery::Delivered)settlementPublished_=true;}
   void publishFinishSettlement(){if(!finishReady_||finishSettlementSent_||pendingCount_)return;Message m{};m.type=Type::FinishSettlement;m.relevantTime=candidateF_;if(bus_.publish(endpoint_,m)==Delivery::Delivered)finishSettlementSent_=true;}
   void completeAfterSettlement(){
+#ifdef PP_DRAG_ENGINEERING
+    if (definition_ && definition_->mode()==SessionMode::Drag) {
+      if (faulted_ || complete_ || !finishReady_ || !finishSettlementSent_ || !finishSettled_) return;
+      Message fact{};
+      fact.type=Type::CompetitionComplete;
+      fact.sessionMode=SessionMode::Drag;
+      fact.correlation=definition_->sessionId();
+      fact.raceEntryId=winner_;
+      fact.relevantTime=drag_.finish;
+      if (bus_.publish(endpoint_,fact)==Delivery::Delivered)
+        drag_.sealed=completionPublished_=complete_=true;
+      return;
+    }
+#endif
 #if defined(PP_STAGE6_ACCEPTANCE)
     if(finishReady_&&!completionPublished_&&!finishSettlementSent_){if(!result_.sealed)seal();Message m{};m.type=Type::CompetitionComplete;m.relevantTime=result_.finishTime;m.raceEntryId=winner_;m.probe=deadHeat_?1:0;if(bus_.publish(endpoint_,m)==Delivery::Delivered){completionPublished_=true;complete_=true;}return;}
 #endif

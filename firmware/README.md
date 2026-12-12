@@ -231,3 +231,13 @@ passed: it synchronised and displayed authoritative State and LAP_COMPLETED
 Facts through a complete two-lap race to FINISHED, then reconstructed current
 FINISHED State after a Ctrl+F5 reload. Retained automated, human-checkpoint and
 historical gateway evidence are in `acceptance/stage7/`.
+
+### Basic Drag engineering witness (V1 §5.1a)
+
+Run from the repository root with
+`g++ -std=c++17 -Wall -Wextra -Werror -I firmware/include acceptance/stage15/drag_test.cpp -o /tmp/pp-drag && /tmp/pp-drag`.
+Only this single-translation-unit host witness enables PP_DRAG_ENGINEERING. The shared controller samples the simulated provider through InputModule. Sensor 1 must register a stable block and rollback to stable clear before Director START. A pending edge inhibits START. A stable reblock before the tree requires rollback again. Sensor 2 is the finish for the same MUG.
+
+Sportsman sequences three amber indications. Pro shows them together. The test supplies a 500 ms interval for deterministic simulation only. RaceEngineModule uses recognised event times for signed reaction (start minus GO) and ET (finish minus start), including red-light finishes. Input settlement precedes sealing. EndRace retires the run and requires a fresh staging cycle. No lap result or official record is created.
+
+This checkpoint excludes customer controls, physical sensors, configurable product intervals, speed, replay/setup UI, persistent results and auxiliary presentation. For integration with Timed Stage reconcile the conditional SessionMode values, Message timing fields, setup validation, frozen detector bindings, START/retirement and engine settlement dispatch in core.h, session_definition.h, race_control.h and race_engine.h. Test both features together before enabling either.
