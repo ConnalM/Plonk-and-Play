@@ -243,3 +243,7 @@ Outstanding V1 work includes additional geometries, splits, scoring, event manag
 #### Geometry checkpoint
 
 The same test now covers Loop inter-crossing splits (1–16 laps in this bounded host fixture) and point-to-point with zero laps. Map the actual start identity to entry 0 and the distinct finish to stageFinish. Swap identities to reverse direction. Both must be healthy. Point-to-point emits no lap splits. No track schema changes.
+
+#### Attempt sanctions
+
+StageSlot freezes the stage and attempt numbers and one sanction at start. Warning is the default. A configured penalty accumulates across confirmed countdown restarts within the same attempt. A DNF stops immediately and settles without fabricating a finish crossing. The host test checks 72.34 s raw plus two 5 s penalties and a premature DNF.

@@ -103,7 +103,7 @@ public:
     Time start=0, finish=0, raw=0, penalty=0, adjusted=0;
     Time splits[StageSplitCapacity]{};
     uint32_t splitCount=0;
-    bool warning=false, sealed=false;
+    bool warning=false, sealed=false, dnf=false;
   };
   const StageAttempt& stageAttempt() const { return stage_; }
 #endif
@@ -261,7 +261,7 @@ private:
   void clearCompletedResult(){clearResult(result_);historySequence_=0;}
 #ifdef PP_TIMED_STAGE_ENGINEERING
   StageAttempt stage_{};
-  Time countdownAt_=0, lastStageCrossing_=0, splitOrigin_=0;
+  Time warningAt_=0, countdownAt_=0, lastStageCrossing_=0, splitOrigin_=0;
   bool warningPending_=false;
 
   void stageCrossing(const Message& m) {
@@ -273,6 +273,16 @@ private:
     if (m.input!=expected) return;
     lastStageCrossing_=m.relevantTime;
     if (m.relevantTime<go_) {
+      const auto& slot=definition_->stageSlot();
+      if (slot.sanction==StageSanction::Dnf) {
+        stage_.dnf=finishReady_=true;
+        candidateF_=m.relevantTime;
+        winner_=definition_->entry(0).raceEntryId;
+        return;
+      }
+      if (slot.penaltyUs>UINT64_MAX-stage_.penalty) { faulted_=true; return; }
+      stage_.penalty+=slot.penaltyUs;
+      warningAt_=m.relevantTime;
       stage_.warning=warningPending_=true;
       return;
     }
@@ -294,14 +304,16 @@ private:
     fact.correlation=definition_->sessionId();
     if (warningPending_) {
       fact.type=Type::FalseStart;
+      fact.relevantTime=warningAt_;
       if (bus_.publish(endpoint_,fact)==Delivery::Delivered) warningPending_=false;
       return;
     }
     if (!finishReady_ || !finishSettlementSent_ || !finishSettled_) return;
     stage_.raw=stage_.finish-stage_.start;
-    stage_.adjusted=stage_.raw;
+    if (stage_.raw>UINT64_MAX-stage_.penalty) { faulted_=true; return; }
+    stage_.adjusted=stage_.raw+stage_.penalty;
     fact.type=Type::CompetitionComplete;
-    fact.relevantTime=stage_.finish;
+    fact.relevantTime=candidateF_;
     fact.raceEntryId=winner_;
     if (bus_.publish(endpoint_,fact)==Delivery::Delivered)
       stage_.sealed=completionPublished_=complete_=true;
@@ -336,7 +348,10 @@ private:
     if (definition_->mode()==SessionMode::TimedStage) {
       if (m.correlation!=definition_->sessionId()) return;
       countdownAt_=m.countdownAt;
-      stage_={};
+      // Repositioning restarts the countdown, never the penalty tally.
+      stage_.warning=false;
+      stage_.stage=definition_->stageSlot().stage;
+      stage_.attempt=definition_->stageSlot().attempt;
       stage_.session=m.correlation;
       stage_.mug=definition_->entry(0).mugId;
     }

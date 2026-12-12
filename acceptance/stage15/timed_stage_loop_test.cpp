@@ -74,6 +74,33 @@ struct Rig : StartAuthority, TrackConfigurationPersistence {
 int main() {
   {
     Rig r;
+    r.setup.stageSlot={2,3,StageSanction::Penalty,5*second};
+    r.start();
+    for (Time t : {9,14}) {
+      r.cross(t*second);
+      r.clear();
+      assert(r.attempt().warning && !r.attempt().start);
+      r.request((t+1)*second,Type::SessionOperationRequest,SessionOperation::RestartRace);
+    }
+    r.cross(21*second);
+    r.clear();
+    r.cross(93*second+340000);
+    r.clear();
+    const auto& a=r.attempt();
+    assert(a.sealed && a.stage==2 && a.attempt==3 && a.penalty==10*second);
+    assert(a.raw==72340000 && a.adjusted==82340000);
+  }
+  {
+    Rig r;
+    r.setup.stageSlot.sanction=StageSanction::Dnf;
+    r.start();
+    r.cross(9*second);
+    r.clear();
+    assert(r.attempt().dnf && r.attempt().sealed && !r.attempt().start);
+    assert(r.c.control.state()==SessionLifecycle::Finished);
+  }
+  {
+    Rig r;
     r.setup.lapTarget=StageSplitCapacity+1;
     assert(!valid(r.setup));
     r.setup.lapTarget=3;
