@@ -19,12 +19,15 @@ struct Rig : StartAuthority, TrackConfigurationPersistence {
   RuntimeEndpoints e{bus.attach(Role::Lifecycle),bus.attach(Role::Memory),bus.attach(Role::Input),
                      bus.attach(Role::RaceControl),bus.attach(Role::RaceEngine),bus.attach(Role::Presentation)};
   SimulatedDetectorProvider detectors;
-  UnavailableHistoryStore history;
-  UnavailableTrackRecordStore records;
+  UnavailableHistoryStore unavailableHistory;
+  UnavailableTrackRecordStore unavailableRecords;
+  HistoryStore& history;
+  TrackRecordStore& records;
   Controller c{bus,e.raceControl,e.raceEngine,history,records,detectors,*this,nullptr,nullptr,nullptr};
   InputModule input{bus,e.input,detectors};
   ProposedRaceSetup setup{};
-  Rig() {
+  Rig(HistoryStore* log=nullptr, TrackRecordStore* scores=nullptr)
+    : history(log?*log:unavailableHistory), records(scores?*scores:unavailableRecords) {
     clockUs=0;
     assert(subscribeRuntime(bus,e));
     c.control.setControllerStartAuthority(e.presentation,*this);

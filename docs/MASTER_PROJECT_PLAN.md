@@ -528,6 +528,8 @@ PlatformIO espressif32 8.0.0, Arduino, esp32-8048s070. Core comparison links cor
 
 Follow-up d80b2a8 with both flags adds 144 app bytes per target over aux and leaves static DRAM unchanged. Core uses 1,286,912 (+9,072 against baseline), leaving 5,266,688 (80.36%). Taster uses 1,390,336 (+13,424), leaving 5,163,264 (78.79%).
 
+History guard 198db26 (both flags, same profiles and partitions) uses 1,286,944 Core bytes (+32 vs d80b2a8), leaving 5,266,656 (80.36%). Taster uses 1,390,352 (+16), leaving 5,163,248 (78.78%). Static DRAM remains 111,764 and 127,996 respectively. Writable slot isolation passed. Eligible physical results and schema migration remain open.
+
 Static DRAM growth warrants checking runtime margins. No separate static PSRAM payload identified in ELF (.ext_ram.dummy is mapping space). Dal to check heap minima, PSRAM, stack, timing and watchdog under concurrent racing, Browser, display and storage load at the next physical witness. AntyG review pending.
 
 
