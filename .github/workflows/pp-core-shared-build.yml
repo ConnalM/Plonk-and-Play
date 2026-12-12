@@ -2,6 +2,9 @@ name: Isolated Core Linux bench build
 on:
   workflow_call:
     inputs:
+      racing_demo:
+        type: boolean
+        default: false
       source_sha:
         description: 'Exact reviewed P&P commit (40 hexadecimal characters)'
         required: true
@@ -14,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [production, engineering, engineering-ota]
+        profile: ${{ fromJSON(inputs.racing_demo && '["racing-demo"]' || '["production","engineering","engineering-ota"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -107,6 +110,8 @@ jobs:
           grep -q '14\.2\.0' "$RUNNER_TEMP/pp-core/compiler.txt"
           p="$RUNNER_TEMP/pp-core"
           b="$RUNNER_TEMP/pp-core-build"
+          demo=OFF
+          if [[ "$CORE_PROFILE" == racing-demo ]]; then demo=ON; fi
           engineering=OFF
           ota=OFF
           ota_key=
@@ -121,7 +126,7 @@ jobs:
             sed -i 's/^# CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE is not set$/CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y/' "$p/sdkconfig"
             sed -i 's/^project(pp_core_config)$/set(PROJECT_VER "core-ota-ci")\nproject(plonk-and-play)/' "$p/CMakeLists.txt"
           fi
-          idf.py -C "$p" -B "$b" -D "PP_CORE_ENGINEERING_SIMULATION=$engineering" -D "PP_CORE_ENGINEERING_OTA=$ota" -D "PP_CORE_ENGINEERING_OTA_PUBLIC_KEY=$ota_key" -D "SDKCONFIG=$p/sdkconfig" -D CMAKE_EXPORT_COMPILE_COMMANDS=ON -D CMAKE_NINJA_FORCE_RESPONSE_FILE=ON reconfigure 2>&1 | tee "$p/configure.log"
+          idf.py -C "$p" -B "$b" -D "PP_CORE_RACING_DEMO=$demo" -D "PP_CORE_ENGINEERING_SIMULATION=$engineering" -D "PP_CORE_ENGINEERING_OTA=$ota" -D "PP_CORE_ENGINEERING_OTA_PUBLIC_KEY=$ota_key" -D "SDKCONFIG=$p/sdkconfig" -D CMAKE_EXPORT_COMPILE_COMMANDS=ON -D CMAKE_NINJA_FORCE_RESPONSE_FILE=ON reconfigure 2>&1 | tee "$p/configure.log"
           python3 - <<'PY'
           import os, json, re
           from pathlib import Path
@@ -165,12 +170,35 @@ jobs:
               else:
                   assert 'PP_S4_PRODUCTION_CORE=1' in cmd and 'PP_CORE_ENGINEERING_SIMULATION=1' not in cmd,cmd
               assert ('PP_CORE_ENGINEERING_OTA=1' in cmd) == ota,cmd
+              for flag in ('PP_TIMED_STAGE_ENGINEERING', 'PP_DRAG_ENGINEERING'):
+                  assert (flag+'=1' in cmd) == (os.environ['CORE_PROFILE']=='racing-demo'),cmd
           print('Effective input settings and Core compile boundary verified.')
           PY
           idf.py -C "$p" -B "$b" build 2>&1 | tee "$p/build.log"
           mkdir -p "$RUNNER_TEMP/pp-core-artifacts"
           out="$RUNNER_TEMP/pp-core-artifacts"
           cp "$b/$app.bin" "$b/$app.elf" "$b/$app.map" "$b/bootloader/bootloader.bin" "$b/partition_table/partition-table.bin" "$b/flasher_args.json" "$p/sdkconfig" "$p/build.log" "$p/configure.log" "$p/compiler.txt" "$RUNNER_TEMP/core-source-sha.txt" "$out/"
+          if [[ "$demo" == ON ]]; then
+            xtensa-esp32s3-elf-size -A "$b/$app.elf" | tee "$out/sections.txt"
+            python3 - "$b" "$out" "$app" <<'PY'
+          import json, struct, sys
+          from pathlib import Path
+          build, out = map(Path, sys.argv[1:3])
+          image = (out/(sys.argv[3]+'.bin')).read_bytes()
+          assert (out/'core-source-sha.txt').read_bytes().strip() in image
+          assert b'"reactionUs":%lld' in image and b'"lastSplitUs":%llu' in image
+          assert b'RALLY' in image and b'SPORTSMAN' in image
+          table = (out/'partition-table.bin').read_bytes()
+          slots = [(sub,offset,size) for magic,kind,sub,offset,size in
+                   (struct.unpack_from('<HBBII',table,i) for i in range(0,len(table),32))
+                   if magic==0x50aa and kind==0]
+          assert slots==[(16,0x10000,6553600),(17,0x650000,6553600)],slots
+          assert len(image)<=slots[0][2]
+          print('Linked simulated Rally and Drag Core, bytes:',len(image),'slots:',slots)
+          commands=json.loads((build/'compile_commands.json').read_text())
+          (out/'core-commands.json').write_text(json.dumps([c for c in commands if Path(c['file']).name in ('core_runtime_esp32.cpp','system_time.cpp')],indent=2))
+          PY
+          fi
           if test -f "$b/ota_data_initial.bin"; then cp "$b/ota_data_initial.bin" "$out/"; fi
           if [[ "$ota" == ON ]]; then
             printf '%s\n' '{"product":"plonk-and-play","board":"core-esp32s3-devkitc-1-n16r8","build_id":"core-ota-ci","version":0}' > "$out/engineering-identity.json"
