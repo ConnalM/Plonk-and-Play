@@ -536,6 +536,8 @@ Browser journey e11e57b adds 320 bytes per image vs 2936ee8. Core comparison use
 
 Standalone Taster after #67 — the schema 2 text renderer passed host projection, freshness and expiry tests and the ESP32-S3 standalone role compile probe. No Core or integrated application code path changed. Standalone probe objects are not linked app images, so slot and runtime memory figures for this target remain unavailable. Panel and wireless qualification remain open.
 
+Core demo build route after #68 — the engineering-only draft selects both racing flags under pinned IDF v5.5.5. Require exact-head successful link, digest and section evidence in the associated PR before treating any candidate as built. Prior Arduino comparison figures do not qualify. Rollback source is 3d66c05d1e7f07d66014b050c92ad64255b0096c. No physical qualification or approval to flash.
+
 Static DRAM growth warrants checking runtime margins. No separate static PSRAM payload identified in ELF (.ext_ram.dummy is mapping space). Dal to check heap minima, PSRAM, stack, timing and watchdog under concurrent racing, Browser, display and storage load at the next physical witness. AntyG review pending.
 
 
