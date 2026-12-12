@@ -289,3 +289,9 @@ The current History codec rejects unsupported modes before writing a payload. Wi
 ### Engineering Browser journey
 
 From the repository root run `node acceptance/stage15/engineering_browser_journey.cjs` with Playwright and Chromium. It loads the generated firmware page, intercepts HTTP and checks the Director path through Rally Loop and Sportsman Drag. It verifies the simulated result, the two-step retirement request, return to setup, disabled START after retirement and external re-arm before Drag. The fixture supplies detector readiness. Use engineering_browser_test.cpp for actual controller passage admission and combined_racing_test.cpp for writable storage isolation. Hardware, network timing and official records remain outside this Browser witness.
+
+### Standalone Taster engineering display
+
+With both engineering flags, the standalone role exposes `TasterRuntime::racingCard` for a read-only text display. Call it each refresh. A false return clears the card and leaves ordinary views to their existing owner. A stale link replaces timing with link status. Drag GO requires a sampled green tree and an unexpired Core presentation window. Display times use whole milliseconds with no local interpolation. No touch command, protocol change or startup path is added.
+
+Run `g++ -std=c++17 -Wall -Wextra -Werror -I firmware/include acceptance/stage15/engineering_aux_test.cpp -o /tmp/pp-aux && /tmp/pp-aux` from the repository root. This covers controller projection, schema 2 transport encoding, client freshness and text output. The standalone entry point remains compile-only. Physical panel drawing and live wireless behaviour require separate qualification.
