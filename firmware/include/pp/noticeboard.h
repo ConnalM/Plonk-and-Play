@@ -5,6 +5,15 @@
 namespace pp {
 struct NoticeboardEntryState { uint32_t raceEntryId,mugId,laps,classifiedLaps,lapPenalty,position,lapsBehind;uint8_t lane;RaceEngineModule::LiveGapKind gapKind;Time gapTime,lastLapTime,bestLapTime;bool hasLap,waitingForTimingOrigin; bool completed=false,hasOvertimeOffset=false; Time finishDuration=0,overtimeOffset=0; constexpr NoticeboardEntryState(uint32_t id=0,uint32_t mug=0,uint32_t lap=0,Time time=0,bool present=false,Time best=0,bool waiting=false,uint32_t classified=0,uint32_t penalty=0,uint8_t laneValue=0,uint32_t positionValue=0,uint32_t behind=0,RaceEngineModule::LiveGapKind gap=RaceEngineModule::LiveGapKind::None,Time gapValue=0):raceEntryId(id),mugId(mug),laps(lap),classifiedLaps(classified),lapPenalty(penalty),position(positionValue),lapsBehind(behind),lane(laneValue),gapKind(gap),gapTime(gapValue),lastLapTime(time),bestLapTime(best),hasLap(present),waitingForTimingOrigin(waiting){} };
 struct NoticeboardState {
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  DetectorProvider::Staging staging=DetectorProvider::Staging::Approach;
+  DragLight light=DragLight::Off;
+  int64_t reactionUs=0;
+  Time rawUs=0, penaltyUs=0, adjustedUs=0;
+  bool launched=false, warning=false, dnf=false, red=false;
+  uint32_t splits=0;
+  Time lastSplitUs=0;
+#endif
   SessionLifecycle lifecycle=SessionLifecycle::Ready;SessionMode sessionMode=SessionMode::None;uint32_t proposalRevision=0;uint32_t raceEntryId=0,laps=0,lapTarget=0;Time lastLapTime=0,scheduledGo=0,pauseEffectiveAt=0,scheduledRestartAt=0,sessionFastestLap=0,durationExpiryAt=0,remainingDuration=0,overtime=0;uint16_t durationMinutes=0;bool durationExpired=false,simulatedSession=false;LapFinishBehaviour finishBehaviour=LapFinishBehaviour::Immediate;RestartMethod restartMethod=RestartMethod::None;bool hasLap=false;NoticeboardEntryState entries[PP_MAX_ENTRIES]{};uint8_t entryCount=0;bool deadHeat=false,raceIntegrityFaulted=false,resultValid=true;RaceIntegrityReason raceIntegrityReason=RaceIntegrityReason::None;bool resultSealed=false;Time winningTime=0,finishTime=0,fastestLap=0;uint32_t historySequence=0;bool persistencePending=false,persistenceFault=false;uint8_t redLightCount=0,redLightsLit=0,startSignal=0;Time redIntervalUs=0,finalDelayUs=0;StartPresentationPhase startPhase=StartPresentationPhase::None;Time startPhaseUntil=0;bool startLightsGreen=false;Time finishDisplayUntil=0,finishDisplayRemaining=0;uint8_t finishDisplayDurationSeconds=5;bool finishDisplayActive=false,practiceSummaryAvailable=false; Time raceElapsed=0;
 };
 struct NoticeboardTimerState {
@@ -18,6 +27,12 @@ struct NoticeboardTimerState {
 // P&P-owned presentation values which change with the authoritative clock or
 // start schedule. These are a display stream, not Noticeboard mutations.
 struct NoticeboardPresentationState {
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  uint8_t staging=0, light=0;
+  uint32_t splitCount=0;
+  bool launched=false;
+  Time runSecond=0;
+#endif
   SessionLifecycle lifecycle=SessionLifecycle::Ready;
   SessionMode sessionMode=SessionMode::None;
   bool durationExpired=false;
@@ -57,6 +72,25 @@ public:
     s.redLightsLit=control_.redLightsLit(now);
     s.redLightCount=control_.redLightCount();
     s.startLightsGreen=control_.startLightsGreen(now);
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    s.staging=uint8_t(control_.staging());
+    if (RaceControlModule::engineeringMode(s.sessionMode)) {
+      const auto& drag=engine_.dragRun();
+      const auto& stage=engine_.stageAttempt();
+      const bool strip=s.sessionMode==SessionMode::Drag;
+      const Time origin=strip ? drag.launch : stage.start;
+      const Time end=strip ? drag.finish : stage.finish;
+      s.launched=origin!=0;
+      s.runSecond=origin && now>=origin ? ((end ? end : now)-origin)/1000000 : 0;
+      s.splitCount=stage.splitCount;
+      s.light=uint8_t(drag.light(now));
+      if (strip) {
+        s.startPhase=StartPresentationPhase::None;
+        s.redLightsLit=s.redLightCount=0;
+        s.startLightsGreen=false;
+      }
+    }
+#endif
     return s;
   }
   NoticeboardState currentAt(Time now)const{
@@ -72,7 +106,32 @@ public:
     // Expose live overtime from the same P&P clock so Browser presentation can
     // show it without creating a second timing authority.
     if(s.sessionMode==SessionMode::Endurance&&s.finishBehaviour==LapFinishBehaviour::CompleteCurrentLap&&s.durationExpired&&!s.resultSealed&&s.durationExpiryAt){s.overtime=now>s.durationExpiryAt?now-s.durationExpiryAt:0;}
-    s.historySequence=engine_.historySequence();s.persistencePending=engine_.persistencePending();s.persistenceFault=engine_.persistenceFault();s.startPhase=control_.startPresentationPhase(now);s.startPhaseUntil=control_.startPresentationUntil();s.startLightsGreen=control_.startLightsGreen(now);s.finishDisplayActive=control_.finishDisplayActive(now);s.finishDisplayUntil=control_.finishDisplayUntil();s.finishDisplayRemaining=control_.finishDisplayRemaining(now);s.finishDisplayDurationSeconds=control_.finishDisplayDurationSeconds();s.practiceSummaryAvailable=engine_.practiceSummary().available;return s;
+    s.historySequence=engine_.historySequence();s.persistencePending=engine_.persistencePending();s.persistenceFault=engine_.persistenceFault();s.startPhase=control_.startPresentationPhase(now);s.startPhaseUntil=control_.startPresentationUntil();s.startLightsGreen=control_.startLightsGreen(now);s.finishDisplayActive=control_.finishDisplayActive(now);s.finishDisplayUntil=control_.finishDisplayUntil();s.finishDisplayRemaining=control_.finishDisplayRemaining(now);s.finishDisplayDurationSeconds=control_.finishDisplayDurationSeconds();s.practiceSummaryAvailable=engine_.practiceSummary().available;
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    s.staging=control_.staging();
+    if (s.sessionMode==SessionMode::TimedStage) {
+      const auto& a=engine_.stageAttempt();
+      s.launched=a.start!=0;
+      s.warning=a.warning; s.dnf=a.dnf;
+      s.rawUs=a.raw; s.penaltyUs=a.penalty; s.adjustedUs=a.adjusted;
+      s.splits=a.splitCount;
+      if (a.splitCount) s.lastSplitUs=a.splits[a.splitCount-1];
+      s.raceElapsed=a.finish ? a.finish-a.start : a.start && now>=a.start ? now-a.start : 0;
+      s.resultSealed=a.sealed;
+      s.resultValid=a.sealed && !a.dnf && !engine_.faulted();
+    } else if (s.sessionMode==SessionMode::Drag) {
+      const auto& d=engine_.dragRun();
+      s.startPhase=StartPresentationPhase::None;
+      s.redLightsLit=s.redLightCount=0;
+      s.startLightsGreen=false;
+      s.launched=d.launch!=0;
+      s.light=d.light(now); s.reactionUs=d.reactionUs; s.red=d.red;
+      s.raceElapsed=d.finish ? d.elapsedUs : d.launch && now>=d.launch ? now-d.launch : 0;
+      s.resultSealed=d.sealed;
+      s.resultValid=d.sealed && !d.red && !engine_.faulted();
+    }
+#endif
+    return s;
   }
   const RaceEngineModule::CompletedRaceResult& completedResult() const{return engine_.completedResult();}
   const ProposedRaceSetup* proposedRaceSetup() const{return control_.proposedRaceSetup();}

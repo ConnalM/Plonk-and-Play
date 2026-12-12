@@ -267,3 +267,9 @@ This checkpoint excludes customer controls, physical sensors, configurable produ
 ### Combined controller checkpoint
 
 Run `g++ -std=c++17 -Wall -Wextra -Werror -I firmware/include acceptance/stage15/combined_racing_test.cpp -o /tmp/combined && /tmp/combined` at the repository root. The test opts into both flags, runs circuit, Loop, Drag and circuit again without recreating the controller, and checks retirement, settlement, no simulated records and fresh staging. Neither flag is enabled by default. This incorporates the Drag revision e6bf21a0926949a4af5cd308d75bfbf9445d1496 on corrected Timed Stage 9ea9d9fbaff8262555e6ea6aa21a8ed86c4fd80f. Independent integration review pending.
+
+### Browser engineering checkpoint
+
+With both flags in an engineering simulation build, arm the fixture (Core key **a**) before choosing the mode in Race Setup. Choose Timed Stage for a 1–16 lap Loop on input 1. Start as Director, wait for GO, then use **1** to start timing and **1** for each split. For Sportsman Drag use **1** before START to stage and allow the pulse to clear, then **1** to launch and **2** to finish. Early launches retain ET. Confirm End run / New setup and arm again for another simulated race. Ordinary two-lane setup is restored on switching back. These are proposed bench steps, not physical acceptance.
+
+Run `acceptance/stage15/engineering_browser_test.cpp` as for the combined controller test, and `node acceptance/stage15/engineering_browser_view_test.js` from the repository root. The controller test covers SetupRequest, readiness, pulse admission, elapsed time, red light and returning to circuit setup. The Node test exercises embedded view helpers without HTTP. No multi-stage editor, Pro selector, physical records or full Browser acceptance yet.

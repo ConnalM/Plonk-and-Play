@@ -45,11 +45,19 @@ inline void advanceController(RaceControlModule& control, InputModule& input,
 
 inline bool acceptSimulatedPassage(RaceControlModule& control, InputModule& input,
                                   uint8_t lane, Time now, Time& release) {
-  if (lane < 1 || lane > 2 || release || control.state() != SessionLifecycle::Racing ||
-      !control.simulatedSessionActive()) return false;
+  if (lane < 1 || lane > 2 || release) return false;
   const auto mode = control.mode();
-  if (mode != SessionMode::LapRace && mode != SessionMode::Endurance &&
-      mode != SessionMode::OpenPractice) return false;
+  const bool racing=control.state()==SessionLifecycle::Racing;
+  bool admitted=racing && control.simulatedSessionActive() &&
+    (mode==SessionMode::LapRace || mode==SessionMode::Endurance || mode==SessionMode::OpenPractice);
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  const auto* setup=control.proposedRaceSetup();
+  if (control.state()==SessionLifecycle::Ready && setup && setup->mode==SessionMode::Drag)
+    admitted=lane==1 && control.simulatedSessionArmed();
+  if (RaceControlModule::engineeringMode(mode) && control.simulatedSessionActive())
+    admitted=racing || control.state()==SessionLifecycle::Starting;
+#endif
+  if (!admitted) return false;
   if (lane == 1) input.setSimulatedSource(true);
   else input.setSimulatedSourceB(true);
   release = now + 150000;

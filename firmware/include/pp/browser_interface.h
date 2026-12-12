@@ -1195,16 +1195,53 @@ private:
     return appendJson(out, cap, n, "\"");
   }
   static bool serializeState(const NoticeboardState& value,Time now,char*out,size_t cap,size_t&length){
-    size_t n=0;const char* mode=value.sessionMode==SessionMode::OpenPractice?"OPEN_PRACTICE":value.sessionMode==SessionMode::Endurance?"ENDURANCE":value.sessionMode==SessionMode::None?"NONE":"LAP_RACE";bool ok=appendJson(out,cap,n,"{\"systemTime\":%llu,\"lifecycle\":\"%s\",\"sessionMode\":\"%s\",\"simulatedSession\":%s,\"proposalRevision\":%lu,\"entryCount\":%u,\"raceEntryId\":%lu,\"laps\":%lu,\"lapTarget\":%lu,\"durationMinutes\":%u,\"durationExpiryAt\":%llu,\"remainingDuration\":%llu,\"durationExpired\":%s,\"overtime\":%llu,\"finishBehaviour\":\"%s\",\"hasLap\":%s,\"lastLapTime\":%llu,\"sessionFastestLap\":%llu,\"scheduledGo\":%llu,\"redLightCount\":%u,\"redIntervalUs\":%llu,\"finalDelayUs\":%llu,\"startSignal\":%u,\"pauseEffectiveAt\":%llu,\"scheduledRestartAt\":%llu,\"restartMethod\":\"%s\",\"resultValid\":%s,\"raceIntegrity\":\"%s\",\"resultSealed\":%s,\"winningTime\":%llu,\"finishTime\":%llu,\"fastestLap\":%llu,\"historySequence\":%lu,\"persistencePending\":%s,\"persistenceFault\":%s,\"entries\":[",
+    size_t n=0;const char* mode=setupMode(value.sessionMode);bool ok=appendJson(out,cap,n,"{\"systemTime\":%llu,\"lifecycle\":\"%s\",\"sessionMode\":\"%s\",\"simulatedSession\":%s,\"proposalRevision\":%lu,\"entryCount\":%u,\"raceEntryId\":%lu,\"laps\":%lu,\"lapTarget\":%lu,\"durationMinutes\":%u,\"durationExpiryAt\":%llu,\"remainingDuration\":%llu,\"durationExpired\":%s,\"overtime\":%llu,\"finishBehaviour\":\"%s\",\"hasLap\":%s,\"lastLapTime\":%llu,\"sessionFastestLap\":%llu,\"scheduledGo\":%llu,\"redLightCount\":%u,\"redIntervalUs\":%llu,\"finalDelayUs\":%llu,\"startSignal\":%u,\"pauseEffectiveAt\":%llu,\"scheduledRestartAt\":%llu,\"restartMethod\":\"%s\",\"resultValid\":%s,\"raceIntegrity\":\"%s\",\"resultSealed\":%s,\"winningTime\":%llu,\"finishTime\":%llu,\"fastestLap\":%llu,\"historySequence\":%lu,\"persistencePending\":%s,\"persistenceFault\":%s,\"entries\":[",
       (unsigned long long)now,lifecycle(value.lifecycle),mode,value.simulatedSession?"true":"false",(unsigned long)value.proposalRevision,unsigned(value.entryCount),(unsigned long)value.raceEntryId,(unsigned long)value.laps,(unsigned long)value.lapTarget,unsigned(value.durationMinutes),(unsigned long long)value.durationExpiryAt,(unsigned long long)value.remainingDuration,value.durationExpired?"true":"false",(unsigned long long)value.overtime,finishBehaviour(value.finishBehaviour),value.hasLap?"true":"false",(unsigned long long)value.lastLapTime,(unsigned long long)value.sessionFastestLap,(unsigned long long)value.scheduledGo,unsigned(value.redLightCount),(unsigned long long)value.redIntervalUs,(unsigned long long)value.finalDelayUs,unsigned(value.startSignal),(unsigned long long)value.pauseEffectiveAt,(unsigned long long)value.scheduledRestartAt,value.restartMethod==RestartMethod::Honour?"HONOUR":value.restartMethod==RestartMethod::Grid?"GRID":"NONE",value.resultValid?"true":"false",value.raceIntegrityFaulted?"FAULTED":"OK",value.resultSealed?"true":"false",(unsigned long long)value.winningTime,(unsigned long long)value.finishTime,(unsigned long long)value.fastestLap,(unsigned long)value.historySequence,value.persistencePending?"true":"false",value.persistenceFault?"true":"false");
     if(value.entryCount>PP_MAX_ENTRIES)ok=false;const uint8_t count=value.entryCount>PP_MAX_ENTRIES?PP_MAX_ENTRIES:value.entryCount;
     for(uint8_t i=0;i<count;++i){const auto&e=value.entries[i];const char* gap=e.gapKind==RaceEngineModule::LiveGapKind::Laps?"LAPS":e.gapKind==RaceEngineModule::LiveGapKind::Time?"TIME":"NONE";ok=appendJson(out,cap,n,"%s{\"raceEntryId\":%lu,\"mugId\":%lu,\"lane\":%u,\"position\":%lu,\"lapsBehind\":%lu,\"gapKind\":\"%s\",\"gapTimeUs\":%llu,\"gapLaps\":%lu,\"laps\":%lu,\"classifiedLaps\":%lu,\"lapPenalty\":%lu,\"lastLapTime\":%llu,\"bestLapTime\":%llu,\"hasLap\":%s,\"waitingForTimingOrigin\":%s}",i?",":"",(unsigned long)e.raceEntryId,(unsigned long)e.mugId,unsigned(e.lane),(unsigned long)e.position,(unsigned long)e.lapsBehind,gap,(unsigned long long)e.gapTime,(unsigned long)e.lapsBehind,(unsigned long)e.laps,(unsigned long)e.classifiedLaps,(unsigned long)e.lapPenalty,(unsigned long long)e.lastLapTime,(unsigned long long)e.bestLapTime,e.hasLap?"true":"false",e.waitingForTimingOrigin?"true":"false")&&ok;}
-    ok=appendJson(out,cap,n,"],\"startPresentation\":{\"phase\":\"%s\",\"goAt\":%llu,\"redLightsLit\":%u,\"redLightCount\":%u,\"green\":%s,\"active\":%s},\"finishDisplay\":{\"active\":%s,\"until\":%llu,\"remainingUs\":%llu,\"durationSeconds\":%u},\"practiceSummaryAvailable\":%s}",startPhase(value.startPhase),(unsigned long long)value.startPhaseUntil,unsigned(value.redLightsLit),unsigned(value.redLightCount),value.startLightsGreen?"true":"false",value.startPhase!=StartPresentationPhase::None?"true":"false",value.finishDisplayActive?"true":"false",(unsigned long long)value.finishDisplayUntil,(unsigned long long)value.finishDisplayRemaining,unsigned(value.finishDisplayDurationSeconds),value.practiceSummaryAvailable?"true":"false")&&ok;length=n;return ok;
+    ok=appendJson(out,cap,n,"],\"startPresentation\":{\"phase\":\"%s\",\"goAt\":%llu,\"redLightsLit\":%u,\"redLightCount\":%u,\"green\":%s,\"active\":%s},\"finishDisplay\":{\"active\":%s,\"until\":%llu,\"remainingUs\":%llu,\"durationSeconds\":%u},\"practiceSummaryAvailable\":%s}",startPhase(value.startPhase),(unsigned long long)value.startPhaseUntil,unsigned(value.redLightsLit),unsigned(value.redLightCount),value.startLightsGreen?"true":"false",value.startPhase!=StartPresentationPhase::None?"true":"false",value.finishDisplayActive?"true":"false",(unsigned long long)value.finishDisplayUntil,(unsigned long long)value.finishDisplayRemaining,unsigned(value.finishDisplayDurationSeconds),value.practiceSummaryAvailable?"true":"false")&&ok;
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    if (ok && n && out[n-1]=='}') {
+      --n;
+      ok=appendJson(out,cap,n,",\"run\":{\"staging\":%u,\"light\":%u,\"reactionUs\":%lld,"
+          "\"elapsedUs\":%llu,\"rawUs\":%llu,\"penaltyUs\":%llu,\"adjustedUs\":%llu,"
+          "\"launched\":%u,\"warning\":%u,\"dnf\":%u,\"red\":%u,\"sealed\":%u,"
+          "\"splits\":%u,\"lastSplitUs\":%llu}}",
+          unsigned(value.staging),unsigned(value.light),(long long)value.reactionUs,
+          (unsigned long long)value.raceElapsed,(unsigned long long)value.rawUs,
+          (unsigned long long)value.penaltyUs,(unsigned long long)value.adjustedUs,
+          unsigned(value.launched),unsigned(value.warning),unsigned(value.dnf),unsigned(value.red),
+          unsigned(value.resultSealed),unsigned(value.splits),(unsigned long long)value.lastSplitUs);
+    }
+#endif
+    length=n;return ok;
   }
-  static const char* setupMode(SessionMode mode){return mode==SessionMode::OpenPractice?"OPEN_PRACTICE":mode==SessionMode::Endurance?"ENDURANCE":mode==SessionMode::None?"NONE":"LAP_RACE";}
+  static const char* setupMode(SessionMode mode) {
+    switch (mode) {
+    case SessionMode::LapRace: return "LAP_RACE";
+    case SessionMode::Endurance: return "ENDURANCE";
+    case SessionMode::OpenPractice: return "OPEN_PRACTICE";
+#ifdef PP_TIMED_STAGE_ENGINEERING
+    case SessionMode::TimedStage: return "TIMED_STAGE";
+#endif
+#ifdef PP_DRAG_ENGINEERING
+    case SessionMode::Drag: return "DRAG";
+#endif
+    default: return "NONE";
+    }
+  }
   static const char* readinessText(StartReadiness value){switch(value){case StartReadiness::Ready:return "READY";case StartReadiness::InvalidRaceSetup:return "INVALID_RACE_SETUP";case StartReadiness::CapabilityUnavailable:return "CAPABILITY_UNAVAILABLE";default:return "LIFECYCLE_NOT_STARTABLE";}}
   static bool serializeProposal(const ProposedRaceSetup* setup,uint64_t epoch,uint32_t revision,StartReadiness readiness,char*out,size_t cap,size_t&length){
-    if(!setup)return false;size_t n=0;const bool blocking=readiness!=StartReadiness::Ready;const char*severity=blocking?"BLOCKING":"NONE";bool ok=appendJson(out,cap,n,"{\"formatVersion\":1,\"controllerEpoch\":\"%llu\",\"proposalRevision\":%lu,\"startable\":%s,\"readiness\":\"%s\",\"readinessContext\":{\"version\":1,\"code\":\"%s\",\"severity\":\"%s\",\"blocking\":%s,\"lane\":0},\"mode\":\"%s\",\"lapTarget\":%lu,\"durationMinutes\":%u,\"finishBehaviour\":\"%s\",\"activeLanes\":%u,\"simulatedSession\":%s,\"supportedModes\":[{\"mode\":\"LAP_RACE\",\"available\":true},{\"mode\":\"OPEN_PRACTICE\",\"available\":true},{\"mode\":\"ENDURANCE\",\"available\":true},{\"mode\":\"TIMED_STAGE\",\"available\":false},{\"mode\":\"DRAG\",\"available\":false}],\"entries\":[",(unsigned long long)epoch,(unsigned long)revision,readiness==StartReadiness::Ready?"true":"false",readinessText(readiness),readinessCode(readiness),severity,blocking?"true":"false",setupMode(setup->mode),(unsigned long)setup->lapTarget,unsigned(setup->durationMinutes),finishBehaviour(setup->finish),unsigned(setup->activeLanes),setup->simulatedSession?"true":"false");
+    if(!setup)return false;
+    const char* stageAvailable="false";
+    const char* dragAvailable="false";
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    if (setup->simulatedSession) {
+      stageAvailable=RaceControlModule::supportedMode(SessionMode::TimedStage)?"true":"false";
+      dragAvailable=RaceControlModule::supportedMode(SessionMode::Drag)?"true":"false";
+    }
+#endif
+    size_t n=0;const bool blocking=readiness!=StartReadiness::Ready;const char*severity=blocking?"BLOCKING":"NONE";bool ok=appendJson(out,cap,n,"{\"formatVersion\":1,\"controllerEpoch\":\"%llu\",\"proposalRevision\":%lu,\"startable\":%s,\"readiness\":\"%s\",\"readinessContext\":{\"version\":1,\"code\":\"%s\",\"severity\":\"%s\",\"blocking\":%s,\"lane\":0},\"mode\":\"%s\",\"lapTarget\":%lu,\"durationMinutes\":%u,\"finishBehaviour\":\"%s\",\"activeLanes\":%u,\"simulatedSession\":%s,\"supportedModes\":[{\"mode\":\"LAP_RACE\",\"available\":true},{\"mode\":\"OPEN_PRACTICE\",\"available\":true},{\"mode\":\"ENDURANCE\",\"available\":true},{\"mode\":\"TIMED_STAGE\",\"available\":%s},{\"mode\":\"DRAG\",\"available\":%s}],\"entries\":[",(unsigned long long)epoch,(unsigned long)revision,readiness==StartReadiness::Ready?"true":"false",readinessText(readiness),readinessCode(readiness),severity,blocking?"true":"false",setupMode(setup->mode),(unsigned long)setup->lapTarget,unsigned(setup->durationMinutes),finishBehaviour(setup->finish),unsigned(setup->activeLanes),setup->simulatedSession?"true":"false",stageAvailable,dragAvailable);
     for(uint8_t i=0;i<setup->activeLanes&&i<PP_MAX_ENTRIES;++i){const auto&e=setup->entries[i];ok=appendJson(out,cap,n,"%s{\"index\":%u,\"lane\":%u,\"inputDevice\":%lu,\"inputCapability\":%u,\"mugId\":%lu}",i?",":"",unsigned(i),unsigned(e.startFinish.lane),(unsigned long)e.startFinish.input.device,unsigned(e.startFinish.input.capability),(unsigned long)e.mugId)&&ok;}
     ok=appendJson(out,cap,n,"]}")&&ok;length=n;return ok;
   }
@@ -1327,7 +1364,7 @@ private:
     return finish>=origin?finish-origin:0;
   }
   static bool serializeResults(const RaceEngineModule::CompletedRaceResult&r,char*out,size_t cap,size_t&length,const DetailSource* detailSource=nullptr){
-    const uint64_t overtimeUs=r.overtime&&r.finishTime>r.expiryTime?r.finishTime-r.expiryTime:0;size_t n=0;const char* mode=r.mode==SessionMode::Endurance?"ENDURANCE":r.mode==SessionMode::OpenPractice?"OPEN_PRACTICE":"LAP_RACE";bool ok=true;ok=appendJson(out,cap,n,"{\"sealed\":%s,\"valid\":%s,\"mode\":\"%s\"",r.sealed?"true":"false",r.valid?"true":"false",mode)&&ok;ok=appendJson(out,cap,n,",\"lapTarget\":%lu,\"durationMinutes\":%u,\"durationUs\":%llu",(unsigned long)r.lapTarget,unsigned(r.durationMinutes),(unsigned long long)r.durationUs)&&ok;ok=appendJson(out,cap,n,",\"expiryTime\":%llu,\"overtime\":%s,\"overtimeUs\":%llu",(unsigned long long)r.expiryTime,r.overtime?"true":"false",(unsigned long long)overtimeUs)&&ok;ok=appendJson(out,cap,n,",\"winningTime\":%llu,\"finishTime\":%llu,\"finishBehaviour\":\"%s\"",(unsigned long long)r.winningTime,(unsigned long long)r.finishTime,finishBehaviour(r.behaviour))&&ok;ok=appendJson(out,cap,n,",\"deadHeat\":%s,\"fastestLap\":%llu,\"fastestEntryId\":%lu,\"fastestLapTied\":%s,\"entries\":[",r.deadHeat?"true":"false",(unsigned long long)r.fastestLap,(unsigned long)r.fastestEntryId,r.fastestLapTied?"true":"false")&&ok;
+    const uint64_t overtimeUs=r.overtime&&r.finishTime>r.expiryTime?r.finishTime-r.expiryTime:0;size_t n=0;const char* mode=setupMode(r.mode);bool ok=true;ok=appendJson(out,cap,n,"{\"sealed\":%s,\"valid\":%s,\"mode\":\"%s\"",r.sealed?"true":"false",r.valid?"true":"false",mode)&&ok;ok=appendJson(out,cap,n,",\"lapTarget\":%lu,\"durationMinutes\":%u,\"durationUs\":%llu",(unsigned long)r.lapTarget,unsigned(r.durationMinutes),(unsigned long long)r.durationUs)&&ok;ok=appendJson(out,cap,n,",\"expiryTime\":%llu,\"overtime\":%s,\"overtimeUs\":%llu",(unsigned long long)r.expiryTime,r.overtime?"true":"false",(unsigned long long)overtimeUs)&&ok;ok=appendJson(out,cap,n,",\"winningTime\":%llu,\"finishTime\":%llu,\"finishBehaviour\":\"%s\"",(unsigned long long)r.winningTime,(unsigned long long)r.finishTime,finishBehaviour(r.behaviour))&&ok;ok=appendJson(out,cap,n,",\"deadHeat\":%s,\"fastestLap\":%llu,\"fastestEntryId\":%lu,\"fastestLapTied\":%s,\"entries\":[",r.deadHeat?"true":"false",(unsigned long long)r.fastestLap,(unsigned long)r.fastestEntryId,r.fastestLapTied?"true":"false")&&ok;
     if(r.entryCount>PP_MAX_ENTRIES)ok=false;const uint8_t count=r.entryCount>PP_MAX_ENTRIES?PP_MAX_ENTRIES:r.entryCount;
     for(uint8_t i=0;i<count&&ok;++i){const auto&e=r.entries[i];ok=appendJson(out,cap,n,"%s{\"raceEntryId\":%lu,\"mugId\":%lu,\"name\":",i?",":"",(unsigned long)e.raceEntryId,(unsigned long)e.mugId)&&ok;ok=appendJsonString(out,cap,n,e.mugName)&&ok;ok=appendJson(out,cap,n,",\"lane\":%u,\"laps\":%lu,\"classifiedLaps\":%lu,\"lapPenalty\":%lu,\"rank\":%lu,\"tied\":%s,\"lapsBehind\":%lu,\"completed\":%s,\"completionTime\":%llu,\"finishDurationUs\":%llu,\"bestLap\":%llu}",unsigned(e.lane),(unsigned long)e.laps,(unsigned long)e.classifiedLaps,(unsigned long)e.lapPenalty,(unsigned long)e.rank,e.tied?"true":"false",(unsigned long)e.lapsBehind,e.completed?"true":"false",(unsigned long long)e.completionTime,(unsigned long long)finishDurationUs(e,detailSource),(unsigned long long)e.bestLap)&&ok;}
     ok=appendJson(out,cap,n,"]}")&&ok;length=n;return ok;
@@ -1385,7 +1422,7 @@ private:
       for(uint8_t i=0;i<total&&ok;++i){
         size_t bytes=0;uint32_t sequence=0;
         if(!history->loadNewest(i,reinterpret_cast<uint8_t*>(loaded),sizeof(*loaded),bytes,sequence)||bytes!=sizeof(*loaded)||!loaded->sealed||loaded->formatVersion!=RaceEngineModule::ResultFormatVersion){ok=false;break;}
-        const char* mode=loaded->mode==SessionMode::Endurance?"ENDURANCE":loaded->mode==SessionMode::OpenPractice?"OPEN_PRACTICE":"LAP_RACE";
+        const char* mode=setupMode(loaded->mode);
         const uint64_t overtimeUs=loaded->overtime&&loaded->finishTime>loaded->expiryTime?loaded->finishTime-loaded->expiryTime:0;ok=appendJson(out,cap,n,"%s{\"sequence\":%lu,\"sealed\":true,\"mode\":\"%s\",\"durationMinutes\":%u,\"lapTarget\":%lu,\"finishBehaviour\":\"%s\",\"winningTime\":%llu,\"finishTime\":%llu,\"expiryTime\":%llu,\"overtime\":%s,\"overtimeUs\":%llu,\"fastestLap\":%llu,\"entryCount\":%u,\"entries\":[",i?",":"",(unsigned long)sequence,mode,unsigned(loaded->durationMinutes),(unsigned long)loaded->lapTarget,finishBehaviour(loaded->behaviour),(unsigned long long)loaded->winningTime,(unsigned long long)loaded->finishTime,(unsigned long long)loaded->expiryTime,loaded->overtime?"true":"false",(unsigned long long)overtimeUs,(unsigned long long)loaded->fastestLap,unsigned(loaded->entryCount));
         const uint8_t count=loaded->entryCount>PP_MAX_ENTRIES?PP_MAX_ENTRIES:loaded->entryCount;if(loaded->entryCount>PP_MAX_ENTRIES)ok=false;
         for(uint8_t j=0;j<count&&ok;++j){const auto&e=loaded->entries[j];ok=appendJson(out,cap,n,"%s{\"raceEntryId\":%lu,\"mugId\":%lu,\"name\":",j?",":"",(unsigned long)e.raceEntryId,(unsigned long)e.mugId)&&ok;ok=appendJsonString(out,cap,n,e.mugName)&&ok;ok=appendJson(out,cap,n,",\"lane\":%u,\"laps\":%lu,\"classifiedLaps\":%lu,\"lapPenalty\":%lu,\"rank\":%lu,\"lapsBehind\":%lu,\"completed\":%s}",unsigned(e.lane),(unsigned long)e.laps,(unsigned long)e.classifiedLaps,(unsigned long)e.lapPenalty,(unsigned long)e.rank,(unsigned long)e.lapsBehind,e.completed?"true":"false")&&ok;}
@@ -1439,6 +1476,28 @@ private:
   static esp_err_t resultsRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/results"); client(request); uint32_t sequence=0;
     if(!historySequenceQuery(request,sequence)){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid history sequence");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL;}
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    if (!sequence) {
+      const auto v=instance()->current();
+      if (RaceControlModule::engineeringMode(v.sessionMode)) {
+        char body[512];
+        const int n=snprintf(body,sizeof(body),
+          "{\"mode\":\"%s\",\"sealed\":%s,\"valid\":%s,\"simulatedSession\":true,"
+          "\"elapsedUs\":%llu,\"reactionUs\":%lld,\"red\":%s,\"rawUs\":%llu,"
+          "\"penaltyUs\":%llu,\"adjustedUs\":%llu,\"dnf\":%s,\"splits\":%u}",
+          setupMode(v.sessionMode),v.resultSealed?"true":"false",v.resultValid?"true":"false",
+          (unsigned long long)v.raceElapsed,(long long)v.reactionUs,v.red?"true":"false",
+          (unsigned long long)v.rawUs,(unsigned long long)v.penaltyUs,
+          (unsigned long long)v.adjustedUs,v.dnf?"true":"false",unsigned(v.splits));
+        if (n<0 || size_t(n)>=sizeof(body)) { trace.complete(ESP_FAIL); return ESP_FAIL; }
+        httpd_resp_set_type(request,"application/json");
+        httpd_resp_set_hdr(request,"Cache-Control","no-store");
+        const auto sent=httpd_resp_send(request,body,n);
+        trace.complete(sent);
+        return sent;
+      }
+    }
+#endif
     auto* loaded=static_cast<RaceEngineModule::CompletedRaceResult*>(calloc(1,sizeof(RaceEngineModule::CompletedRaceResult))); char* json=static_cast<char*>(malloc(ResultsJsonCapacity));
     if(!loaded||!json){if(loaded)RaceEngineModule::clearResult(*loaded);free(loaded);free(json);httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"result buffer unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL;}
     bool found=false; const auto&r=instance()->displayResult(*loaded,sequence,found); if(sequence&&!found){RaceEngineModule::clearResult(*loaded);free(loaded);free(json);httpd_resp_send_err(request,HTTPD_404_NOT_FOUND,"history result not found");trace.complete(ESP_ERR_NOT_FOUND);return ESP_FAIL;}
@@ -1495,7 +1554,7 @@ private:
         ++unreadable;
         continue;
       }
-      char chunk[1536];const char* mode=stored->mode==SessionMode::Endurance?"ENDURANCE":stored->mode==SessionMode::OpenPractice?"OPEN_PRACTICE":"LAP_RACE";
+      char chunk[1536];const char* mode=setupMode(stored->mode);
       const uint64_t overtimeUs=stored->overtime&&stored->finishTime>stored->expiryTime?stored->finishTime-stored->expiryTime:0;
       const int n=snprintf(chunk,sizeof(chunk),"%s{\"sequence\":%lu,\"sealed\":true,\"mode\":\"%s\",\"durationMinutes\":%u,\"lapTarget\":%lu,\"finishBehaviour\":\"%s\",\"winningTime\":%llu,\"finishTime\":%llu,\"expiryTime\":%llu,\"overtime\":%s,\"overtimeUs\":%llu,\"fastestLap\":%llu,\"entryCount\":%u,\"entries\":[",i>unreadable?",":"",(unsigned long)sequence,mode,unsigned(stored->durationMinutes),(unsigned long)stored->lapTarget,finishBehaviour(stored->behaviour),(unsigned long long)stored->winningTime,(unsigned long long)stored->finishTime,(unsigned long long)stored->expiryTime,stored->overtime?"true":"false",(unsigned long long)overtimeUs,(unsigned long long)stored->fastestLap,unsigned(stored->entryCount));
       if(n<0||static_cast<size_t>(n)>=sizeof(chunk)){sent=ESP_ERR_INVALID_SIZE;break;}
@@ -1582,6 +1641,11 @@ private:
       ? presentation_.overtime / 1000000ULL
       : presentation_.remainingDuration / 1000000ULL;
     const bool changed = !presentationKnown_ ||
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+      next.staging!=presentation_.staging || next.light!=presentation_.light ||
+      next.splitCount!=presentation_.splitCount || next.launched!=presentation_.launched ||
+      next.runSecond!=presentation_.runSecond ||
+#endif
       next.lifecycle != presentation_.lifecycle ||
       next.sessionMode != presentation_.sessionMode ||
       next.durationExpired != presentation_.durationExpired ||
@@ -1713,7 +1777,11 @@ private:
       invalidateSseSession(session, true);
       return;
     }
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    char payload[320];
+#else
     char payload[192];
+#endif
     const uint32_t revision = noticeRevision_;
     const bool noticePending = revision != session->sentRevision;
     const uint32_t presentationSequence = presentationSequence_;
@@ -1751,6 +1819,15 @@ private:
       length = snprintf(payload, sizeof(payload), "event: control\ndata: {\"kind\":\"CONTROL_CHANGED\"}\n\n");
     } else {
       const auto& p = presentation_;
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+      if (RaceControlModule::engineeringMode(p.sessionMode) || p.staging) {
+        length=snprintf(payload,sizeof(payload),
+          "event: presentation\ndata: {\"l\":\"%s\",\"m\":\"%s\",\"t\":%llu,\"staging\":%u,\"light\":%u,\"splits\":%u,\"launched\":%u,\"runSecond\":%llu}\n\n",
+          lifecycle(p.lifecycle),setupMode(p.sessionMode),(unsigned long long)systemTime(),
+          unsigned(p.staging),unsigned(p.light),unsigned(p.splitCount),unsigned(p.launched),
+          (unsigned long long)p.runSecond);
+      } else
+#endif
       length = snprintf(payload, sizeof(payload),
         "event: presentation\ndata: {\"l\":\"%s\",\"m\":\"%s\",\"t\":%llu,\"r\":%llu,\"o\":%llu,\"x\":%s,\"p\":\"%s\",\"n\":%u,\"c\":%u,\"g\":%s}\n\n",
         lifecycle(p.lifecycle), setupMode(p.sessionMode),
@@ -1760,7 +1837,11 @@ private:
         unsigned(p.redLightsLit), unsigned(p.redLightCount),
         p.startLightsGreen ? "true" : "false");
     }
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    char frame[384];
+#else
     char frame[256];
+#endif
     int frameLength = 0;
     if (length > 0) {
       const int header = snprintf(frame, sizeof(frame), "%x\r\n", unsigned(length));
@@ -2019,7 +2100,14 @@ private:
   static bool setupFromBody(httpd_req_t* request,uint32_t& correlation,SessionMode& mode,uint32_t& lapTarget,uint16_t& duration,uint8_t& finish,uint32_t& revision,uint64_t* traceId=nullptr,uint8_t* assignmentMask=nullptr,InputIdentity* lane1=nullptr,InputIdentity* lane2=nullptr,uint8_t* racerAssignmentMask=nullptr,uint32_t* lane1MugId=nullptr,uint32_t* lane2MugId=nullptr){
     if(request->content_len<=0||request->content_len>=512)return false;char body[512]{};int received=0;while(received<request->content_len){const int part=httpd_req_recv(request,body+received,request->content_len-received);if(part<=0)return false;received+=part;}
     const char* c=strstr(body,"\"correlationId\"");const char* cc=c?strchr(c,':'):nullptr;const char* m=strstr(body,"\"mode\"");const char* mc=m?strchr(m,':'):nullptr;const char* lp=strstr(body,"\"lapTarget\"");const char* lc=lp?strchr(lp,':'):nullptr;const char* du=strstr(body,"\"durationMinutes\"");const char* dc=du?strchr(du,':'):nullptr;const char* fp=strstr(body,"\"finishPolicy\"");const char* fc=fp?strchr(fp,':'):nullptr;const char* rv=strstr(body,"\"proposalRevision\"");const char* rc=rv?strchr(rv,':'):nullptr;
-    if(!cc||!mc||!lc||!dc||!fc||!rc)return false;char* end=nullptr;const unsigned long cv=strtoul(cc+1,&end,10);if(!end||end==cc+1||cv==0||cv>UINT32_MAX)return false;correlation=uint32_t(cv);if(strstr(mc,"OPEN_PRACTICE"))mode=SessionMode::OpenPractice;else if(strstr(mc,"ENDURANCE"))mode=SessionMode::Endurance;else if(strstr(mc,"LAP_RACE"))mode=SessionMode::LapRace;else return false;lapTarget=uint32_t(strtoul(lc+1,nullptr,10));duration=uint16_t(strtoul(dc+1,nullptr,10));finish=uint8_t(strtoul(fc+1,nullptr,10));revision=uint32_t(strtoul(rc+1,nullptr,10));if(traceId){const char* t=strstr(body,"\"diagnosticTraceId\"");const char* tc=t?strchr(t,':'):nullptr;*traceId=tc?strtoull(tc+1,nullptr,10):0;}
+    if(!cc||!mc||!lc||!dc||!fc||!rc)return false;char* end=nullptr;const unsigned long cv=strtoul(cc+1,&end,10);if(!end||end==cc+1||cv==0||cv>UINT32_MAX)return false;correlation=uint32_t(cv);const char* token=mc+1;
+    while (*token==' ' || *token=='\t') ++token;
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    if (!strncmp(token,"\"TIMED_STAGE\"",13)) mode=SessionMode::TimedStage;
+    else if (!strncmp(token,"\"DRAG\"",6)) mode=SessionMode::Drag;
+    else
+#endif
+    if(strstr(mc,"OPEN_PRACTICE"))mode=SessionMode::OpenPractice;else if(strstr(mc,"ENDURANCE"))mode=SessionMode::Endurance;else if(strstr(mc,"LAP_RACE"))mode=SessionMode::LapRace;else return false;lapTarget=uint32_t(strtoul(lc+1,nullptr,10));duration=uint16_t(strtoul(dc+1,nullptr,10));finish=uint8_t(strtoul(fc+1,nullptr,10));revision=uint32_t(strtoul(rc+1,nullptr,10));if(traceId){const char* t=strstr(body,"\"diagnosticTraceId\"");const char* tc=t?strchr(t,':'):nullptr;*traceId=tc?strtoull(tc+1,nullptr,10):0;}
     if (assignmentMask) {
       *assignmentMask = 0;
       auto parseIdentity = [&](const char* deviceKey, const char* capabilityKey, InputIdentity* value, uint8_t bit) {

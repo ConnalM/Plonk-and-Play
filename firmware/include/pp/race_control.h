@@ -164,10 +164,29 @@ public:
     if (!validMugIdentity(setup_->entries[0].mugId, identityFailure) ||
         (setup_->activeLanes > 1 && !validMugIdentity(setup_->entries[1].mugId, identityFailure)))
       return StartReadiness::InvalidRaceSetup;
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    if (engineeringMode(setup_->mode) && (!detectorProvider_ ||
+        !requiredDetectorCapabilitiesHealthy(*setup_,*detectorProvider_) ||
+        (setup_->mode==SessionMode::Drag && !detectorProvider_->stagedClear())))
+      return StartReadiness::CapabilityUnavailable;
+#endif
     if(!requiredCapabilityAvailable_)return StartReadiness::CapabilityUnavailable;
     return StartReadiness::Ready;
   }
-  static bool supportedMode(SessionMode mode){return mode==SessionMode::LapRace||mode==SessionMode::OpenPractice||mode==SessionMode::Endurance;}
+  static bool engineeringMode(SessionMode mode) {
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    return mode==SessionMode::TimedStage || mode==SessionMode::Drag;
+#else
+    (void)mode;
+    return false;
+#endif
+  }
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  DetectorProvider::Staging staging() const {
+    return detectorProvider_ ? detectorProvider_->staging() : DetectorProvider::Staging::Approach;
+  }
+#endif
+  static bool supportedMode(SessionMode mode){return engineeringMode(mode)|| mode==SessionMode::LapRace||mode==SessionMode::OpenPractice||mode==SessionMode::Endurance;}
   bool startCommitted()const{return startCommitted_;} bool integrityFaulted()const{return integrityFaulted_;} RaceIntegrityReason integrityReason()const{return integrityReason_;}
   uint8_t redLightCount()const{return definition_?definition_->redLightCount():5;} uint8_t startSignal()const{return definition_?definition_->startSignal():0;} uint8_t startTiming()const{return definition_?definition_->startTiming():2;} Time finalDelay()const{return finalDelay_;}
   // Optional remote ingress. Owner loop only, after authenticated transport
@@ -477,10 +496,38 @@ private:
       return;
     }
     ProposedRaceSetup candidate=*setup_;
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    if (engineeringMode(candidate.mode) || engineeringMode(request.sessionMode)) {
+      if (!controllerSetup || request.setupAssignmentMask || request.setupRacerAssignmentMask ||
+          (engineeringMode(request.sessionMode) && !candidate.simulatedSession)) {
+        reject(request.correlation,RequestRejection::PermissionDenied); return;
+      }
+      if (!engineeringMode(candidate.mode)) circuitSetup_=candidate;
+      const bool armed=candidate.simulatedSession;
+      if (circuitSetup_.activeLanes==2) candidate=circuitSetup_;
+      candidate.simulatedSession=armed;
+      if (engineeringMode(request.sessionMode)) {
+        candidate.activeLanes=1;
+        candidate.secondStartFinish=candidate.entries[1].startFinish;
+        candidate.falseStartCapability=request.sessionMode==SessionMode::TimedStage;
+        candidate.falseStartPolicy=candidate.falseStartCapability ? 1 : 0;
+        candidate.dragTree=DragTree::Sportsman;
+        candidate.stageSlot={};
+        candidate.stageFinish={};
+      }
+    }
+#endif
     candidate.mode=request.sessionMode;
     candidate.lapTarget=request.setupLapTarget;
     candidate.durationMinutes=request.setupDurationMinutes;
     candidate.finish=static_cast<LapFinishBehaviour>(request.setupFinishPolicy);
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    if (engineeringMode(candidate.mode)) {
+      candidate.durationMinutes=0;
+      candidate.finish=LapFinishBehaviour::Immediate;
+      if (candidate.mode==SessionMode::Drag) candidate.lapTarget=0;
+    }
+#endif
     if (request.setupAssignmentMask != 0) {
       // Track Setup is a bounded two-lane installation operation.  The
       // proposal remains Race Control's authority; Browser values are only a
@@ -539,6 +586,9 @@ private:
         return;
       }
     }
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    if (candidate.mode!=setup_->mode && detectorProvider_) detectorProvider_->resetStaging();
+#endif
     proposedSetup_=normalised(candidate);setup_=&proposedSetup_;practiceSummaryPending_=false;++proposalRevision_;changed();result(request.correlation,RequestResult::Accepted);
   }
   void handleStart(const Message& request,Time now){
@@ -666,6 +716,9 @@ private:
     }
     return true;
   }
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  ProposedRaceSetup circuitSetup_{};
+#endif
   Bus& bus_;Bus::Endpoint endpoint_;ActiveSessionDefinition& active_;HistoryStore* history_=nullptr;TrackRecordStore* records_=nullptr;DetectorProvider* detectorProvider_=nullptr;TrackConfigurationPersistence* trackConfigurationPersistence_=nullptr;RacerSelectionPersistence* racerSelectionPersistence_=nullptr;MugCatalog* mugCatalog_=nullptr;const SessionDefinition* definition_=nullptr;const ProposedRaceSetup* setup_=nullptr;uint16_t standaloneTasterSource_=0,controllerSource_=0;const StartAuthority* controllerAuthority_=nullptr;
   SessionLifecycle state_=SessionLifecycle::Ready;Time go_=0,pauseAt_=0,scheduledRestart_=0,settledAt_=0,finalDelay_=0,durationExpiry_=0,durationRemaining_=0,finishDisplayUntil_=0,goPresentationUntil_=0;RestartMethod restartMethod_=RestartMethod::None;bool requiredCapabilityAvailable_=false,startCommitted_=false,integrityFaulted_=false,practiceSummaryPending_=false,pauseSettled_=false,durationExpired_=false,durationPublished_=false,resumeScheduled_=false,finishDisplayActive_=false;uint8_t finishDisplayDurationSeconds_=5;Delivery lastFactDelivery_=Delivery::Invalid;RaceIntegrityReason integrityReason_=RaceIntegrityReason::None;
   uint32_t nextSessionId_=1,nextRaceEntryId_=1;
