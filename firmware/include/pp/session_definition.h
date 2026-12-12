@@ -61,6 +61,17 @@ inline ProposedRaceSetup normalised(const ProposedRaceSetup& setup) {
 
 inline bool valid(const ProposedRaceSetup& original) {
   const ProposedRaceSetup s=normalised(original);
+#ifdef PP_TIMED_STAGE_ENGINEERING
+  if (s.mode == SessionMode::TimedStage) {
+    if (!s.simulatedSession || s.activeLanes != 1 || s.lapTarget != 1 ||
+        s.durationMinutes || s.finish != LapFinishBehaviour::Immediate ||
+        !s.falseStartCapability || s.falseStartPolicy != 1) return false;
+    // Apply the ordinary one-entry identity and start configuration checks.
+    auto common = s;
+    common.mode = SessionMode::LapRace;
+    return valid(common);
+  }
+#endif
    if (!s.activeLanes || s.activeLanes>PP_MAX_ENTRIES ||
        (s.mode==SessionMode::LapRace && !s.lapTarget) ||
        (s.mode==SessionMode::Endurance && (s.durationMinutes<1 || s.durationMinutes>999)) ||
