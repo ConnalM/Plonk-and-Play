@@ -12,7 +12,11 @@ namespace pp::taster_link::wire {
 // Fixed two-lane display snapshot, independent of PP_MAX_ENTRIES and native
 // object layout. Not the future configurable auxiliary display schema.
 enum class DisplayLifecycle : uint8_t { Ready=0, Starting=1, Racing=2, Paused=3, Restarting=4, Finished=5, Faulted=6 };
-enum class DisplayMode : uint8_t { None=0, Laps=1, Practice=2, Timed=3 };
+enum class DisplayMode : uint8_t { None=0, Laps=1, Practice=2, Timed=3
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  , TimedStage=4, Drag=5
+#endif
+};
 enum class Readiness : uint8_t { Ready=0, NotStartable=1, InvalidSetup=2, CapabilityUnavailable=3 };
 enum class Phase : uint8_t { None=0, Countdown=1, ResumeCountdown=2, Go=3 };
 enum class FinishPolicy : uint8_t { Immediate=0, CurrentLap=1, FullDistance=2 };
@@ -36,6 +40,14 @@ struct DisplayLane {
   uint64_t lastLapUs=0, bestLapUs=0, finishUs=0, overtimeUs=0, gapUs=0;
 };
 struct DisplaySnapshot {
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  // Engineering display schema 2. Commands and duration fields retain their
+  // original meanings. Reaction magnitude uses the red bit for its sign.
+  uint8_t staging=0, light=0;
+  bool launched=false, red=false, warning=false, dnf=false;
+  uint32_t splits=0;
+  uint64_t reactionMagnitudeUs=0, lastSplitUs=0, penaltyUs=0, adjustedUs=0;
+#endif
   Session session{};
   uint64_t authorityGeneration=0, lifecycleRevision=0, raceId=0, coreTimeUs=0;
   uint32_t proposalRevision=0;
@@ -108,8 +120,19 @@ inline bool emptyLane(const DisplayLane& l) {
     !l.finishUs && !l.overtimeUs && !l.gapUs;
 }
 inline bool validDisplay(const DisplaySnapshot& s) {
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  constexpr auto lastMode=DisplayMode::Drag;
+  const bool special=s.activeMode>DisplayMode::Timed || s.proposalMode>DisplayMode::Timed;
+  if ((special && (s.tasterAllowed || s.entryCount>1 || s.proposedLanes>1)) ||
+      (s.activeMode>DisplayMode::Timed && !(s.flags&Simulated)) ||
+      s.staging>2 || s.light>6 || s.splits>16 ||
+      (s.red && (!s.launched || s.activeMode!=DisplayMode::Drag)) ||
+      (s.light && s.activeMode!=DisplayMode::Drag)) return false;
+#else
+  constexpr auto lastMode=DisplayMode::Timed;
+#endif
   if(!s.session.valid() || !enumAtMost(s.lifecycle,DisplayLifecycle::Faulted) ||
-     !enumAtMost(s.activeMode,DisplayMode::Timed) || !enumAtMost(s.proposalMode,DisplayMode::Timed) ||
+     !enumAtMost(s.activeMode,lastMode) || !enumAtMost(s.proposalMode,lastMode) ||
      !enumAtMost(s.readiness,Readiness::CapabilityUnavailable) ||
      !enumAtMost(s.activeFinish,FinishPolicy::FullDistance) ||
      !enumAtMost(s.proposalFinish,FinishPolicy::FullDistance) ||
@@ -136,7 +159,11 @@ inline bool validDisplay(const DisplaySnapshot& s) {
 
 // Exact fixed-size payload: 196-byte common state + 2*63-byte lane slots.
 // Unused lane slots are all zero. Encoder and decoder share explicit widths.
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+constexpr size_t DisplayPayloadSize=322+40;
+#else
 constexpr size_t DisplayPayloadSize=322;
+#endif
 inline void displayPut(uint8_t*& p,uint64_t v,unsigned n) {
   for(unsigned i=n;i;--i) *p++=static_cast<uint8_t>(v>>(8u*(i-1u)));
 }
@@ -163,6 +190,12 @@ inline bool encodeDisplay(const DisplaySnapshot& s,uint8_t* bytes,size_t length)
     u(l.position,4); u(l.lapsBehind,4); u(l.lastLapUs,8); u(l.bestLapUs,8);
     u(l.finishUs,8); u(l.overtimeUs,8); u(l.gapUs,8);
   }
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  u(2,1); u(s.staging,1); u(s.light,1);
+  u(s.launched | (s.red<<1) | (s.warning<<2) | (s.dnf<<3),1);
+  u(s.splits,4); u(s.reactionMagnitudeUs,8); u(s.lastSplitUs,8);
+  u(s.penaltyUs,8); u(s.adjustedUs,8);
+#endif
   return static_cast<size_t>(p-bytes)==length;
 }
 inline bool decodeDisplay(Session session,const uint8_t* bytes,size_t length,DisplaySnapshot& out) {
@@ -186,6 +219,15 @@ inline bool decodeDisplay(Session session,const uint8_t* bytes,size_t length,Dis
     l.position=u(4); l.lapsBehind=u(4); l.lastLapUs=u(8); l.bestLapUs=u(8);
     l.finishUs=u(8); l.overtimeUs=u(8); l.gapUs=u(8);
   }
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  if (u(1)!=2) return false;
+  s.staging=u(1); s.light=u(1);
+  const auto bits=u(1);
+  if (bits>15) return false;
+  s.launched=bits&1; s.red=bits&2; s.warning=bits&4; s.dnf=bits&8;
+  s.splits=u(4); s.reactionMagnitudeUs=u(8); s.lastSplitUs=u(8);
+  s.penaltyUs=u(8); s.adjustedUs=u(8);
+#endif
   if(static_cast<size_t>(p-bytes)!=length || !validDisplay(s)) return false;
   out=s; return true;
 }

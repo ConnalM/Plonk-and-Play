@@ -39,6 +39,7 @@ public:
 
   void sync() {
     snapshot_ = authority_.snapshot();
+    if (auxiliaryOnly()) desiredPending_=false;
     if (!desiredPending_ ||
         (proposalMatchesDesired() && snapshot_.proposalRevision != desiredRevision_)) {
       desiredPending_ = false;
@@ -57,7 +58,12 @@ public:
   uint32_t lapValue() const { return lapValue_; }
   uint32_t durationValue() const { return durationValue_; }
   bool setupPending() const { return desiredPending_ || requestPending_; }
+  bool auxiliaryOnly() const {
+    return RaceControlModule::engineeringMode(snapshot_.proposal.mode) ||
+           RaceControlModule::engineeringMode(snapshot_.state.sessionMode);
+  }
   bool startEnabled() const {
+    if (auxiliaryOnly()) return false;
     return !setupPending() && snapshot_.state.lifecycle == SessionLifecycle::Ready &&
            snapshot_.readiness == StartReadiness::Ready &&
            (selectedMode_ != SessionMode::LapRace || lapValue_ <= kTasterLapMaximum);
@@ -75,6 +81,7 @@ public:
   }
 
   void selectMode(SessionMode mode) {
+    if (auxiliaryOnly()) return;
     if (snapshot_.state.lifecycle != SessionLifecycle::Ready ||
         (mode != SessionMode::LapRace && mode != SessionMode::Endurance)) return;
     selectedMode_ = mode;
@@ -83,6 +90,7 @@ public:
   }
 
   void adjust(int delta) {
+    if (auxiliaryOnly()) return;
     if (snapshot_.state.lifecycle != SessionLifecycle::Ready || delta == 0) return;
     uint32_t& selected = selectedMode_ == SessionMode::Endurance ? durationValue_ : lapValue_;
     selected = adjustedValue(selected, delta);
@@ -95,6 +103,7 @@ public:
   // is sent when the gesture is released.  The normal adjust() path remains
   // unchanged for non-touch clients.
   bool adjustPreview(int delta) {
+    if (auxiliaryOnly()) return false;
     if (snapshot_.state.lifecycle != SessionLifecycle::Ready || delta == 0) {
       return false;
     }
@@ -127,6 +136,7 @@ public:
   }
 
   bool operation(SessionOperation operation, bool confirmed = false) {
+    if (auxiliaryOnly()) return false;
     if (requestPending_) return false;
     pendingWasSetup_ = false;
     pendingCorrelation_ = allocateCorrelation();
@@ -188,6 +198,7 @@ private:
   }
 
   void queueSetup() {
+    if (auxiliaryOnly()) return;
     desiredPending_ = true;
     pendingWasSetup_ = true;
     desiredRevision_ = snapshot_.proposalRevision;
