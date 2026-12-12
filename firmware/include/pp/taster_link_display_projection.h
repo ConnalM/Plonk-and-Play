@@ -40,6 +40,10 @@ PP_WIRE_ENUM(RaceEngineModule::LiveGapKind::Laps,Gap::Laps);
 PP_WIRE_ENUM(RaceEngineModule::LiveGapKind::Time,Gap::Time);
 PP_WIRE_ENUM(TasterCarGraphic::GreenMgb,Graphic::GreenMgb);
 PP_WIRE_ENUM(TasterCarGraphic::RedEtype,Graphic::RedEtype);
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+PP_WIRE_ENUM(SessionMode::TimedStage,DisplayMode::TimedStage);
+PP_WIRE_ENUM(SessionMode::Drag,DisplayMode::Drag);
+#endif
 #undef PP_WIRE_ENUM
 static_assert(TasterPresentationPreferences::LabelBytes+1==LabelSize,"update explicit label mapping");
 
@@ -62,6 +66,17 @@ inline bool projectDisplay(const TasterSnapshot& sample,
   s.tasterAllowed=context.tasterAllowed;
   s.activeMode=static_cast<DisplayMode>(n.sessionMode);
   s.proposalMode=static_cast<DisplayMode>(p.mode);
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  if (RaceControlModule::engineeringMode(n.sessionMode) ||
+      RaceControlModule::engineeringMode(p.mode)) {
+    s.tasterAllowed=false;
+    s.staging=uint8_t(n.staging); s.light=uint8_t(n.light);
+    s.launched=n.launched; s.red=n.red; s.warning=n.warning; s.dnf=n.dnf;
+    s.splits=n.splits; s.lastSplitUs=n.lastSplitUs;
+    s.penaltyUs=n.penaltyUs; s.adjustedUs=n.adjustedUs;
+    s.reactionMagnitudeUs=n.reactionUs<0 ? uint64_t(0)-uint64_t(n.reactionUs) : uint64_t(n.reactionUs);
+  }
+#endif
   s.readiness=static_cast<Readiness>(sample.readiness);
   s.activeFinish=static_cast<FinishPolicy>(n.finishBehaviour);
   s.proposalFinish=static_cast<FinishPolicy>(p.finish);

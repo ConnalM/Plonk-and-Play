@@ -514,6 +514,8 @@ Evidence: [PR #3](https://github.com/ConnalM/Plonk-and-Play/pull/3), [issue #2](
 
 **Browser engineering follow-up.** Armed Loop and Sportsman setup, live timing and result projections added behind both engineering flags. See firmware/README.md. Full Browser, auxiliary, physical and storage acceptance remain open.
 
+**Auxiliary engineering follow-up.** Local WP7 read-only view and paired engineering display schema 2 added for Timed Stage and Drag. Host round trips and ESP32-S3 object compilation only. Full auxiliary, persistence, network and hardware gates remain open.
+
 **Planning gate:** assess implementation effort, shared engine/sensor interfaces, race results schema, track configuration and UI/auxiliary integration after the closed WP8-02 checkpoint; sequence small verified increments rather than expanding the accepted candidate. [Owner promotion on issue #2](https://github.com/ConnalM/Plonk-and-Play/issues/2#issuecomment-7061304177).
 
 ### 5.2 Later v1 tasks — deferred by dependency, not abandoned
