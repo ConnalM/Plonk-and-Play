@@ -526,6 +526,8 @@ Each generated partition table has two 6,553,600-byte app slots at 0x10000 and 0
 
 PlatformIO espressif32 8.0.0, Arduino, esp32-8048s070. Core comparison links core_runtime_esp32.cpp and system_time.cpp using partitions_16mb.csv, bench MUG trace, two entries, four SSE clients and PP_CORE_ENGINEERING_SIMULATION or PP_S4_PRODUCTION_CORE (normal rows). This isolated comparison cannot certify the pinned ESP-IDF release. Integrated Taster uses stage8bp1s3sd-wp7-physical-racing-test with test key only. Normal signed Taster remains unmeasured.
 
+Follow-up d80b2a8 with both flags adds 144 app bytes per target over aux and leaves static DRAM unchanged. Core uses 1,286,912 (+9,072 against baseline), leaving 5,266,688 (80.36%). Taster uses 1,390,336 (+13,424), leaving 5,163,264 (78.79%).
+
 Static DRAM growth warrants checking runtime margins. No separate static PSRAM payload identified in ELF (.ext_ram.dummy is mapping space). Dal to check heap minima, PSRAM, stack, timing and watchdog under concurrent racing, Browser, display and storage load at the next physical witness. AntyG review pending.
 
 

@@ -27,3 +27,16 @@ elements['#stageCue']={};
 context.specialFields({mode:'DRAG'},{});
 assert.equal(elements['#stageCue'].textContent,'Roll back');
 console.log('Embedded Browser view helpers PASS');
+// Compact presentation events lack the controller's complete staged/run facts.
+const listener=html.indexOf("stream.addEventListener('presentation'");
+const limit=html.indexOf('stream.onerror=',listener);
+assert(listener>=0 && limit>listener);
+let handler, polls=0;
+const stream={addEventListener:(_,cb)=>handler=cb};
+const P={mode:'DRAG'};
+Object.assign(context,{stream,eventStream:stream,noteEventStreamActivity:()=>{},P,poll:()=>polls++});
+vm.runInNewContext(html.slice(listener,limit),context);
+handler({data:JSON.stringify({l:S.lifecycle,m:S.sessionMode})});
+S.lifecycle='READY';S.sessionMode='LAP_RACE';delete S.run;
+handler({data:JSON.stringify({l:S.lifecycle,m:S.sessionMode})});
+assert.equal(polls,2);
