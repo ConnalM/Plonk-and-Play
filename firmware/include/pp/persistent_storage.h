@@ -10,6 +10,7 @@ namespace pp {
 // Stable wire/storage schema. This is deliberately independent of C++ object
 // layout and remains separate from CompletedRaceResult::formatVersion.
 class VersionedResultCodec {
+  friend class RunHistoryCodec; // Share bounded wire primitives only.
   // Keep both directions on the same wire contract until a new schema
   // can represent stage and drag results without losing their scoring data.
   static constexpr bool supportedMode(uint8_t mode) {
