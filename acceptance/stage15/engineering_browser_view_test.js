@@ -20,6 +20,8 @@ assert.match(A.innerHTML,/Watch the Christmas Tree/);
 assert.doesNotMatch(A.innerHTML,/ELAPSED TIME|REACTION/);
 S.sessionMode='TIMED_STAGE';
 S.run={elapsedUs:7000000,adjustedUs:12000000,penaltyUs:5000000,lastSplitUs:7000000,sealed:1,splits:1};
+// A terminal snapshot wins even if a stale hold flag is present.
+S.run.splitHeld=1;S.run.launched=1;S.run.lastSplitUs=1230000;
 S.lapTarget=1;
 context.specialRun();
 assert.match(A.innerHTML,/class="clock">00:07\.00/);

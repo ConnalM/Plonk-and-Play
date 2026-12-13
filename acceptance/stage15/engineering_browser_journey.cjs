@@ -68,13 +68,26 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    await page.click('#start');
    await page.getByText(mode==='DRAG'?'RUN':'RUNNING',{exact:true}).waitFor();
    assert.equal(await page.locator(mode==="DRAG"?".treeLine":".lights .lamp").count(),mode==="DRAG"?7:5);
+   if(mode==='TIMED_STAGE'){
+    // Snapshot after reconnect, partway through the second split hold.
+    state.lapTarget=3;
+    Object.assign(state.run,{elapsedUs:5100000,splits:2,splitUs:[2000000,1750000],lastSplitUs:1750000,splitHeld:1});
+    const clock=page.locator('.frozenTimed_Stage .clock');
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.equal(await clock.innerText(),'00:01.75');
+    await page.getByText('LATEST SPLIT',{exact:true}).waitFor();
+    Object.assign(state.run,{elapsedUs:6750000,splitHeld:0});
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.equal(await clock.innerText(),'00:06');
+    assert.equal(await page.locator('tbody tr').count(),2);
+   }
    state.lifecycle='FINISHED';
    Object.assign(state.run,{sealed:1,elapsedUs:7000000,adjustedUs:7000000});
    await page.evaluate(()=>window.poll('reconnect'));
    if(mode==='TIMED_STAGE'){
-    Object.assign(state.run,{rawUs:7000000,splits:1,splitUs:[7000000]});
+    Object.assign(state.run,{rawUs:7000000,splits:3,splitUs:[2000000,1750000,3250000],lastSplitUs:3250000});
     await page.evaluate(()=>window.poll('reconnect'));
-    assert.deepEqual(await page.locator('tbody td').allTextContents(),['1','00:07.00','—']);
+    assert.deepEqual(await page.locator('tbody td').allTextContents(),['1','00:02.00','—','2','00:01.75','—','3','00:03.25','—']);
     await page.click('#reviewRun');
     await page.evaluate(()=>window.poll('reconnect'));
     await page.getByText(/Raw 00:07/).waitFor();

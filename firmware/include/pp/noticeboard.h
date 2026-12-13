@@ -12,6 +12,7 @@ struct NoticeboardState {
   Time rawUs=0, penaltyUs=0, adjustedUs=0;
   bool launched=false, warning=false, dnf=false, red=false;
   uint32_t splits=0;
+  bool splitHeld=false;
   Time lastSplitUs=0;
   Time splitUs[StageSplitCapacity]{};
 #endif
@@ -32,6 +33,7 @@ struct NoticeboardPresentationState {
   uint8_t staging=0, light=0;
   uint32_t splitCount=0;
   bool launched=false;
+  bool splitHeld=false;
   Time runSecond=0;
 #endif
   SessionLifecycle lifecycle=SessionLifecycle::Ready;
@@ -45,6 +47,15 @@ struct NoticeboardPresentationState {
   bool startLightsGreen=false;
 };
 class Noticeboard {
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  // Frozen Loop presentation default. A reconnect observes the original crossing.
+  bool holdStageSplit(Time now) const {
+    const auto& a=engine_.stageAttempt();
+    const Time crossing=engine_.latestStageSplitAt();
+    return control_.state()==SessionLifecycle::Racing && crossing && !a.finish &&
+           !a.sealed && !a.dnf && !a.warning && now>=crossing && now-crossing<3000000ULL;
+  }
+#endif
 public:
   Noticeboard(const RaceControlModule& c,const RaceEngineModule&e,const ActiveSessionDefinition&a):control_(c),engine_(e),active_(a){}
   void setSession(const SessionDefinition& d){definition_=&d;}
@@ -84,6 +95,7 @@ public:
       s.launched=origin!=0;
       s.runSecond=origin && now>=origin ? ((end ? end : now)-origin)/1000000 : 0;
       s.splitCount=stage.splitCount;
+      s.splitHeld=!strip && holdStageSplit(now);
       s.light=uint8_t(drag.light(now));
       if (strip) {
         s.startPhase=StartPresentationPhase::None;
@@ -116,6 +128,7 @@ public:
       s.warning=a.warning; s.dnf=a.dnf;
       s.rawUs=a.raw; s.penaltyUs=a.penalty; s.adjustedUs=a.adjusted;
       s.splits=a.splitCount;
+      s.splitHeld=holdStageSplit(now);
       for (uint32_t i=0;i<a.splitCount;++i) s.splitUs[i]=a.splits[i];
       if (a.splitCount) s.lastSplitUs=a.splits[a.splitCount-1];
       s.raceElapsed=a.finish ? a.finish-a.start : a.start && now>=a.start ? now-a.start : 0;

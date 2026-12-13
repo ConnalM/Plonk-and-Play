@@ -322,7 +322,10 @@ Loop and Sportsman diagrams, panels, countdown and tree from the frozen
 The controller supplies a single simulated entry. Geometry and tree are fixed.
 The controller supplies elapsed time, reaction, penalties and all completed
 Loop splits (up to 16 microsecond values in the current snapshot). Reconnect
-restores the table. BEST and speed stay blank until authoritative comparisons
+restores the table. The controller marks the latest intermediate split for
+display for three seconds from the crossing. The Browser shows hundredths
+during this interval. Timing continues and the finish takes precedence.
+Reconnecting cannot restart the interval. BEST and speed stay blank until authoritative comparisons
 and course data exist. Run Review shows the current attempt only. The Drag
 tree follows staging before Start. Race Again ends the run with confirmation
 and returns to retained setup pending external simulator ARM and staging.

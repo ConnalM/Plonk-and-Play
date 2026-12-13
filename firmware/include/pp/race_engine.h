@@ -105,6 +105,7 @@ public:
     uint32_t splitCount=0;
     bool warning=false, sealed=false, dnf=false;
   };
+  Time latestStageSplitAt() const { return stage_.splitCount ? splitOrigin_ : 0; }
   const StageAttempt& stageAttempt() const { return stage_; }
 #endif
 #ifdef PP_DRAG_ENGINEERING

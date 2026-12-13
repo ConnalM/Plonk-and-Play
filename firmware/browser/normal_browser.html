@@ -96,9 +96,11 @@ function dragTree(r){
 function specialRun(){
  const keepReview=$('#reviewFacts')?.open,keepTrap=$('#trapFacts')?.open;
  const r=S.run,drag=S.sessionMode==='DRAG',seconds=us=>Number.isFinite(us)?(us/1e6).toFixed(2)+' s':'—';
+ const held=!drag&&S.lifecycle==='RACING'&&r.launched&&r.splitHeld&&r.splits>0&&
+  Number.isFinite(r.lastSplitUs)&&r.lastSplitUs>0&&!r.sealed&&!r.warning&&!r.dnf;
  const title=S.lifecycle==='FAULTED'?'TIMING FAULT':drag?
   (r.red?(r.sealed?'RED LIGHT':'RED LIGHT · RUN'):r.sealed?'RESULT':r.launched?'RUN':r.light===5?'GO':'START SEQUENCE'):
-  r.dnf?'DNF':r.warning?'FALSE START':r.sealed?'FINISHED':r.launched?'RUNNING':S.lifecycle==='STARTING'?'START SEQUENCE':'GO · ARMED';
+  r.dnf?'DNF':r.warning?'FALSE START':r.sealed?'FINISHED':held?'LATEST SPLIT':r.launched?'RUNNING':S.lifecycle==='STARTING'?'START SEQUENCE':'GO · ARMED';
  const rows=Array.isArray(r.splitUs)?r.splitUs.slice(0,r.splits).map((us,i)=>[i+1,us]):
   r.splits?[[r.splits,r.lastSplitUs]]:[];
  const reaction=r.launched?(r.reactionUs>=0?'+':'')+seconds(r.reactionUs):'—';
@@ -121,7 +123,8 @@ function specialRun(){
   <h1>Loop · <span id="runRacer"></span></h1><div class="grid"><div class="panel">
   <div class="status ${r.warning||r.dnf?'danger':title==='GO · ARMED'?'green':''}">${title}</div>
   <p class="muted">Attempt 1 of 1 · Track S/F</p>${stageLights({go:p.green,reds:p.redLightsLit})}
-  <div class="clock">${r.dnf?'—':stageClock(r.elapsedUs,!!r.sealed)}</div>
+  <div class="clock">${r.dnf?'—':held?stageClock(r.lastSplitUs):stageClock(r.elapsedUs,!!r.sealed)}</div>
+  ${held?'<p>Completed split held. Live clock continues.</p><p class="muted">Hold 3 seconds · exact split retained below</p>':''}
   ${r.warning?'<span class="badge">warning · —</span>':''}<p>Lap ${r.splits} / ${S.lapTarget}</p>
   ${r.sealed&&!r.dnf?`<p>Penalty ${seconds(r.penaltyUs)}</p><h2>Adjusted ${stageClock(r.adjustedUs)}</h2>`:''}
   ${controls}</div><div class="panel"><h2>Stage splits</h2>
