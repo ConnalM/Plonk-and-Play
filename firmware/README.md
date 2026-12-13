@@ -335,3 +335,35 @@ supply no production scoring or record writes.
 Standalone setup and start accept Laps and Endurance only. A Director must
 return a Practice, Rally or Drag proposal to circuit racing before handing
 the standalone screen back. The auxiliary screen has no new commands.
+
+### Core diagnostic rollover investigation (#72)
+
+Both [witness-1 watchdog reports](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7676946017)
+sampled the same HTTP path on frozen #69. Xtensa addr2line with the verified
+ELF from [run 49029878942](https://github.com/ConnalM/Plonk-and-Play/actions/runs/49029878942)
+mapped 0x420263d3 to browserObservationRoute, 0x4201e379 to observeBrowserState,
+0x4201e266 to trace append and 0x420151d6 to recorder tryAppend. The eviction
+samples were 0x4202fe11 (diagnostic_sd.h line 336, available/ftell) and
+0x4202fdf5 (line 338, write through FAT and SPI). The capture cannot establish
+whether these were the same request. No retirement response was captured.
+
+The candidate retains the oldest-frame check, copies the header and remaining
+bytes in at most 21 writes using a transient 4096-byte heap block, then
+validates both files before publication and validates the published file.
+Validation uses one file length bound instead of per-frame available calls.
+A failed block allocation, copy or size check leaves the primary untouched.
+The observation is dropped with degraded storage status. Further full-store
+attempts skip copying for 30 seconds. The 500 ms copy budget is checked between
+calls. Individual driver calls, flush, validation and publication remain
+synchronous and outside any hard response guarantee. No watchdog changes.
+
+Host regression: compile acceptance/persistent_storage/diagnostic_roll_copy_test.cpp
+with C++17 and -Ifirmware/include. It exercises boundaries through 255 maximum
+frames, short I/O, missing buffer and expiry across clock wrap.
+
+After owner clearance only, repeat the simulated Loop witness on isolated scratch
+storage at 256 retained records with no concurrent download. Capture confirmation
+and request-result timing, Browser observation responses, /state latency against
+the original 3005 ms probe, epoch, READY/disarm, diagnostic loss, heap low-water
+mark, HTTP stack margin and serial warnings. Stop on timeout or starvation.
+Verify retained evidence remains readable. No timing or hardware pass is implied.
