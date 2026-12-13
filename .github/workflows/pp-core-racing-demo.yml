@@ -1,7 +1,7 @@
 name: Core racing demo
 on:
   pull_request:
-    branches: [codex/racing-remote-view, codex/frozen-racing-browser]
+    branches: [codex/racing-remote-view, codex/frozen-racing-browser, codex/browser-admission]
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
@@ -10,7 +10,8 @@ jobs:
     if: >-
       github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
       ((github.base_ref == 'codex/racing-remote-view' && github.head_ref == 'codex/core-racing-demo') ||
-       (github.base_ref == 'codex/frozen-racing-browser' && github.head_ref == 'codex/rally-retirement-investigation'))
+       (github.base_ref == 'codex/frozen-racing-browser' && github.head_ref == 'codex/rally-retirement-investigation') ||
+       (github.base_ref == 'codex/browser-admission' && github.head_ref == 'codex/browser-run-history'))
     uses: ./.github/workflows/pp-core-shared-build.yml
     with:
       source_sha: ${{ github.event.pull_request.head.sha }}

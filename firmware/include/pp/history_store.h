@@ -30,8 +30,8 @@ inline void historyCommitTrace(const char* operation, const char* stage,
 #endif
 }
 
-#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING) && !defined(ESP_PLATFORM) && !defined(ARDUINO)
-#define PP_HOST_RUN_READER 1
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+#define PP_RUN_HISTORY_READER 1
 #endif
 
 class HistoryStore {
@@ -42,8 +42,8 @@ public:
   static constexpr uint8_t Capacity = 100;
   struct Entry { uint32_t sequence=0; uint32_t bytes=0; uint8_t slot=0; };
   virtual ~HistoryStore() = default;
-#ifdef PP_HOST_RUN_READER
-  // Only versioned stores expose encoded payloads to the read-only host adapter.
+#ifdef PP_RUN_HISTORY_READER
+  // Only versioned stores expose encoded payloads to the read-only Browser adapter.
   virtual bool readRunPayload(uint32_t, uint8_t*, size_t, size_t&) { return false; }
 #endif
   virtual bool append(const uint8_t* bytes, size_t length, uint32_t& sequence) = 0;

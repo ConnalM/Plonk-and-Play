@@ -109,7 +109,7 @@ private:
 class VersionedHistoryStore final : public HistoryStore {
 public:
   explicit VersionedHistoryStore(HistoryStore& backend):backend_(backend){}
-#ifdef PP_HOST_RUN_READER
+#ifdef PP_RUN_HISTORY_READER
   bool readRunPayload(uint32_t wanted,uint8_t* bytes,size_t capacity,size_t& length) override {
     uint32_t stored=0;
     length=0;
