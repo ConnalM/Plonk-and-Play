@@ -10,6 +10,7 @@ namespace pp {
 // Stable wire/storage schema. This is deliberately independent of C++ object
 // layout and remains separate from CompletedRaceResult::formatVersion.
 class VersionedResultCodec {
+  friend class RunHistoryCodec; // Share bounded wire primitives only.
   // Keep both directions on the same wire contract until a new schema
   // can represent stage and drag results without losing their scoring data.
   static constexpr bool supportedMode(uint8_t mode) {
@@ -108,6 +109,14 @@ private:
 class VersionedHistoryStore final : public HistoryStore {
 public:
   explicit VersionedHistoryStore(HistoryStore& backend):backend_(backend){}
+#ifdef PP_HOST_RUN_READER
+  bool readRunPayload(uint32_t wanted,uint8_t* bytes,size_t capacity,size_t& length) override {
+    uint32_t stored=0;
+    length=0;
+    return wanted && backend_.loadSequence(wanted,bytes,capacity,length,stored) &&
+           stored==wanted && length<=capacity;
+  }
+#endif
   bool append(const uint8_t*bytes,size_t length,uint32_t&sequence) override {
     sequence=0;
     if(!bytes||length!=sizeof(RaceEngineModule::CompletedRaceResult))return false;

@@ -299,3 +299,17 @@ Run `g++ -std=c++17 -Wall -Wextra -Werror -I firmware/include acceptance/stage15
 ### Pinned Core racing demonstration
 
 The same-repository draft from `codex/core-racing-demo` into `codex/racing-remote-view` invokes the existing pinned Core build with `racing_demo: true`. The dedicated profile requires simulation and rejects OTA. Both engineering modes are private to the Core component. Existing callers retain their three profiles. The job checks both translation units, the source revision and Browser run fields in the linked image, and both OTA slots. Inspect the exact-head run for the binary SHA-256, sections and compile commands. A successful build grants no flash or release approval. Simulation remains ineligible for official records.
+
+### WP2 / WP8-05 — single-run History codec
+
+Run from the repository root with `g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/run_history_test.cpp -o /tmp/pp-run-history && /tmp/pp-run-history`.
+
+`pp/run_history.h` is opt-in under both engineering flags. RUN1 version 1 uses the circuit codec's little-endian primitives and integrity checksum with a distinct magic. One sealed attempt includes frozen session, entry, lane, MUG ID and name. Loop stores the stage and attempt, lap target, splits, raw, penalty and adjusted times and DNF status. A DNF carries no invented replacement score. Sportsman stores tree start, GO, launch, finish, elapsed time and signed reaction as magnitude with the red-light bit. Times are microseconds. No lap PB or track record is derived. Circuit v3/v4 bytes and readers are unchanged.
+
+The host test constructs eligible definitions directly, appends through SlotHistoryStore in RAM, reconstructs the store and reads mixed payloads by index. This demonstrates the format only. Real START currently requires simulation for these modes and Race Control freezes official eligibility off. The engine settles StageAttempt and DragRun separately from the circuit result. DragRun has no intrinsic session ID, so future publication must bind it to the matching active definition at settlement. No runtime writer, event classification, physical storage qualification or production profile change is included.
+
+### WP2 / WP8-05 — read-only mixed History
+
+Run `node acceptance/stage15/mixed_history_browser.cjs` with g++, Playwright and Chromium from the repository root. The Browser V21 Chromium job runs this fixture on Ubuntu 24.04. It compiles the Browser serializers with explicit `-Wformat-security -Werror`, reconstructs RAM-backed History and serves the resulting JSON through intercepted HTTP to the embedded page. With both engineering flags on a host, RUN1 reads use the stable sequence from the index and a 512-byte payload bound. The circuit decoder and its linked lap details remain separate. Unsupported or corrupt rows increment unreadableEntries without hiding subsequent results.
+
+DOC-01 filter reconciliation for this host checkpoint keeps All, Lap and Endurance and adds Rally · Loop and Drag · Sportsman when present. Only available categories appear. Opening a sequence shows its sealed facts, including Loop splits or signed Drag reaction and ET. A DNF has no substitute score. No synthetic lap or PB fields are added. ESP and Arduino builds exclude the RUN1 reader. The fixture does not qualify live HTTP, SD recovery or official publication.

@@ -11,6 +11,9 @@
 #include <atomic>
 #include <new>
 #include "noticeboard.h"
+#ifdef PP_HOST_RUN_READER
+#include "run_history_view.h"
+#endif
 #include "system_time.h"
 #include "normal_browser_page.h"
 #include "diagnostic_trace.h"
@@ -1417,19 +1420,36 @@ private:
     size_t n=0;bool ok=appendJson(out,cap,n,"{\"entries\":[");
     auto* loaded=scratch?scratch:static_cast<RaceEngineModule::CompletedRaceResult*>(calloc(1,sizeof(RaceEngineModule::CompletedRaceResult)));const bool owned=!scratch;
     if(!loaded){length=0;return false;}
+    unsigned unreadable=0;
     if(history){
-      const uint8_t total=history->count();
+      HistoryStore::IndexSnapshot index{};
+      const bool indexed=history->snapshotIndex(index);
+      const uint8_t total=indexed?index.count:history->count();
       for(uint8_t i=0;i<total&&ok;++i){
         size_t bytes=0;uint32_t sequence=0;
-        if(!history->loadNewest(i,reinterpret_cast<uint8_t*>(loaded),sizeof(*loaded),bytes,sequence)||bytes!=sizeof(*loaded)||!loaded->sealed||loaded->formatVersion!=RaceEngineModule::ResultFormatVersion){ok=false;break;}
+#ifdef PP_HOST_RUN_READER
+        RunHistoryView run;
+        if(indexed && run.load(history,index.sequences[i])) {
+          ok=appendJson(out,cap,n,"%s%s",i>unreadable?",":"",run.json);
+          continue;
+        }
+#endif
+        const bool read=indexed
+          ? history->loadSequence(index.sequences[i],reinterpret_cast<uint8_t*>(loaded),sizeof(*loaded),bytes,sequence)
+          : history->loadNewest(i,reinterpret_cast<uint8_t*>(loaded),sizeof(*loaded),bytes,sequence);
+        if(!read || !sequence || (indexed && sequence!=index.sequences[i]) || bytes!=sizeof(*loaded) ||
+           !loaded->sealed || loaded->formatVersion!=RaceEngineModule::ResultFormatVersion ||
+           loaded->entryCount>PP_MAX_ENTRIES) { ++unreadable; continue; }
         const char* mode=setupMode(loaded->mode);
-        const uint64_t overtimeUs=loaded->overtime&&loaded->finishTime>loaded->expiryTime?loaded->finishTime-loaded->expiryTime:0;ok=appendJson(out,cap,n,"%s{\"sequence\":%lu,\"sealed\":true,\"mode\":\"%s\",\"durationMinutes\":%u,\"lapTarget\":%lu,\"finishBehaviour\":\"%s\",\"winningTime\":%llu,\"finishTime\":%llu,\"expiryTime\":%llu,\"overtime\":%s,\"overtimeUs\":%llu,\"fastestLap\":%llu,\"entryCount\":%u,\"entries\":[",i?",":"",(unsigned long)sequence,mode,unsigned(loaded->durationMinutes),(unsigned long)loaded->lapTarget,finishBehaviour(loaded->behaviour),(unsigned long long)loaded->winningTime,(unsigned long long)loaded->finishTime,(unsigned long long)loaded->expiryTime,loaded->overtime?"true":"false",(unsigned long long)overtimeUs,(unsigned long long)loaded->fastestLap,unsigned(loaded->entryCount));
+        const uint64_t overtimeUs=loaded->overtime&&loaded->finishTime>loaded->expiryTime?loaded->finishTime-loaded->expiryTime:0;ok=appendJson(out,cap,n,"%s{\"sequence\":%lu,\"sealed\":true,\"mode\":\"%s\",\"durationMinutes\":%u,\"lapTarget\":%lu,\"finishBehaviour\":\"%s\",\"winningTime\":%llu,\"finishTime\":%llu,\"expiryTime\":%llu,\"overtime\":%s,\"overtimeUs\":%llu,\"fastestLap\":%llu,\"entryCount\":%u,\"entries\":[",i>unreadable?",":"",(unsigned long)sequence,mode,unsigned(loaded->durationMinutes),(unsigned long)loaded->lapTarget,finishBehaviour(loaded->behaviour),(unsigned long long)loaded->winningTime,(unsigned long long)loaded->finishTime,(unsigned long long)loaded->expiryTime,loaded->overtime?"true":"false",(unsigned long long)overtimeUs,(unsigned long long)loaded->fastestLap,unsigned(loaded->entryCount));
         const uint8_t count=loaded->entryCount>PP_MAX_ENTRIES?PP_MAX_ENTRIES:loaded->entryCount;if(loaded->entryCount>PP_MAX_ENTRIES)ok=false;
         for(uint8_t j=0;j<count&&ok;++j){const auto&e=loaded->entries[j];ok=appendJson(out,cap,n,"%s{\"raceEntryId\":%lu,\"mugId\":%lu,\"name\":",j?",":"",(unsigned long)e.raceEntryId,(unsigned long)e.mugId)&&ok;ok=appendJsonString(out,cap,n,e.mugName)&&ok;ok=appendJson(out,cap,n,",\"lane\":%u,\"laps\":%lu,\"classifiedLaps\":%lu,\"lapPenalty\":%lu,\"rank\":%lu,\"lapsBehind\":%lu,\"completed\":%s}",unsigned(e.lane),(unsigned long)e.laps,(unsigned long)e.classifiedLaps,(unsigned long)e.lapPenalty,(unsigned long)e.rank,(unsigned long)e.lapsBehind,e.completed?"true":"false")&&ok;}
         ok=appendJson(out,cap,n,"]}");
       }
     }
-    ok=appendJson(out,cap,n,"]}")&&ok;if(owned)RaceEngineModule::clearResult(*loaded);if(owned)free(loaded);return ok;
+    ok=appendJson(out,cap,n,"],\"unreadableEntries\":%u,\"degraded\":%s}",unreadable,
+                  history && (history->health()==StoreHealth::Unavailable || history->health()==StoreHealth::Corrupt)?"true":"false")&&ok;
+    if(owned)RaceEngineModule::clearResult(*loaded);if(owned)free(loaded);return ok;
   }
   static esp_err_t state(httpd_req_t* request) {
     RequestTrace trace(instance(), "/state");
@@ -1476,6 +1496,16 @@ private:
   static esp_err_t resultsRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/results"); client(request); uint32_t sequence=0;
     if(!historySequenceQuery(request,sequence)){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid history sequence");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL;}
+#ifdef PP_HOST_RUN_READER
+    RunHistoryView run;
+    if(sequence && run.load(instance()->history_,sequence)) {
+      httpd_resp_set_type(request,"application/json");
+      httpd_resp_set_hdr(request,"Cache-Control","no-store");
+      const auto sent=httpd_resp_send(request,run.json,run.size);
+      trace.complete(sent);
+      return sent;
+    }
+#endif
 #if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
     if (!sequence) {
       const auto v=instance()->current();
@@ -1511,6 +1541,16 @@ private:
   static esp_err_t detailsRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/details"); client(request); uint32_t sequence=0;
     if(!historySequenceQuery(request,sequence)){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid history sequence");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL;}
+#ifdef PP_HOST_RUN_READER
+    RunHistoryView run;
+    if(sequence && run.load(instance()->history_,sequence)) {
+      httpd_resp_set_type(request,"application/json");
+      httpd_resp_set_hdr(request,"Cache-Control","no-store");
+      const auto sent=httpd_resp_send(request,run.json,run.size);
+      trace.complete(sent);
+      return sent;
+    }
+#endif
     auto* loaded=static_cast<RaceEngineModule::CompletedRaceResult*>(calloc(1,sizeof(RaceEngineModule::CompletedRaceResult))); char* chunk=static_cast<char*>(malloc(320));
     if(!loaded||!chunk){if(loaded)RaceEngineModule::clearResult(*loaded);free(loaded);free(chunk);httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"details buffer unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL;}
     bool found=false; const auto&r=instance()->displayResult(*loaded,sequence,found); if(sequence&&!found){RaceEngineModule::clearResult(*loaded);free(loaded);free(chunk);httpd_resp_send_err(request,HTTPD_404_NOT_FOUND,"history result not found");trace.complete(ESP_ERR_NOT_FOUND);return ESP_FAIL;}
@@ -1550,6 +1590,14 @@ private:
     unsigned unreadable = 0;
     for(uint8_t i=0;i<total&&sent==ESP_OK;++i){
       size_t bytes=0;uint32_t sequence=0;
+#ifdef PP_HOST_RUN_READER
+      RunHistoryView run;
+      if(run.load(history,index.sequences[i])) {
+        if(i>unreadable) sent=httpd_resp_send_chunk(request,",",1);
+        if(sent==ESP_OK) sent=httpd_resp_send_chunk(request,run.json,run.size);
+        continue;
+      }
+#endif
       if(!history->loadSequence(index.sequences[i],reinterpret_cast<uint8_t*>(stored),sizeof(*stored),bytes,sequence)||bytes!=sizeof(*stored)||!stored->sealed||stored->formatVersion!=RaceEngineModule::ResultFormatVersion||stored->entryCount>PP_MAX_ENTRIES){
         ++unreadable;
         continue;

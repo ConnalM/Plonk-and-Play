@@ -538,6 +538,10 @@ Standalone Taster after #67 — the schema 2 text renderer passed host projectio
 
 Core demo build route after #68 — the engineering-only draft selects both racing flags under pinned IDF v5.5.5. Require exact-head successful link, digest and section evidence in the associated PR before treating any candidate as built. Prior Arduino comparison figures do not qualify. Rollback source is 3d66c05d1e7f07d66014b050c92ad64255b0096c. No physical qualification or approval to flash.
 
+WP2 / WP8-05, 13 December — independent single-run History codec on frozen #69. Host fixtures round-tripped Loop and Sportsman alongside circuit History through reconstructed transactional slots. Corrupt, incompatible, unsealed, simulated and non-official inputs rejected. PB and track record unchanged. Official publication remains blocked by simulation-only START and frozen ineligibility. Settlement binding, device History retrieval and WP10 physical qualification remain open. No demo image change.
+
+WP2 / WP8-05 — #70 read-only host extension. Interleaved PSF1 and RUN1 v1 reads after store reconstruction use persistent sequence IDs. The Browser fixture checks unknown/corrupt reporting, circuit lap details, Loop splits, DNF, signed Sportsman reaction and delayed responses. DOC-01 reconciles the older optional All / Lap / Endurance wording for this fixture by adding Loop and Sportsman categories when present. Formal specification closure, retry/event policy, Drag bests and additional geometries remain deferred. No official writer or device RUN1 reader.
+
 Static DRAM growth warrants checking runtime margins. No separate static PSRAM payload identified in ELF (.ext_ram.dummy is mapping space). Dal to check heap minima, PSRAM, stack, timing and watchdog under concurrent racing, Browser, display and storage load at the next physical witness. AntyG review pending.
 
 
