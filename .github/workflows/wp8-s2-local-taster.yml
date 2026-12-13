@@ -6,6 +6,8 @@ on:
       - 'firmware/include/pp/local_taster_authority.h'
       - 'firmware/include/pp/taster_surface.h'
       - 'firmware/include/pp/wp7_physical_racing_ui.h'
+      - 'firmware/include/pp/wp7_run_display.h'
+      - 'acceptance/stage15/engineering_aux_test.cpp'
       - 'acceptance/stage14c/taster_local_authority*'
       - '.github/workflows/wp8-s2-local-taster.yml'
   workflow_dispatch:
@@ -21,6 +23,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -DPP_MAX_ENTRIES=2 -Ifirmware/include acceptance/stage14c/taster_local_authority_test.cpp -o /tmp/pp-s2
           /tmp/pp-s2
+      - name: Controller-driven read-only racing display
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -DPP_MAX_ENTRIES=2 -Ifirmware/include acceptance/stage15/engineering_aux_test.cpp -o /tmp/pp-aux
+          /tmp/pp-aux
       - name: Source boundary and C1 contracts
         run: |
           python3 acceptance/stage14c/taster_local_authority_contract.py

@@ -1,6 +1,9 @@
 #define PP_TIMED_STAGE_ENGINEERING 1
 #define PP_DRAG_ENGINEERING 1
 #include "engineering_rig.h"
+#include "pp/wp7_run_display.h"
+#include <string>
+#include <vector>
 #include "pp/taster_link_racing_view.h"
 #include "pp/taster_link_display_projection.h"
 #include "pp/taster_link_wire.h"
@@ -15,7 +18,72 @@ struct ReadOnly : TasterAuthority {
   bool result(uint32_t,RequestResult&,RequestRejection&) const override { return false; }
 };
 
+struct Frame {
+  std::string labels;
+  std::vector<RunInk> lamps;
+  explicit Frame(const TasterSnapshot& sample) {
+    paintRunDisplay(sample,[&](int x,int y,const char* label,bool large,RunInk){
+      assert(x>0 && x<800 && y>=0 && y+(large?40:24)<=480);
+      labels+=label;
+      labels+='|';
+    },[&](int x,int y,int radius,RunInk color){
+      assert(x>=radius && x+radius<800 && y>=radius && y+radius<480);
+      lamps.push_back(color);
+    });
+  }
+  bool has(const char* text) const { return labels.find(text)!=std::string::npos; }
+};
+
+static void checkPanel() {
+  TasterSnapshot sample{};
+  auto& s=sample.state;
+  auto& p=sample.proposal;
+  p.mode=SessionMode::Drag;
+  p.entries[0].mugId=7;
+  s.staging=DetectorProvider::Staging::Ready;
+  assert(Frame(sample).has("AWAIT SIMULATOR ARM"));
+  p.simulatedSession=true;
+  s.staging=DetectorProvider::Staging::RollBack;
+  Frame stage(sample);
+  assert(stage.has("ROLL BACK") && stage.lamps.size()==7);
+  assert(stage.lamps[0]==RunInk::Off && stage.lamps[1]==RunInk::Amber);
+  s.lifecycle=SessionLifecycle::Starting;
+  s.sessionMode=p.mode;
+  s.simulatedSession=true;
+  s.light=DragLight::Amber2;
+  Frame tree(sample);
+  assert(tree.lamps[3]==RunInk::Amber && tree.lamps[1]==RunInk::Off);
+  assert(!tree.has("ET ") && !tree.has("REACTION"));
+  s.lifecycle=SessionLifecycle::Racing;
+  s.light=DragLight::Green;
+  assert(Frame(sample).has("GO|") && Frame(sample).lamps[5]==RunInk::Green);
+  s.launched=true;
+  s.reactionUs=231414;
+  s.raceElapsed=1329067;
+  assert(Frame(sample).has("REACTION +0.23 s") && Frame(sample).has("ET 1.33 s"));
+  p.mode=s.sessionMode=SessionMode::TimedStage;
+  s.splits=2; s.lapTarget=3; s.lastSplitUs=1750000;
+  s.raceElapsed=67500000; s.splitHeld=true;
+  Frame split(sample);
+  assert(split.lamps.size()==5 && split.has("LATEST SPLIT") && split.has("00:01.75"));
+  assert(split.has("LAP 2 / 3"));
+  s.splitHeld=false;
+  assert(Frame(sample).has("01:07|"));
+  s.warning=true;
+  assert(Frame(sample).has("FALSE START") && !Frame(sample).has("01:07"));
+  s.warning=false;
+  s.splitHeld=true; s.resultSealed=true; s.dnf=true;
+  assert(Frame(sample).has("DNF") && !Frame(sample).has("ADJUSTED"));
+  s.dnf=false;
+  assert(Frame(sample).has("01:07.50") && !Frame(sample).has("LATEST SPLIT"));
+  s.raceIntegrityFaulted=true;
+  assert(Frame(sample).has("TIMING FAULT") && !Frame(sample).has("01:07"));
+  p.mode=s.sessionMode=SessionMode::LapRace;
+  assert(Frame(sample).labels.empty());
+}
+
 int main() {
+  checkPanel();
   using namespace pp::taster_link;
   {
     ReadOnly panel;
@@ -57,6 +125,12 @@ int main() {
     r.clear();
     auto& sample=panel.data;
     sample.state=r.c.noticeboard.current();
+    Frame shown(sample);
+    assert(shown.has("MUG 1"));
+    if (drag) {
+      assert(shown.has("RED LIGHT") && shown.lamps[6]==RunInk::Red);
+      assert(shown.has("REACTION -0.08 s") && shown.has("ET 6.71 s"));
+    } else assert(shown.has("FINISHED") && shown.has("00:07.00"));
     sample.proposalRevision=sample.state.proposalRevision;
     Context context{{12,34},5,9,42,sample.proposalRevision,Lifecycle::Finished,true};
     w::DisplaySnapshot view{}, decoded{};
@@ -116,6 +190,9 @@ int main() {
     r.step(r.c.control.scheduledGo()+10000);
     TasterSnapshot sample{};
     sample.state=r.c.noticeboard.current();
+    Frame shown(sample);
+    assert(shown.has("MUG 1"));
+    assert(shown.has("GO|") && shown.lamps[5]==RunInk::Green);
     sample.proposal=r.setup;
     sample.proposalRevision=sample.state.proposalRevision;
     Context context{{12,34},5,9,42,sample.proposalRevision,Lifecycle::Racing,true};
