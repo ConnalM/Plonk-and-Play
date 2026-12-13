@@ -1,6 +1,6 @@
 #pragma once
 #include "history_store.h"
-#ifdef PP_HOST_RUN_READER
+#ifdef PP_RUN_HISTORY_READER
 #include "run_history.h"
 #include <cstdio>
 

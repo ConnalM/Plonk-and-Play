@@ -12,9 +12,18 @@ const code=`
 #include "run_history_test.cpp"
 #include "pp/run_history_view.h"
 #include <cstdarg>
+#include <memory>
+#include <string>
+using esp_err_t=int;
+constexpr int HTTPD_500_INTERNAL_SERVER_ERROR=500,ESP_ERR_NO_MEM=-1;
+struct httpd_req_t { std::string body,type,cache; };
+void httpd_resp_send_err(httpd_req_t*,int,const char*){assert(false);}
+void httpd_resp_set_type(httpd_req_t* r,const char* type){r->type=type;}
+void httpd_resp_set_hdr(httpd_req_t* r,const char* k,const char* v){assert(std::string(k)=="Cache-Control");r->cache=v;}
+int httpd_resp_send(httpd_req_t* r,const char* data,size_t n){r->body.assign(data,n);return 0;}
 struct Browser {
 ${['bool appendJson(','bool appendJsonString(','const char* setupMode(','const char* finishBehaviour(',
-   'Time finishDurationUs(','bool serializeResults(','bool serializeDetails(','bool serializeHistory('].map(method).join('\n')}
+   'Time finishDurationUs(','bool serializeResults(','bool serializeDetails(','bool serializeHistory(','bool sendArchivedRun('].map(method).join('\n')}
 };
 int main(){
  WritableStore storage;
@@ -38,7 +47,14 @@ int main(){
  for(unsigned i=1;i<=8;++i) {
    const bool ok=run.load(&store,i);
    assert(ok==(i>=2 && i<=5));
-   if(ok) puts(run.json);
+   httpd_req_t response{};
+   int sent=-1;
+   assert(Browser::sendArchivedRun(&response,&store,i,sent)==ok);
+   if(ok) {
+     assert(sent==0 && response.type=="application/json" && response.cache=="no-store");
+     assert(response.body==run.json);
+     puts(response.body.c_str());
+   }
    else assert(!run.size);
  }
  RaceEngineModule::CompletedRaceResult lap{};
@@ -97,13 +113,17 @@ const html=fs.readFileSync('firmware/include/pp/normal_browser_page.inc','utf8')
    await page.selectOption('#historyMode',mode);
    assert.deepEqual(await page.locator('.historyItem').evaluateAll(bs=>bs.map(b=>Number(b.dataset.sequence))),ids);
   }
-  for(const [id,summary,detail] of [[4,'Red light','Reaction -0.080 s'],[2,'Adjusted 35.000 s','Split 2 · 16.000 s'],[3,'DNF','Attempt 2'],[1,'Fastest Lap','Lap 1']]){
+  for(const [id,summary,detail] of [[5,'FINISHED','+0.08 s'],[4,'RED LIGHT','-0.08 s'],[2,'00:35.00','00:16.00'],[3,'DNF','Attempt 2'],[1,'Fastest Lap','Lap 1']]){
    await page.selectOption('#historyMode','ALL');
    await page.click('[data-sequence="'+id+'"]');
    await page.waitForSelector(id===1?'#details':'#runToggle');
    assert.ok((await page.locator('body').innerText()).includes(summary));
    await page.click(id===1?'#details':'#runToggle');
    await page.getByText(detail,{exact:false}).first().waitFor();
+   if(id===2){assert.equal(await page.locator('#runFacts .clock').innerText(),'00:30.00');assert.deepEqual(await page.locator('#runFacts .fields h2').allTextContents(),['5.00 s','00:35.00']);}
+   if(id===2)assert.deepEqual(await page.locator('#runFacts tbody td').allTextContents(),['1','00:14.00','—','2','00:16.00','—']);
+   if(id===3)assert.equal(await page.locator('#runFacts .clock').count(),0);
+   if(id===4)assert.deepEqual(await page.locator('#runFacts th').allTextContents(),['Run','MUG','Status','Reaction','ET','Avg speed']);
    assert.equal(requests.at(-1),'/details?sequence='+id);
    if(id!==1)assert.doesNotMatch(await page.locator('body').innerText(),/Fastest Lap|No valid laps/);
    await page.click('#history');
@@ -121,12 +141,12 @@ const html=fs.readFileSync('firmware/include/pp/normal_browser_page.inc','utf8')
   await page.click('#runToggle');
   await started;
   await page.evaluate(()=>{selectedHistorySequence=2;V='results';render()});
-  await page.getByText('Adjusted 35.000 s').waitFor();
+  await page.getByText('00:35.00').waitFor();
   const finished=page.waitForResponse('**/details?sequence=5');
   release();
   await (await finished).finished();
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-  assert.match(await page.locator('#runFacts').innerText(),/Adjusted 35.000 s/);
+  assert.match(await page.locator('#runFacts').innerText(),/00:35\.00/);
   assert.deepEqual(errors,[]);
   console.log('Mixed History restart, rejection, filters, result and linked details PASS');
  }finally{await browser.close()}

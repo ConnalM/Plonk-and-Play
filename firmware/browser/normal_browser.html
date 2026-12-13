@@ -299,26 +299,50 @@ async function history(){
 }
 let historyFilter='ALL';
 const historyModes={ALL:'All',LAP_RACE:'Lap',ENDURANCE:'Endurance',TIMED_STAGE:'Rally · Loop',DRAG:'Drag · Sportsman'};
-function historyTime(us){return (Number(us)/1000000).toFixed(3)+' s'}
+function historyTime(us){return Number.isFinite(us)?(us/1000000).toFixed(2)+' s':'—'}
 function historySummary(x){
- if(x.mode==='TIMED_STAGE')return x.run.dnf?'DNF':'Adjusted '+historyTime(x.run.adjustedUs);
+ if(x.mode==='TIMED_STAGE')return x.run.dnf?'DNF':'Adjusted '+stageClock(x.run.adjustedUs);
  if(x.mode==='DRAG')return (x.run.red?'Red light · ':'')+'ET '+historyTime(x.run.elapsedUs);
  return x.mode==='ENDURANCE'?x.durationMinutes+' min':lapWord(x.lapTarget);
 }
 function archivedRun(x,detail){
  if(x.sequence!==selectedHistorySequence)return emptyResults('Selected result unavailable.');
  const r=x.run,loop=x.mode==='TIMED_STAGE';
- const facts=loop?['Stage '+r.stage+' · Attempt '+r.attempt,historySummary(x)]:
-  [historySummary(x),'Reaction '+(r.reactionUs>=0?'+':'')+historyTime(r.reactionUs)];
- if(loop&&!r.dnf){
-  facts.push('Raw '+historyTime(r.rawUs),'Penalty '+historyTime(r.penaltyUs));
-  if(detail)r.splitsUs.forEach((us,i)=>facts.push('Split '+(i+1)+' · '+historyTime(us)));
+ A.innerHTML=`<div class="${loop?'frozenTimed_Stage':'frozenDrag'}"><div class="main">
+  <div class="eyebrow">${detail?'DETAILS':'RESULTS'} · ${Number(x.sequence)}</div>
+  <h1>${loop?'Run review':'Drag results'}</h1><section class="panel" id="runFacts"></section>
+  <div class="actions"><button id="history">HISTORY</button><button id="runToggle"></button></div>
+ </div></div>`;
+ const facts=$('#runFacts');
+ function add(parent,tag,label,cls=''){
+  const el=document.createElement(tag);el.className=cls;el.textContent=label;parent.append(el);return el;
  }
- A.innerHTML='<section class="hero"><div class="eye"></div><h1></h1></section><section class="card"><div id="runFacts"></div><button class="btn" id="history">HISTORY</button><button class="btn" id="runToggle"></button></section>';
- A.querySelector('.eye').textContent=(detail?'DETAILS':'RESULTS')+' · '+x.sequence;
- A.querySelector('h1').textContent=historyModes[x.mode];
- for(const text of [x.entries[0].name,...facts]){
-  const line=document.createElement('p');line.textContent=text;$('#runFacts').append(line);
+ function table(labels,rows){
+  const grid=add(add(facts,'div','','tablewrap'),'table','');
+  const head=add(add(grid,'thead',''),'tr','');
+  labels.forEach(label=>add(head,'th',label));
+  const body=add(grid,'tbody','');
+  for(const values of rows){
+   const row=add(body,'tr','');
+   values.forEach(value=>add(row,'td',value));
+  }
+ }
+ const racer=x.entries[0].name;
+ if(loop){
+  add(facts,'h2',racer+' · Loop');
+  add(facts,'p','Stage '+r.stage+' · Attempt '+r.attempt);
+  if(r.dnf)add(facts,'div','DNF','status danger');
+  else{
+   const fields=add(facts,'div','','fields');
+   add(add(fields,'div','Raw time'),'div',stageClock(r.rawUs),'clock');
+   add(add(fields,'div','Penalty'),'h2',historyTime(r.penaltyUs));
+   add(add(fields,'div','Adjusted time'),'h2',stageClock(r.adjustedUs));
+   if(detail)table(['Lap','Split','Best'],r.splitsUs.map((us,i)=>[i+1,stageClock(us),'—']));
+  }
+ }else{
+  table(['Run','MUG','Status','Reaction','ET','Avg speed'],[[x.sequence,racer,
+   r.red?'RED LIGHT':'FINISHED',(r.reactionUs>=0?'+':'')+historyTime(r.reactionUs),historyTime(r.elapsedUs),'—']]);
+  if(detail)add(facts,'p','Sportsman · Trap speed — REU required','locked');
  }
  $('#history').onclick=()=>{historyData=null;V='history';render()};
  $('#runToggle').textContent=detail?'RESULTS':'DETAILS';

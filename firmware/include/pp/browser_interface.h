@@ -11,7 +11,8 @@
 #include <atomic>
 #include <new>
 #include "noticeboard.h"
-#ifdef PP_HOST_RUN_READER
+#ifdef PP_RUN_HISTORY_READER
+#include <memory>
 #include "run_history_view.h"
 #endif
 #include "system_time.h"
@@ -1435,7 +1436,7 @@ private:
       const uint8_t total=indexed?index.count:history->count();
       for(uint8_t i=0;i<total&&ok;++i){
         size_t bytes=0;uint32_t sequence=0;
-#ifdef PP_HOST_RUN_READER
+#ifdef PP_RUN_HISTORY_READER
         RunHistoryView run;
         if(indexed && run.load(history,index.sequences[i])) {
           ok=appendJson(out,cap,n,"%s%s",i>unreadable?",":"",run.json);
@@ -1501,17 +1502,34 @@ private:
   static const char* readinessCode(StartReadiness value) {
     return value==StartReadiness::Ready?"READY":value==StartReadiness::InvalidRaceSetup?"INVALID_RACE_SETUP":value==StartReadiness::CapabilityUnavailable?"CAPABILITY_UNAVAILABLE":"LIFECYCLE_NOT_STARTABLE";
   }
+#ifdef PP_RUN_HISTORY_READER
+  // Only a selected committed sequence can use RUN1. Release the response
+  // workspace before falling back to the circuit decoder on a non-run.
+  static bool sendArchivedRun(httpd_req_t* request,HistoryStore* history,
+                              uint32_t sequence,esp_err_t& sent) {
+    std::unique_ptr<RunHistoryView> run(new(std::nothrow) RunHistoryView);
+    if (!run) {
+      httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"run buffer unavailable");
+      sent=ESP_ERR_NO_MEM;
+      return true;
+    }
+    if (!run->load(history,sequence)) return false;
+    httpd_resp_set_type(request,"application/json");
+    httpd_resp_set_hdr(request,"Cache-Control","no-store");
+    sent=httpd_resp_send(request,run->json,run->size);
+    return true;
+  }
+#endif
   static esp_err_t resultsRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/results"); client(request); uint32_t sequence=0;
     if(!historySequenceQuery(request,sequence)){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid history sequence");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL;}
-#ifdef PP_HOST_RUN_READER
-    RunHistoryView run;
-    if(sequence && run.load(instance()->history_,sequence)) {
-      httpd_resp_set_type(request,"application/json");
-      httpd_resp_set_hdr(request,"Cache-Control","no-store");
-      const auto sent=httpd_resp_send(request,run.json,run.size);
-      trace.complete(sent);
-      return sent;
+#ifdef PP_RUN_HISTORY_READER
+    if (sequence) {
+      esp_err_t sent=ESP_FAIL;
+      if (sendArchivedRun(request,instance()->history_,sequence,sent)) {
+        trace.complete(sent);
+        return sent;
+      }
     }
 #endif
 #if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
@@ -1549,14 +1567,13 @@ private:
   static esp_err_t detailsRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/details"); client(request); uint32_t sequence=0;
     if(!historySequenceQuery(request,sequence)){httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"invalid history sequence");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL;}
-#ifdef PP_HOST_RUN_READER
-    RunHistoryView run;
-    if(sequence && run.load(instance()->history_,sequence)) {
-      httpd_resp_set_type(request,"application/json");
-      httpd_resp_set_hdr(request,"Cache-Control","no-store");
-      const auto sent=httpd_resp_send(request,run.json,run.size);
-      trace.complete(sent);
-      return sent;
+#ifdef PP_RUN_HISTORY_READER
+    if (sequence) {
+      esp_err_t sent=ESP_FAIL;
+      if (sendArchivedRun(request,instance()->history_,sequence,sent)) {
+        trace.complete(sent);
+        return sent;
+      }
     }
 #endif
     auto* loaded=static_cast<RaceEngineModule::CompletedRaceResult*>(calloc(1,sizeof(RaceEngineModule::CompletedRaceResult))); char* chunk=static_cast<char*>(malloc(320));
@@ -1591,6 +1608,15 @@ private:
       trace.complete(sent);
       return sent;
     }
+#ifdef PP_RUN_HISTORY_READER
+    // Reuse one buffer for the entire stream, off the HTTP task stack.
+    std::unique_ptr<RunHistoryView> run(total ? new(std::nothrow) RunHistoryView : nullptr);
+    if (total && !run) {
+      httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"run buffer unavailable");
+      trace.complete(ESP_ERR_NO_MEM);
+      return ESP_FAIL;
+    }
+#endif
     auto* stored=static_cast<RaceEngineModule::CompletedRaceResult*>(calloc(1,sizeof(RaceEngineModule::CompletedRaceResult)));
     if(!stored){httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"history buffer unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL;}
     httpd_resp_set_type(request,"application/json");httpd_resp_set_hdr(request,"Cache-Control","no-store");
@@ -1598,11 +1624,10 @@ private:
     unsigned unreadable = 0;
     for(uint8_t i=0;i<total&&sent==ESP_OK;++i){
       size_t bytes=0;uint32_t sequence=0;
-#ifdef PP_HOST_RUN_READER
-      RunHistoryView run;
-      if(run.load(history,index.sequences[i])) {
+#ifdef PP_RUN_HISTORY_READER
+      if(run->load(history,index.sequences[i])) {
         if(i>unreadable) sent=httpd_resp_send_chunk(request,",",1);
-        if(sent==ESP_OK) sent=httpd_resp_send_chunk(request,run.json,run.size);
+        if(sent==ESP_OK) sent=httpd_resp_send_chunk(request,run->json,run->size);
         continue;
       }
 #endif
