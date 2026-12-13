@@ -185,6 +185,20 @@ public:
 #endif
   }
 #if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+  // Selection needs a valid mapping, not a staged car. START separately
+  // verifies the live detector provider, identity, lifecycle and staging.
+  static bool browserRunMapping(const ProposedRaceSetup& setup, SessionMode mode) {
+    const auto first=setup.entries[0].startFinish.input;
+    if (!setup.activeLanes || !setup.entries[0].mugId) return false;
+    if (mode==SessionMode::TimedStage)
+      return first==InputModule::simulatedDetectorIdentity(0) ||
+             first==InputModule::simulatedDetectorIdentity(1);
+    if (mode!=SessionMode::Drag || first!=InputModule::simulatedDetectorIdentity(0))
+      return false;
+    const auto second=setup.activeLanes>1 ? setup.entries[1].startFinish.input
+                                          : setup.secondStartFinish.input;
+    return second==InputModule::simulatedDetectorIdentity(1);
+  }
   DetectorProvider::Staging staging() const {
     return detectorProvider_ ? detectorProvider_->staging() : DetectorProvider::Staging::Approach;
   }
@@ -516,6 +530,9 @@ private:
       if (circuitSetup_.activeLanes==2) candidate=circuitSetup_;
       candidate.simulatedSession=armed;
       if (engineeringMode(request.sessionMode)) {
+        if (!browserRunMapping(candidate,request.sessionMode)) {
+          reject(request.correlation,RequestRejection::InvalidRaceSetup); return;
+        }
         candidate.activeLanes=1;
         candidate.secondStartFinish=candidate.entries[1].startFinish;
         candidate.falseStartCapability=request.sessionMode==SessionMode::TimedStage;

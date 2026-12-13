@@ -11,6 +11,13 @@ int main() {
   r.setup.secondMugId=2;
   r.setup.simulatedSession=false;
   control.setProposedRaceSetup(r.setup);
+  auto mapping=*control.proposedRaceSetup();
+  assert(RaceControlModule::browserRunMapping(mapping,SessionMode::Drag));
+  mapping.entries[1].startFinish.input={};
+  assert(!RaceControlModule::browserRunMapping(mapping,SessionMode::Drag));
+  assert(RaceControlModule::browserRunMapping(mapping,SessionMode::TimedStage));
+  mapping.entries[0].mugId=0;
+  assert(!RaceControlModule::browserRunMapping(mapping,SessionMode::TimedStage));
   auto select=[&](SessionMode mode,uint32_t laps) {
     Message m{};
     m.type=Type::SetupRequest;

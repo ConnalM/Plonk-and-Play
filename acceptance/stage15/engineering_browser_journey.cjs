@@ -33,7 +33,7 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
      run:{launched:1,elapsedUs:1000000,reactionUs:120000,penaltyUs:0,lastSplitUs:0,splits:0}});
    }
    if(path==='/request/end-race/confirm'){state=ready();p.proposalRevision++;p.startable=false;
-    for(const option of p.supportedModes)option.available=option.mode==='LAP_RACE';}
+    for(const option of p.supportedModes)Object.assign(option,{available:option.mode==='LAP_RACE',gate:'ARM_REQUIRED'});}
    if(path.startsWith('/request/')){posts.push(path);return json({accepted:true},202)}
    return json({});
   });
@@ -43,8 +43,14 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    if(mode==='DRAG'){
     // An external ARM and stage clearance are controller facts, never Browser commands.
     assert.ok(await page.isDisabled('[data-m="DRAG"]'));
+    assert.match(await page.locator('[data-m="DRAG"]').innerText(),/Await external simulator ARM/);
+    const drag=p.supportedModes.find(x=>x.mode==='DRAG');
+    drag.gate='MAPPING_REQUIRED';
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.match(await page.locator('[data-m="DRAG"]').innerText(),/Sensor 1 start and Sensor 2 finish/);
+    assert.ok(await page.isDisabled('[data-m="DRAG"]'));
     p.proposalRevision++;p.startable=true;
-    for(const option of p.supportedModes)option.available=true;
+    for(const option of p.supportedModes)Object.assign(option,{available:true,gate:'AVAILABLE'});
     await page.evaluate(()=>window.poll('reconnect'));
    }
    await page.click('[data-m="'+mode+'"]');
@@ -61,7 +67,11 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
     await page.evaluate(()=>window.poll('reconnect'));
     await page.locator('#stageTree [aria-label="STAGE lit"]').waitFor();
     assert.ok(await page.isDisabled('#start'));
-    state.run.staging=2;p.startable=true;
+    state.run.staging=2;p.startable=false;p.readinessContext={code:'CAPABILITY_UNAVAILABLE'};
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.equal(await page.locator('#stageCue').innerText(),'Check required sensors');
+    assert.ok(await page.isDisabled('#start'));
+    p.startable=true;p.readinessContext={code:'READY'};
     await page.evaluate(()=>window.poll('reconnect'));
     await page.locator('#stageTree [aria-label="STAGE unlit"]').waitFor();
    }
@@ -102,7 +112,12 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    assert.match(result,mode==='DRAG'?/ELAPSED TIME .*ET.*\s+7\.00 s/:/Adjusted 00:07\.00/);
    await page.click(mode==='DRAG'?'#againRun':'#leaveRun');
    await page.locator('#fields').waitFor();
-   if(mode==='DRAG') await page.locator('#repeatCue').waitFor();
+   if(mode==='DRAG'){
+    await page.locator('#repeatCue').waitFor();
+    assert.equal(await page.locator('#stageCue').innerText(),'Await external simulator ARM');
+    await page.click('#back');
+    assert.ok(await page.isDisabled('#start'));
+   }
    assert.ok(await page.isDisabled('#start'));
    assert.doesNotMatch(await page.locator('body').innerText(),/7\.00 s|00:07\.00/);
   }

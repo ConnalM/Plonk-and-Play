@@ -367,3 +367,41 @@ and request-result timing, Browser observation responses, /state latency against
 the original 3005 ms probe, epoch, READY/disarm, diagnostic loss, heap low-water
 mark, HTTP stack margin and serial warnings. Stop on timeout or starvation.
 Verify retained evidence remains readable. No timing or hardware pass is implied.
+
+### Browser selection and start after the #72 witness
+
+The normal Browser reads supportedModes from /proposal. For Loop and Sportsman,
+gate identifies UNSUPPORTED, ARM_REQUIRED, RACER_REQUIRED, MAPPING_REQUIRED
+or AVAILABLE. Loop needs a mapped simulator S/F input. Sportsman needs Sensor 1
+then Sensor 2. Selecting Drag before staging is valid. The controller separately
+checks racer identity, authority, detector health, lifecycle and staging on Start.
+The Browser neither arms simulation nor enables real-hardware profiles.
+
+### Retained diagnostic evidence and proposed next witness
+
+The [#69 capture](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7676946017)
+reported ProductionSd (4), Degraded (2), StorageFull (3), 256 retained.
+The [#72 report](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7679775747)
+reported LIMITED/volatile, 256 retained and 460 drops at export, increasing
+to 573. No equivalent raw backend and failure tuple was supplied for #72.
+In diagnostic_sd.h a full append sets Degraded before eviction. A successful
+retry does not itself clear degradation. LegacyMigration (13) also retains
+degraded health. The recorder can mark evidence volatile on a degraded SD
+backend. A readable cache and these flags cannot prove durable writes or
+identify which failure occurred on #72.
+
+First compare the existing #72 status and export headers for backend, failure,
+epoch, retained sequences and drop counts. Preserve the original evidence.
+If an isolated fresh baseline is needed, propose an owner-approved clean
+expendable scratch card with normal controller initialization. Avoid clearing
+metadata, resetting reservations or forcing healthy status. Require DurableSd
+and a successful append before testing rollover.
+
+For a separately authorised witness, capture one transition from 255 through
+256 to the next accepted observation at rest. Verify the oldest sequence leaves,
+the newest survives durable readback and the reservation advances monotonically.
+Record failure/drop changes, HTTP latency and watchdog log alongside minimum
+free heap and HTTP task stack high-water mark before and after. If unavailable,
+leave margins unproved pending narrowly scoped engineering instrumentation.
+Stop on timeout, degradation or unexpected loss. A cached export alone cannot
+establish persistence. This plan does not authorise card or controller actions.
