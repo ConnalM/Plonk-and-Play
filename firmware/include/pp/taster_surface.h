@@ -59,7 +59,9 @@ public:
   uint32_t durationValue() const { return durationValue_; }
   bool setupPending() const { return desiredPending_ || requestPending_; }
   bool auxiliaryOnly() const {
-    return RaceControlModule::engineeringMode(snapshot_.proposal.mode) ||
+    return snapshot_.proposal.mode == SessionMode::OpenPractice ||
+           snapshot_.state.sessionMode == SessionMode::OpenPractice ||
+           RaceControlModule::engineeringMode(snapshot_.proposal.mode) ||
            RaceControlModule::engineeringMode(snapshot_.state.sessionMode);
   }
   bool startEnabled() const {

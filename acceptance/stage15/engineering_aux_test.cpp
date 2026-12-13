@@ -17,6 +17,19 @@ struct ReadOnly : TasterAuthority {
 
 int main() {
   using namespace pp::taster_link;
+  {
+    ReadOnly panel;
+    panel.data.proposal.mode=SessionMode::OpenPractice;
+    panel.data.readiness=StartReadiness::Ready;
+    TasterSurfaceModel ui(panel);
+    ui.sync();
+    assert(ui.auxiliaryOnly() && !ui.startEnabled() && !ui.start() && !ui.abandon());
+    ui.toggleMode();
+    assert(!ui.adjustPreview(1));
+    panel.data.proposal.mode=SessionMode::LapRace;
+    ui.sync();
+    assert(!ui.auxiliaryOnly() && ui.startEnabled());
+  }
   for (bool drag : {false,true}) {
     Rig r;
     ReadOnly panel;

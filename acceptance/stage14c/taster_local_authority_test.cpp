@@ -92,6 +92,9 @@ int main() {
     assert(value==expected && rejection==reason);
     model.service();
   };
+  assert(authority.submitSetup(777,SessionMode::OpenPractice,0,0,LapFinishBehaviour::Immediate,authority.snapshot().proposalRevision));
+  resolve(777,RequestResult::Rejected,RequestRejection::PermissionDenied);
+  assert(authority.snapshot().proposal.mode==SessionMode::LapRace);
   auto oldRevision=authority.snapshot().proposalRevision;
   assert(model.adjustPreview(1));
   assert(authority.snapshot().proposal.lapTarget==10);

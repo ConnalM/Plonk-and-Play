@@ -141,9 +141,10 @@ struct Fixture {
     m.clientContext=context; m.controlOwner=owner; m.sessionMode=SessionMode::None;
     assert(bus.publish(e,m)==Delivery::Delivered); return m.correlation;
   }
-  uint32_t queueOperation(Bus::Endpoint e,SessionOperation op) {
+  uint32_t queueOperation(Bus::Endpoint e,SessionOperation op,bool director=false) {
     Message m{}; m.type=Type::SessionOperationRequest; m.correlation=corr++;
     m.clientContext=ClientContext::StandaloneTaster; m.operation=op; m.probe=1;
+    if(director){m.clientContext=ClientContext::RaceDirectorSmug; m.controlOwner=7;}
     assert(bus.publish(e,m)==Delivery::Delivered); return m.correlation;
   }
   void pump(Time at) { now=at; control.tick(now); engine.tick(); }
@@ -384,7 +385,13 @@ void simulatedSessionExit(SessionOperation operation) {
   InputModule input(f.bus,f.inputEp,detectors);
   FixtureCommandQueue<uint8_t> queue;
   Time releaseA=0,releaseB=0;
-  f.start(false);
+  const bool practice=mode==SessionMode::OpenPractice;
+  if(practice){
+    const auto denied=f.queueStart(f.tasterEp,ClientContext::StandaloneTaster);
+    f.pump(f.now);
+    assert(f.response(denied).rejection==RequestRejection::PermissionDenied);
+  }
+  f.start(practice);
   const auto session=f.active.current()->sessionId();
   const auto go=mode==SessionMode::OpenPractice?f.now:f.go();
   assert(f.control.state()==SessionLifecycle::Racing);
@@ -401,8 +408,9 @@ void simulatedSessionExit(SessionOperation operation) {
   const auto old=queue.submit(1,100,100);
   const auto pendingGeneration=queue.generation();
   const auto revision=f.control.sessionExitRevision();
-  const auto id=f.queueOperation(f.tasterEp,operation);
-  const auto prematureStart=f.queueStart(f.tasterEp,ClientContext::StandaloneTaster);
+  const auto id=f.queueOperation(practice?f.browserEp:f.tasterEp,operation,practice);
+  const auto prematureStart=practice?f.queueStart(f.browserEp,ClientContext::RaceDirectorSmug,7):
+      f.queueStart(f.tasterEp,ClientContext::StandaloneTaster);
   testClock=f.now+1;
   advanceController(f.control,input,f.engine,[&](bool exited){
     assert(exited);
@@ -439,9 +447,9 @@ void simulatedSessionExit(SessionOperation operation) {
   } else {
     assert(f.control.armSimulatedSession());
     f.control.setRequiredCapabilityAvailable(true);
-    f.start(false);
+    f.start(practice);
     assert(f.active.current()->sessionId()!=session&&f.control.simulatedSessionActive());
-    assert(!f.active.current()->officialRecordEligible());
+    assert(f.active.current()->officialRecordEligible()==practice);
     const auto freshGo=mode==SessionMode::OpenPractice?f.now:f.go();
     assert(acceptSimulatedPassage(f.control,input,1,freshGo+1,releaseA));
     assert(acceptSimulatedPassage(f.control,input,2,freshGo+1,releaseB));

@@ -313,3 +313,17 @@ The host test constructs eligible definitions directly, appends through SlotHist
 Run `node acceptance/stage15/mixed_history_browser.cjs` with g++, Playwright and Chromium from the repository root. The Browser V21 Chromium job runs this fixture on Ubuntu 24.04. It compiles the Browser serializers with explicit `-Wformat-security -Werror`, reconstructs RAM-backed History and serves the resulting JSON through intercepted HTTP to the embedded page. With both engineering flags on a host, RUN1 reads use the stable sequence from the index and a 512-byte payload bound. The circuit decoder and its linked lap details remain separate. Unsupported or corrupt rows increment unreadableEntries without hiding subsequent results.
 
 DOC-01 filter reconciliation for this host checkpoint keeps All, Lap and Endurance and adds Rally · Loop and Drag · Sportsman when present. Only available categories appear. Opening a sequence shows its sealed facts, including Loop splits or signed Drag reaction and ET. A DNF has no substitute score. No synthetic lap or PB fields are added. ESP and Arduino builds exclude the RUN1 reader. The fixture does not qualify live HTTP, SD recovery or official publication.
+
+### Browser and standalone scope, 13 December 2026
+
+With both racing engineering flags and simulator arming, the Browser uses Gina’s
+Loop and Sportsman diagrams, panels, countdown and tree from the frozen
+[designs and manuals](../docs/MASTER_PROJECT_PLAN.md#51a-owner-promoted-v1-race-modes--21-november-2026).
+The controller supplies a single simulated entry. Geometry and tree are fixed.
+The controller provides elapsed time, reaction, penalties and the latest
+split. Reconnecting does not reconstruct earlier splits. Browser fixtures
+supply no production scoring or record writes.
+
+Standalone setup and start accept Laps and Endurance only. A Director must
+return a Practice, Rally or Drag proposal to circuit racing before handing
+the standalone screen back. The auxiliary screen has no new commands.

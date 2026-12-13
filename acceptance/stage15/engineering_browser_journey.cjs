@@ -55,13 +55,14 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    await page.click('#change');
    await page.click('#start');
    await page.getByText('RUNNING',{exact:true}).waitFor();
+   assert.equal(await page.locator(mode==="DRAG"?".treeLine":".lights .lamp").count(),mode==="DRAG"?7:5);
    state.lifecycle='FINISHED';
    Object.assign(state.run,{sealed:1,elapsedUs:7000000,adjustedUs:7000000});
    await page.evaluate(()=>window.poll('reconnect'));
    await page.getByText('New setup',{exact:true}).waitFor();
    const result=await page.locator('body').innerText();
    assert.match(result,/SIMULATED/);
-   assert.match(result,mode==='DRAG'?/ET 7.000 s/:/Adjusted 7.000 s/);
+   assert.match(result,mode==='DRAG'?/ELAPSED TIME .*ET.*\s+7\.000 s/:/Adjusted 7.000 s/);
    await page.click('#leaveRun');
    await page.locator('#fields').waitFor();
    assert.ok(await page.isDisabled('#start'));
