@@ -13,6 +13,7 @@ struct NoticeboardState {
   bool launched=false, warning=false, dnf=false, red=false;
   uint32_t splits=0;
   Time lastSplitUs=0;
+  Time splitUs[StageSplitCapacity]{};
 #endif
   SessionLifecycle lifecycle=SessionLifecycle::Ready;SessionMode sessionMode=SessionMode::None;uint32_t proposalRevision=0;uint32_t raceEntryId=0,laps=0,lapTarget=0;Time lastLapTime=0,scheduledGo=0,pauseEffectiveAt=0,scheduledRestartAt=0,sessionFastestLap=0,durationExpiryAt=0,remainingDuration=0,overtime=0;uint16_t durationMinutes=0;bool durationExpired=false,simulatedSession=false;LapFinishBehaviour finishBehaviour=LapFinishBehaviour::Immediate;RestartMethod restartMethod=RestartMethod::None;bool hasLap=false;NoticeboardEntryState entries[PP_MAX_ENTRIES]{};uint8_t entryCount=0;bool deadHeat=false,raceIntegrityFaulted=false,resultValid=true;RaceIntegrityReason raceIntegrityReason=RaceIntegrityReason::None;bool resultSealed=false;Time winningTime=0,finishTime=0,fastestLap=0;uint32_t historySequence=0;bool persistencePending=false,persistenceFault=false;uint8_t redLightCount=0,redLightsLit=0,startSignal=0;Time redIntervalUs=0,finalDelayUs=0;StartPresentationPhase startPhase=StartPresentationPhase::None;Time startPhaseUntil=0;bool startLightsGreen=false;Time finishDisplayUntil=0,finishDisplayRemaining=0;uint8_t finishDisplayDurationSeconds=5;bool finishDisplayActive=false,practiceSummaryAvailable=false; Time raceElapsed=0;
 };
@@ -115,6 +116,7 @@ public:
       s.warning=a.warning; s.dnf=a.dnf;
       s.rawUs=a.raw; s.penaltyUs=a.penalty; s.adjustedUs=a.adjusted;
       s.splits=a.splitCount;
+      for (uint32_t i=0;i<a.splitCount;++i) s.splitUs[i]=a.splits[i];
       if (a.splitCount) s.lastSplitUs=a.splits[a.splitCount-1];
       s.raceElapsed=a.finish ? a.finish-a.start : a.start && now>=a.start ? now-a.start : 0;
       s.resultSealed=a.sealed;

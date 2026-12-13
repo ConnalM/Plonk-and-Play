@@ -202,7 +202,7 @@ function bindRacerControls(){
   if(field)field.oninput=()=>{racerNameDraft=field.value;racerCreateStatus='';syncRacerCreationControls()};
   syncRacerCreationControls();
 }
-const baseSetupWithRacers=setup;setup=function(){baseSetupWithRacers();const host=document.querySelector('.entries');if(host){host.innerHTML=racerControls();bindRacerControls();if(!racerSetupData&&!racerSetupLoading)loadRacerSetup();}else loadRacerSetup()};
+const baseSetupWithRacers=setup;setup=function(){baseSetupWithRacers();if(specialMode(displayCandidate().mode))return;const host=document.querySelector('.entries');if(host){host.innerHTML=racerControls();bindRacerControls();if(!racerSetupData&&!racerSetupLoading)loadRacerSetup();}else loadRacerSetup()};
 function racerSetupView(){if(!racerSetupData){A.innerHTML='<section class="hero"><div class="eye">RACE SETUP</div><h1>Racers</h1><p class="muted">Reading saved racer identities…</p></section>';loadRacerSetup();return}A.innerHTML=`<section class="hero"><div class="eye">RACE SETUP</div><h1>Racers</h1><p class="muted">Assign existing racer identities to the two physical lanes.</p></section><section class="card"><h2>Race entries</h2>${racerControls()}<div class="actions"><button class="btn" id="racerBack">BACK TO RACE SETUP</button></div></section>`;bindRacerControls();$('#racerBack').onclick=()=>{V='setup';viewPinned=true;render()}}
 const baseRenderWithRacers=render;render=function(){if(V==='racers')return racerSetupView();return baseRenderWithRacers()};
 let racerCreationBusy=false;if(V==='racers'||V==='setup')loadRacerSetup();'''

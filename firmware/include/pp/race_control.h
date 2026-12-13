@@ -489,7 +489,7 @@ private:
 #else
     const bool fixtureSetup=false;
 #endif
-    if (tasterSetup && !standaloneMode(request.sessionMode)) {
+    if (tasterSetup && (!standaloneMode(request.sessionMode) || (setup_ && !standaloneMode(setup_->mode)))) {
       reject(request.correlation,RequestRejection::PermissionDenied); return;
     }
     if(!tasterSetup&&!controllerSetup&&!fixtureSetup){reject(request.correlation,RequestRejection::PermissionDenied);return;}

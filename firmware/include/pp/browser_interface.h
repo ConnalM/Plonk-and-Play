@@ -1209,12 +1209,16 @@ private:
       ok=appendJson(out,cap,n,",\"run\":{\"staging\":%u,\"light\":%u,\"reactionUs\":%lld,"
           "\"elapsedUs\":%llu,\"rawUs\":%llu,\"penaltyUs\":%llu,\"adjustedUs\":%llu,"
           "\"launched\":%u,\"warning\":%u,\"dnf\":%u,\"red\":%u,\"sealed\":%u,"
-          "\"splits\":%u,\"lastSplitUs\":%llu}}",
+          "\"splits\":%u,\"lastSplitUs\":%llu,\"splitUs\":[",
           unsigned(value.staging),unsigned(value.light),(long long)value.reactionUs,
           (unsigned long long)value.raceElapsed,(unsigned long long)value.rawUs,
           (unsigned long long)value.penaltyUs,(unsigned long long)value.adjustedUs,
           unsigned(value.launched),unsigned(value.warning),unsigned(value.dnf),unsigned(value.red),
           unsigned(value.resultSealed),unsigned(value.splits),(unsigned long long)value.lastSplitUs);
+      if (value.splits>StageSplitCapacity) return false;
+      for (uint32_t i=0;ok && i<value.splits;++i)
+        ok=appendJson(out,cap,n,"%s%llu",i?",":"",(unsigned long long)value.splitUs[i]);
+      ok=ok && appendJson(out,cap,n,"]}}");
     }
 #endif
     length=n;return ok;

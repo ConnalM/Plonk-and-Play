@@ -320,8 +320,13 @@ With both racing engineering flags and simulator arming, the Browser uses Ginaâ€
 Loop and Sportsman diagrams, panels, countdown and tree from the frozen
 [designs and manuals](../docs/MASTER_PROJECT_PLAN.md#51a-owner-promoted-v1-race-modes--21-november-2026).
 The controller supplies a single simulated entry. Geometry and tree are fixed.
-The controller provides elapsed time, reaction, penalties and the latest
-split. Reconnecting does not reconstruct earlier splits. Browser fixtures
+The controller supplies elapsed time, reaction, penalties and all completed
+Loop splits (up to 16 microsecond values in the current snapshot). Reconnect
+restores the table. BEST and speed stay blank until authoritative comparisons
+and course data exist. Run Review shows the current attempt only. The Drag
+tree follows staging before Start. Race Again ends the run with confirmation
+and returns to retained setup pending external simulator ARM and staging.
+The Browser cannot arm the simulator. Browser fixtures
 supply no production scoring or record writes.
 
 Standalone setup and start accept Laps and Endurance only. A Director must
