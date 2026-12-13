@@ -109,6 +109,14 @@ private:
 class VersionedHistoryStore final : public HistoryStore {
 public:
   explicit VersionedHistoryStore(HistoryStore& backend):backend_(backend){}
+#ifdef PP_HOST_RUN_READER
+  bool readRunPayload(uint32_t wanted,uint8_t* bytes,size_t capacity,size_t& length) override {
+    uint32_t stored=0;
+    length=0;
+    return wanted && backend_.loadSequence(wanted,bytes,capacity,length,stored) &&
+           stored==wanted && length<=capacity;
+  }
+#endif
   bool append(const uint8_t*bytes,size_t length,uint32_t&sequence) override {
     sequence=0;
     if(!bytes||length!=sizeof(RaceEngineModule::CompletedRaceResult))return false;

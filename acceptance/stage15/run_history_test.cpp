@@ -14,8 +14,7 @@ static void reseal(uint8_t* b,size_t n) {
   for(unsigned i=0;i<4;++i) b[n-4+i]=uint8_t(hash>>(8*i));
 }
 
-int main() {
-  WritableStore storage;
+void seedHistory(WritableStore& storage) {
   uint8_t bytes[Codec::MaxBytes]{};
   size_t length=0;
   uint32_t seq=0;
@@ -42,6 +41,12 @@ int main() {
     VersionedHistoryStore circuit(slots);
     RaceEngineModule::CompletedRaceResult lap{};
     lap.sealed=lap.valid=true; lap.lapTarget=1; lap.finishTime=9000000;
+    LapRecord record{1,1000000,9000000,8000000,9000000,true};
+    lap.entryCount=1;
+    auto& e=lap.entries[0];
+    e.lane=e.rank=e.laps=e.classifiedLaps=e.recordCount=1;
+    e.raceEntryId=9; e.mugId=10; e.completed=true; e.records=&record;
+    strcpy(e.mugName,"Circuit racer");
     assert(circuit.append(reinterpret_cast<const uint8_t*>(&lap),sizeof lap,seq) && seq==1);
     const auto writes=storage.writes;
     auto loop=[&](const SessionDefinition& d){
@@ -87,6 +92,15 @@ int main() {
     bytes[length-5]^=1; reseal(bytes,length);
     assert(!Codec::decode(bytes,length,result));
   }
+}
+#ifndef PP_MIXED_BROWSER_TEST
+int main() {
+  WritableStore storage;
+  seedHistory(storage);
+  uint8_t bytes[Codec::MaxBytes]{};
+  size_t length=0;
+  uint32_t seq=0;
+  ArchivedRun result{};
   SlotHistoryStore reopened(storage);
   auto read=[&](uint8_t i){
     assert(reopened.loadNewest(i,bytes,sizeof bytes,length,seq) && seq==5u-i);
@@ -103,7 +117,9 @@ int main() {
   RaceEngineModule::CompletedRaceResult lap{};
   assert(circuit.loadNewest(4,reinterpret_cast<uint8_t*>(&lap),sizeof lap,length,seq));
   assert(seq==1 && lap.mode==SessionMode::LapRace && lap.finishTime==9000000);
+  RaceEngineModule::clearResult(lap);
   SlotTrackRecordStore records(storage);
   assert(records.trackRecord()==9000000 && records.lanePb(1)==9000000);
   puts("Loop, Sportsman, rejection, restart and circuit compatibility PASS");
 }
+#endif
