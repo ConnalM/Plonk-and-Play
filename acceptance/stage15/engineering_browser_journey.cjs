@@ -53,19 +53,58 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    await page.getByRole('heading',{name:mode==='DRAG'?'DRAG':'RALLY · LOOP',exact:true}).waitFor();
    assert.doesNotMatch(await page.locator('body').innerText(),/0 LAPS/);
    await page.click('#change');
+   assert.equal(await page.locator('.entries').count(),0);
+   assert.equal(await page.locator('#runRacer').innerText(),'MUG 1');
+   assert.doesNotMatch(await page.locator('body').innerText(),/MUG MUG/);
+   if(mode==='DRAG'){
+    state.run.staging=1;p.startable=false;
+    await page.evaluate(()=>window.poll('reconnect'));
+    await page.locator('#stageTree [aria-label="STAGE lit"]').waitFor();
+    assert.ok(await page.isDisabled('#start'));
+    state.run.staging=2;p.startable=true;
+    await page.evaluate(()=>window.poll('reconnect'));
+    await page.locator('#stageTree [aria-label="STAGE unlit"]').waitFor();
+   }
    await page.click('#start');
-   await page.getByText('RUNNING',{exact:true}).waitFor();
+   await page.getByText(mode==='DRAG'?'RUN':'RUNNING',{exact:true}).waitFor();
+   assert.equal(await page.locator(mode==="DRAG"?".treeLine":".lights .lamp").count(),mode==="DRAG"?7:5);
+   if(mode==='TIMED_STAGE'){
+    // Snapshot after reconnect, partway through the second split hold.
+    state.lapTarget=3;
+    Object.assign(state.run,{elapsedUs:5100000,splits:2,splitUs:[2000000,1750000],lastSplitUs:1750000,splitHeld:1});
+    const clock=page.locator('.frozenTimed_Stage .clock');
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.equal(await clock.innerText(),'00:01.75');
+    await page.getByText('LATEST SPLIT',{exact:true}).waitFor();
+    Object.assign(state.run,{elapsedUs:6750000,splitHeld:0});
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.equal(await clock.innerText(),'00:06');
+    assert.equal(await page.locator('tbody tr').count(),2);
+   }
    state.lifecycle='FINISHED';
    Object.assign(state.run,{sealed:1,elapsedUs:7000000,adjustedUs:7000000});
    await page.evaluate(()=>window.poll('reconnect'));
+   if(mode==='TIMED_STAGE'){
+    Object.assign(state.run,{rawUs:7000000,splits:3,splitUs:[2000000,1750000,3250000],lastSplitUs:3250000});
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.deepEqual(await page.locator('tbody td').allTextContents(),['1','00:02.00','—','2','00:01.75','—','3','00:03.25','—']);
+    await page.click('#reviewRun');
+    await page.evaluate(()=>window.poll('reconnect'));
+    await page.getByText(/Raw 00:07/).waitFor();
+   }else{
+    await page.click('#trapFacts summary');
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.ok(await page.locator('#trapFacts').evaluate(el=>el.open));
+   }
    await page.getByText('New setup',{exact:true}).waitFor();
    const result=await page.locator('body').innerText();
    assert.match(result,/SIMULATED/);
-   assert.match(result,mode==='DRAG'?/ET 7.000 s/:/Adjusted 7.000 s/);
-   await page.click('#leaveRun');
+   assert.match(result,mode==='DRAG'?/ELAPSED TIME .*ET.*\s+7\.00 s/:/Adjusted 00:07\.00/);
+   await page.click(mode==='DRAG'?'#againRun':'#leaveRun');
    await page.locator('#fields').waitFor();
+   if(mode==='DRAG') await page.locator('#repeatCue').waitFor();
    assert.ok(await page.isDisabled('#start'));
-   assert.doesNotMatch(await page.locator('body').innerText(),/7\.000 s/);
+   assert.doesNotMatch(await page.locator('body').innerText(),/7\.00 s|00:07\.00/);
   }
   assert.deepEqual(posts,Array(2).fill(['/request/setup','/request/start','/request/end-race','/request/end-race/confirm']).flat());
   assert.deepEqual(errors,[]);

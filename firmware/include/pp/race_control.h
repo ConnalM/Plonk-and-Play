@@ -173,6 +173,9 @@ public:
     if(!requiredCapabilityAvailable_)return StartReadiness::CapabilityUnavailable;
     return StartReadiness::Ready;
   }
+  static bool standaloneMode(SessionMode mode) {
+    return mode==SessionMode::LapRace || mode==SessionMode::Endurance;
+  }
   static bool engineeringMode(SessionMode mode) {
 #if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
     return mode==SessionMode::TimedStage || mode==SessionMode::Drag;
@@ -358,6 +361,9 @@ private:
 #else
     const bool fixtureControl=false;
 #endif
+    if (tasterControl && setup_ && !standaloneMode(setup_->mode)) {
+      reject(request.correlation,RequestRejection::PermissionDenied); return;
+    }
     if(!tasterControl&&!controllerControl&&!fixtureControl){reject(request.correlation,RequestRejection::PermissionDenied);return;}
 #ifdef PP_TIMED_STAGE_ENGINEERING
     if (mode()==SessionMode::TimedStage) {
@@ -483,6 +489,9 @@ private:
 #else
     const bool fixtureSetup=false;
 #endif
+    if (tasterSetup && (!standaloneMode(request.sessionMode) || (setup_ && !standaloneMode(setup_->mode)))) {
+      reject(request.correlation,RequestRejection::PermissionDenied); return;
+    }
     if(!tasterSetup&&!controllerSetup&&!fixtureSetup){reject(request.correlation,RequestRejection::PermissionDenied);return;}
     if(state_!=SessionLifecycle::Ready||startCommitted_){reject(request.correlation,RequestRejection::LifecycleNotStartable);return;}
     if(!setup_){reject(request.correlation,RequestRejection::InvalidRaceSetup);return;}
@@ -599,6 +608,9 @@ private:
     // production firmware remains fail-closed without the registered authority.
     if(!controllerAuthority_)controllerStart=request.clientContext==ClientContext::RaceDirectorSmug&&request.source!=standaloneTasterSource_;
 #endif
+    if (standaloneStart && setup_ && !standaloneMode(setup_->mode)) {
+      reject(request.correlation,RequestRejection::PermissionDenied); return;
+    }
     if(!standaloneStart&&!controllerStart){reject(request.correlation,RequestRejection::PermissionDenied);return;}
     // startCommitted_ reserves the race before a second closely arriving
     // request can be accepted, even if presentation has not yet refreshed.

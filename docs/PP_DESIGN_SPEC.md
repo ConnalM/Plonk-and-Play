@@ -4300,7 +4300,10 @@ Home should present the supported race modes clearly using the common Mode Card 
 
 Lap Race remains the normal/dominant starting choice in accordance with the browser-flow specification. Other supported modes remain visible without making the Home screen feel like a configuration menu.
 
-The Taster may restrict this choice surface to **LAPS** and **ENDURANCE**.
+The standalone Taster shall offer only **LAPS** and **ENDURANCE** for local setup and start.
+The [13 December owner clarification](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7670100521)
+also applies after a Browser disconnect. Practice, Rally and Drag remain
+Director-controlled. Only approved read-only auxiliary information may be displayed for these modes.
 That restriction changes available controls only; it does not rename or alter
 the canonical Browser race modes or finish policies.
 

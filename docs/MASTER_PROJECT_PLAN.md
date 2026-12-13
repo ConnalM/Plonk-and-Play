@@ -503,6 +503,9 @@ Evidence: [PR #3](https://github.com/ConnalM/Plonk-and-Play/pull/3), [issue #2](
 
 ### 5.1a Owner-promoted V1 race modes — 21 November 2026
 
+**13 December 2026 — [owner scope clarification](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7670100521).** Standalone Integrated Display setup and start are LAPS/ENDURANCE only. The combined branch exposed Practice through direct setup and inherited proposals. The correction checks authority in Race Control and keeps auxiliary views read-only. Gina’s linked HTML and manuals remain the Browser design baseline. The first integration covers simulated single-entry Loop and Sportsman setup and run views. The #71 correction adds a read-only Practice banner in both profiles, live pre-start staging, all current Loop splits, single-run review and retained Drag setup pending external ARM. The Browser now holds each intermediate Loop split for the approved three seconds from its controller crossing. BEST comparisons, measured speed, wider setup and results flows and independent visual acceptance remain open. No expansion of the frozen #69 witness.
+
+
 #### Engineering checkpoint · 12 December 2026 · #54
 
 #58 at 9ea9d9f corrects selected Best Run DNF scoring. #60 exercises circuit → Rally → Drag → circuit on one controller with simulated inputs. #61 adds Browser Loop and Sportsman controls. #62 adds read-only engineering display facts. Host tests and S3 links cover engineering integration only. Physical, full UI, official records, interoperability and release gates remain open.

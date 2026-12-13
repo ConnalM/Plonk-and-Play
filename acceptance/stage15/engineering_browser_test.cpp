@@ -33,10 +33,10 @@ int main() {
     r.step(at+150000);
     r.step(at+170000);
   };
-  select(SessionMode::TimedStage,1);
+  select(SessionMode::TimedStage,2);
   assert(control.proposedRaceSetup()->mode==SessionMode::LapRace);
   assert(control.armSimulatedSession());
-  select(SessionMode::TimedStage,1);
+  select(SessionMode::TimedStage,2);
   assert(control.proposedRaceSetup()->mode==SessionMode::TimedStage);
   control.setRequiredCapabilityAvailable(true);
   r.request(second,Type::StartRequest);
@@ -45,9 +45,16 @@ int main() {
   assert(!r.c.noticeboard.currentAt(go).raceElapsed);
   pulse(1,go+second);
   assert(r.c.noticeboard.currentAt(go+2020000).raceElapsed==second);
+  pulse(1,go+4*second);
+  const Time expiry=go+7*second+20000; // simulated passage admitted after debounce
+  assert(r.c.noticeboard.currentAt(expiry-1).splitHeld);
+  assert(r.c.noticeboard.presentationAt(expiry-1).splitHeld);
+  assert(!r.c.noticeboard.currentAt(expiry).splitHeld);
+  assert(!r.c.noticeboard.presentationAt(expiry).splitHeld);
   pulse(1,go+8*second);
   auto state=r.c.noticeboard.current();
-  assert(state.resultSealed && state.adjustedUs==7*second && state.splits==1);
+  assert(!state.splitHeld && state.resultSealed && state.adjustedUs==7*second && state.splits==2);
+  assert(state.splitUs[0]==3*second && state.splitUs[1]==4*second);
   r.request(clockUs,Type::SessionOperationRequest,SessionOperation::EndRace);
   assert(control.armSimulatedSession());
   select(SessionMode::Drag,0);
@@ -62,6 +69,7 @@ int main() {
   pulse(1,dragGo-100000);
   pulse(2,dragGo+6610000);
   state=r.c.noticeboard.current();
+  assert(!state.splits && !state.splitUs[0]);
   assert(state.red && state.reactionUs==-80000 && state.resultSealed && state.raceElapsed==6710000);
   r.request(clockUs,Type::SessionOperationRequest,SessionOperation::EndRace);
   select(SessionMode::LapRace,5);

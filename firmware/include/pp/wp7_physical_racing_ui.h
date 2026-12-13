@@ -137,16 +137,21 @@ public:
       updateWelcome(now, currentMs, false);
       return;
     }
-#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
     if (surface_.auxiliaryOnly()) {
       touchState_={};
       if (static_cast<int32_t>(currentMs-nextDrawMs_)>=0) {
-        drawAuxiliary(surface_.snapshot());
+        const auto& sample=surface_.snapshot();
+        if (sample.proposal.mode==SessionMode::OpenPractice ||
+            sample.state.sessionMode==SessionMode::OpenPractice) {
+          drawPracticeBanner();
+        }
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+        else drawAuxiliary(sample);
+#endif
         nextDrawMs_=currentMs+100;
       }
       return;
     }
-#endif
     pollTouch(currentMs);
     if (currentMs >= nextTouchDiagnosticMs_) {
       Serial.printf("[WP8 DIAG] touch polls=%lu i2c_errors=%lu invalid_samples=%lu "
@@ -1744,6 +1749,16 @@ private:
       Serial.print("]");
     }
     Serial.println();
+  }
+
+  void drawPracticeBanner() {
+    auto* gfx=display_.touchTestCanvas();
+    if (!gfx || !display_.beginFrame()) return;
+    gfx->fillScreen(kBackground);
+    drawCentered(gfx,"OPEN PRACTICE",400,160,&Wp7BarlowSemiCondensedBold40,kText);
+    drawCentered(gfx,"RACE DIRECTOR CONTROL",400,260,&Wp7BarlowSemiCondensedSemiBold24,kMuted);
+    display_.presentFrame();
+    renderSignatureValid_=false;
   }
 
 #if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
