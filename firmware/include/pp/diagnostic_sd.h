@@ -11,6 +11,8 @@
 
 #include "diagnostic_contract.h"
 #include "diagnostic_file_publication.h"
+#include "diagnostic_roll_copy.h"
+#include <stdlib.h>
 #include "diagnostic_sequence_reservation.h"
 #include "physical_sd_owner.h"
 
@@ -316,31 +318,41 @@ public:
     auto lease = owner_.lock();
     if (!lease) return failCompaction();
     if (!open_ || recordCount_ == 0 || !owner_.recoveryAllowed()) return false;
+    // Never retry a failed bulk copy on every incoming Browser observation.
+    if (rollFailed_ && uint32_t(millis()-rollFailedAt_) < 30000U) return false;
     closeReadCursor();
     file_.close();
-    open_ = false;
     if (!discard(temporaryPath_)) return failCompaction();
     File input = owner_.open(filePath_, FILE_READ);
     File output = owner_.open(temporaryPath_, FILE_WRITE);
-    if (!input || !output) {
-      if (input) input.close();
-      if (output) output.close();
-      return failCompaction();
-    }
-    uint8_t header[HeaderBytes]{};
     uint8_t frame[RecordOverheadBytes + MaxPayloadBytes]{};
     uint32_t body = 0;
-    bool ok = input.read(header, sizeof(header)) == sizeof(header) &&
-              output.write(header, sizeof(header)) == sizeof(header) &&
-              readFrame(input, frame, body);
-    while (ok && input.available()) {
-      ok = readFrame(input, frame, body) &&
-           output.write(frame, 4 + body + 4) == 4 + body + 4;
+    // One transient block off the HTTP stack. No per-frame available()/write().
+    auto* block = static_cast<uint8_t*>(malloc(RollBlockBytes));
+    bool ok = block && input && output && fileBytes_ <= MaxFileBytes &&
+              input.size() == fileBytes_ &&
+              input.read(block, HeaderBytes) == HeaderBytes &&
+              readFrame(input, frame, body) &&
+              fileBytes_ >= HeaderBytes + body + 8 &&
+              copyRetainedFrames(input, output, block, HeaderBytes,
+                                 fileBytes_ - HeaderBytes - body - 8,
+                                 [] { return millis(); });
+    free(block);
+    if (input) input.close();
+    if (output) {
+      output.flush();
+      ok = ok && output.size() == fileBytes_ - body - 8;
+      output.close();
     }
-    input.close();
-    output.flush();
-    output.close();
-    if (!ok || !publishCompaction(owner_, filePath_, backupPath_, temporaryPath_,
+    if (!ok) {
+      // Primary has not been touched. Do not rescan it on a copy timeout.
+      rollFailed_ = true;
+      rollFailedAt_ = millis();
+      return failCompaction();
+    }
+    rollFailed_ = false;
+    open_ = false;
+    if (!publishCompaction(owner_, filePath_, backupPath_, temporaryPath_,
                                  [this](const char* path, bool publish) {
                                    return scanExisting(path, publish);
                                  })) {
@@ -581,7 +593,8 @@ private:
     size_t records = 0, bytes = HeaderBytes;
     uint64_t sequence = 0;
     uint8_t frame[RecordOverheadBytes + MaxPayloadBytes]{};
-    while (input.available()) {
+    const size_t expected = input.size();
+    while (bytes < expected) {
       uint32_t body = 0;
       if (!readFrame(input, frame, body)) {
         input.close();
@@ -599,7 +612,7 @@ private:
         return false;
       }
     }
-    const bool complete = bytes == input.size();
+    const bool complete = bytes == expected && bytes == input.size();
     input.close();
     if (!complete)
       return false;
@@ -714,6 +727,8 @@ private:
   DurableSequenceReservation sequenceReservation_{};
   uint64_t sequenceFloor_ = 0;
   mutable std::atomic<uint32_t> revision_{0};
+  bool rollFailed_ = false;
+  uint32_t rollFailedAt_ = 0;
   bool writeRecoveryPending_ = false;
   bool sequenceReservationPending_ = false;
   bool sequenceReservationFaulted_ = false;
