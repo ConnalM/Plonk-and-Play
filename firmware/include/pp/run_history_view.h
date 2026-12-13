@@ -47,9 +47,15 @@ struct RunHistoryView {
                   d.red?"true":"false",static_cast<long long>(d.reactionUs),U(d.elapsedUs));
   }
 private:
-  template<class... Args> bool append(const char* format,Args... args) {
-    const int written=std::snprintf(json+size,sizeof json-size,format,args...);
-    if(written<0 || size_t(written)>=sizeof json-size) return false;
+  bool append(const char* literal) { return append("%s",literal); }
+
+  template<class First,class... Args> bool append(const char* format,First first,Args... args) {
+    const int written=std::snprintf(json+size,sizeof json-size,format,first,args...);
+    if(written<0 || size_t(written)>=sizeof json-size) {
+      size=0;
+      json[0]=0;
+      return false;
+    }
     size+=size_t(written);
     return true;
   }

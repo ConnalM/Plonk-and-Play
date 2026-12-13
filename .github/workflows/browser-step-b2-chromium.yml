@@ -3,6 +3,13 @@ name: Browser V21 Chromium
 on:
   pull_request:
     paths:
+      - acceptance/stage15/mixed_history_browser.cjs
+      - acceptance/stage15/run_history_test.cpp
+      - acceptance/stage15/writable_store.h
+      - firmware/include/pp/run_history*.h
+      - firmware/include/pp/history_store.h
+      - firmware/include/pp/persistent_storage.h
+      - firmware/include/pp/browser_interface.h
       - firmware/browser/normal_browser.html
       - firmware/include/pp/normal_browser_page.inc
       - acceptance/stage14c/browser_step_b2_chromium.cjs
@@ -28,6 +35,8 @@ jobs:
         run: node acceptance/stage14c/browser_nonofficial_results_test.cjs
       - name: Run Browser V21 evidence
         run: node acceptance/stage14c/browser_step_b2_chromium.cjs
+      - name: Check mixed History retrieval and linked details
+        run: node acceptance/stage15/mixed_history_browser.cjs
       - name: Upload Browser screenshots
         uses: actions/upload-artifact@v4
         with:

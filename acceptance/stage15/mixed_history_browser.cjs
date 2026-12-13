@@ -52,7 +52,7 @@ int main(){
 const dir=fs.mkdtempSync(require('node:os').tmpdir()+'/mixed-history-');
 let data;
 try{
- cp.execFileSync('g++',['-std=c++17','-Wall','-Wextra','-Werror','-Wno-misleading-indentation',
+ cp.execFileSync('g++',['-std=c++17','-Wall','-Wextra','-Werror','-Wformat-security','-Wno-misleading-indentation',
   '-Ifirmware/include','-Iacceptance/stage15','-x','c++','-','-o',dir+'/fixture'],{input:code,stdio:['pipe','inherit','inherit']});
  data=cp.execFileSync(dir+'/fixture',{encoding:'utf8'}).trim().split('\n').map(line=>JSON.parse(line));
 }finally{fs.rmSync(dir,{recursive:true,force:true})}
