@@ -36,3 +36,25 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_gate_test.cpp -o /tmp/pp-s3a
           /tmp/pp-s3a
+  paired-bench:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/bench-846d753' && github.base_ref == 'codex/direct-taster'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify original Cloud archive without rebuilding firmware
+        run: |
+          echo 'bb71c7e6cae2a03fb11cf56edefab75a015449892198ef4821dfb9ffa4fc9334  acceptance/stage15/Direct-846d753-bench.zip' | sha256sum -c -
+          unzip -t acceptance/stage15/Direct-846d753-bench.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Direct-846d753-bench
+          path: acceptance/stage15/Direct-846d753-bench.zip
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
