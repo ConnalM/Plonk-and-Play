@@ -3,6 +3,7 @@ name: Browser V21 Chromium
 on:
   pull_request:
     paths:
+      - acceptance/stage15/engineering_browser_journey.cjs
       - acceptance/stage15/mixed_history_browser.cjs
       - acceptance/stage15/run_history_test.cpp
       - acceptance/stage15/writable_store.h
@@ -35,6 +36,8 @@ jobs:
         run: node acceptance/stage14c/browser_nonofficial_results_test.cjs
       - name: Run Browser V21 evidence
         run: node acceptance/stage14c/browser_step_b2_chromium.cjs
+      - name: Check simulated Rally and Drag setup, results and repeat
+        run: node acceptance/stage15/engineering_browser_journey.cjs
       - name: Check mixed History retrieval and linked details
         run: node acceptance/stage15/mixed_history_browser.cjs
       - name: Upload Browser screenshots
