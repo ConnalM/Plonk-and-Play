@@ -1,5 +1,7 @@
 # P&P Stages 1–3 — skeleton, Input Device and Message Bus delivery
 
+**14 December owner supersession:** the historical S5 encrypted pp_pair, HMAC provisioning, TLS and dedicated cryptographic pairing proposals/build evidence below are not current delivery or acceptance instructions. See [governing design](../docs/PP_DESIGN_SPEC.md#core-and-optional-wireless-taster). Keep global NVS encryption off, preserve existing data and partitions, retain ordinary network and signed-update protections. The next connection witness is simple automatic selection/reconnect with fresh authoritative state, bounded validation, existing authority fences and physical coexistence. No physical activation or flash is authorised here.
+
 Stage 1 is **ACCEPTED**. It passed the frozen acceptance campaign defined by
 `docs/ACCEPTANCE_TESTS_STAGE_1.md` at
 `ac6c73bce1fbfad374eee7409b974663647ce65a` on 30 September 2026. The campaign
