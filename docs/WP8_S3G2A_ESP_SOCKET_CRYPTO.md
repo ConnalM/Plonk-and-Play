@@ -1,5 +1,7 @@
 # WP8 S3g2a — opt-in ESP socket and crypto adapter source
 
+**PARTIAL SUPERSESSION — 14 December 2026.** Retain functional framing, discovery, freshness, lifecycle, bounded resources and execution/authority safeguards as applicable. Any requirement or acceptance test mandating bespoke cryptographic authentication, TLS credential exchange, protected pairing storage, HMAC/eFuse provisioning or dependency on those mechanisms is superseded for the accessory link. Historical crypto evidence does not certify the revised connection. Do not interpret this as permission to bypass Core authority or unrelated network/update protection. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209).
+
 S3g2a provides concrete BSD/lwIP socket owners and the ESP crypto/clock provider for the merged S3g1 Peer. It does not activate these objects in either firmware role, choose the Core board, install pairing material, change an SDK configuration, compile an ESP firmware image, or claim hardware acceptance. Existing integrated firmware and Browser paths remain unchanged.
 
 ## Socket ownership, network and capacity
