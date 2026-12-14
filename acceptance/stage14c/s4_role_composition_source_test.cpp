@@ -51,7 +51,12 @@ int main() {
   // These are source-boundary checks, not ESP target compiler evidence.
   assert(has(core,"taster_link_platform_core_esp.h"));
   assert(has(core,"taster_link_core_port.h"));
-  assert(has(core,"taster_link_pairing_esp_store.h"));
+  // Owner decision 7696173209. Retain isolation checks on historical probes,
+  // but check the active direct entry points for the actual link boundary.
+  const auto directCore=source("firmware/core/core_runtime_esp32.cpp");
+  const auto directPanel=source("firmware/src/s5_taster.cpp");
+  assert(has(directCore,"direct::Server") && has(directPanel,"direct::Client"));
+  assert(!has(directCore,"s5_protected_store") && !has(directPanel,"s5_protected_store"));
   assert(has(core,"CoreRuntime"));
   assert(!has(core,"taster_link_platform_taster_esp.h"));
   assert(!has(core,"Arduino_GFX"));
@@ -80,7 +85,6 @@ int main() {
   const auto race=corePlatform.find("#include \"race_control.h\"");
   assert(lwip<push && push<undef && undef<arduino && arduino<wifi && wifi<pop);
   assert(pop<platform && platform<lifecycle && lifecycle<discovery && discovery<race);
-  assert(has(common,"taster_link_pairing.h"));
   assert(has(common,"taster_link_role_contract.h"));
   assert(has(common,"s4_production_role_guard.h"));
   assert(has(combined,"INADDR_NONE"));

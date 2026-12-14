@@ -14,7 +14,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Mutual authentication and reconnect
+      - name: Historical only - Mutual authentication and reconnect
+        if: github.event_name == 'workflow_dispatch'
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_handshake_test.cpp -lcrypto -o /tmp/pp-s3d
           /tmp/pp-s3d

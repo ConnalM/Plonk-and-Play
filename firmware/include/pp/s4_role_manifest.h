@@ -28,7 +28,7 @@ enum class Service : uint32_t {
   TasterLinkClient        = 1u << 6,
   LocalDisplay            = 1u << 7,
   LocalTouch              = 1u << 8,
-  ProtectedPairingStore   = 1u << 9,
+  ProtectedPairingStore   = 1u << 9, // Historical bit, never required by direct TCP.
   TasterLocatorStore      = 1u << 10,
   CommittedPreferences    = 1u << 11,
   LocalPresentationPrefs  = 1u << 12,
@@ -65,12 +65,11 @@ inline constexpr RoleManifest kCoreManifest{
         serviceMask(Service::SharedStorage) | serviceMask(Service::SmuglandHttp) |
         serviceMask(Service::CustomerUpdateAuthority) |
         serviceMask(Service::CommittedPreferences) |
-        serviceMask(Service::ProtectedPairingStore) |
         serviceMask(Service::TasterLinkListener),
 };
 
-// Taster owns presentation, a gated client link, and local protected pairing
-// material plus its locator. Neither local item is Core-owned race/record/SD
+// Taster owns presentation, a gated client link and a remembered locator.
+// The locator is separate from Core-owned race/record/SD
 // storage. It must not create Core sporting or HTTP services; it has no
 // customer-facing update authority. That does not prohibit future device OTA.
 inline constexpr RoleManifest kTasterManifest{
@@ -79,7 +78,6 @@ inline constexpr RoleManifest kTasterManifest{
         serviceMask(Service::LocalTouch) |
         serviceMask(Service::LocalPresentationPrefs) |
         serviceMask(Service::GatedRemoteInteraction) |
-        serviceMask(Service::ProtectedPairingStore) |
         serviceMask(Service::TasterLocatorStore),
 };
 

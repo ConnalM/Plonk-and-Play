@@ -4,9 +4,9 @@
 #error "core_runtime_esp32.cpp must only be compiled as the Core role"
 #endif
 
-#if defined(PP_S5_LINK_CHECK)
-#include "pp/taster_link_startup_core_esp.h"
-#include "pp/s5_protected_store_esp.h"
+#if defined(PP_S5_DIRECT)
+#include "pp/direct_display_esp.h"
+#include <esp_random.h>
 #endif
 #include <Arduino.h>
 #include <Preferences.h>
@@ -47,6 +47,10 @@
 #define PP_CORE_BUILD_SOURCE_COMMIT "unknown"
 #endif
 
+#if defined(PP_S5_DIRECT)
+#include "pp/taster_link_display_projection.h"
+namespace direct = pp::taster_link::direct;
+#endif
 namespace {
 
 class CoreNvsStore final : public pp::Store {
@@ -205,18 +209,34 @@ class CoreRuntime {
         [](uint8_t lane) { return fixtureRuntime_->passage(lane); }, nullptr,
         [] { return fixtureRuntime_->raceControl_.armSimulatedSession(); });
 #endif
-#if defined(PP_S5_LINK_CHECK)
-    pp::s5::startLink(displayLink());
+#if defined(PP_S5_DIRECT)
+    displayReady_ = direct::watch(true);
 #endif
     browser_.begin(pp::BrowserInterface::NetworkMode::AccessPointAndStation);
     initialized_ = true;
   }
 
-#if defined(PP_S5_LINK_CHECK)
-  pp::taster_link::startup::CoreRuntime& displayLink() {
-    return pp::taster_link::startup::CoreRuntime::bootInstance(
-        raceControl_, noticeboard_, presentationPreferences_, pp::s5::entropyReady,
-        pp::s5::localBoot().port, {CONFIG_LWIP_MAX_SOCKETS, 10});
+#if defined(PP_S5_DIRECT)
+  direct::Server display_;
+  bool displayReady_ = false;
+  uint64_t displayBoot_ = 0;
+  void serviceDisplay() {
+    if (!displayReady_ || !direct::sr::Budget{CONFIG_LWIP_MAX_SOCKETS,10}.permits()) return;
+    auto net = direct::network(true);
+    if (!displayBoot_ && net.ready) esp_fill_random(&displayBoot_,sizeof displayBoot_);
+    display_.poll(net,pp::systemTime(),displayBoot_,[this](auto session, uint64_t now, auto& out) {
+      pp::TasterSnapshot sample{};
+      sample.state = noticeboard_.currentAt(now);
+      sample.readiness = raceControl_.readiness();
+      if (const auto* setup = raceControl_.proposedRaceSetup()) sample.proposal = *setup;
+      sample.proposalRevision = raceControl_.proposalRevision();
+      auto context = raceControl_.remoteTasterContext();
+      context.session = session;
+      context.tasterAllowed = false;
+      const auto prefs = presentationPreferences_.committed();
+      return pp::taster_link::wire::projectDisplay(sample,prefs.loaded?&prefs.value:nullptr,
+          prefs.loaded?prefs.revision:0,context,now,out);
+    });
   }
 #endif
   void tick() {
@@ -270,8 +290,8 @@ class CoreRuntime {
     browser_.tick();
     controllerDiagnostics_.tick(raceControl_.state());
     browser_.serviceDiagnosticSnapshot(raceControl_.state());
-#if defined(PP_S5_LINK_CHECK)
-    displayLink().poll({});
+#if defined(PP_S5_DIRECT)
+    serviceDisplay();
 #endif
   }
 

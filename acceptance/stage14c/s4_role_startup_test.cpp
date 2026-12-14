@@ -18,7 +18,7 @@ int main() {
          s4::kCoreManifest.instantiatedServices);
   assert(s4::hasUniqueRequiredServices(s4::kCoreStartupPlan));
   assert(s4::kCoreStartupPlan.gatedLinkPrerequisite ==
-         s4::Service::ProtectedPairingStore);
+         s4::Service::TasterLinkListener);
   assert(!s4::planMatchesManifest(s4::kCoreStartupPlan, s4::kTasterManifest));
   assert(s4::kTasterStartupPlan.steps[0] == s4::StartupStep::Configuration);
   assert(s4::kTasterStartupPlan.steps[1] == s4::StartupStep::PersistentOwnership);
@@ -30,7 +30,7 @@ int main() {
          s4::kTasterManifest.instantiatedServices);
   assert(s4::hasUniqueRequiredServices(s4::kTasterStartupPlan));
   assert(s4::kTasterStartupPlan.gatedLinkPrerequisite ==
-         s4::Service::ProtectedPairingStore);
+         s4::Service::TasterLocatorStore);
   assert(!s4::planMatchesManifest(s4::kTasterStartupPlan, s4::kCoreManifest));
   assert(!s4::instantiates(s4::kTasterManifest, s4::Service::RaceAuthority));
   assert(!s4::instantiates(s4::kTasterManifest, s4::Service::SharedStorage));

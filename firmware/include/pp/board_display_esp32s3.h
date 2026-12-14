@@ -310,6 +310,20 @@ public:
   }
 
 #if defined(PP_S5_TASTER_PANEL)
+  template<class List>
+  void showChoices(const List& list) {
+    if (!initialized_) return;
+    display_->fillScreen(0);
+    display_->setTextColor(0xffff);
+    display_->setTextSize(3);
+    display_->setCursor(24,16);
+    display_->print("Choose Core");
+    for (size_t i=0; i<list.count; ++i) {
+      const auto& b=list.ids[i];
+      display_->setCursor(24,76+48*i);
+      display_->printf("Core %02X:%02X:%02X:%02X:%02X:%02X",b[0],b[1],b[2],b[3],b[4],b[5]);
+    }
+  }
   void showRemote(const char* title, const char* status, const char* time, const char* detail) {
     if (!initialized_) return;
     display_->fillScreen(0);
