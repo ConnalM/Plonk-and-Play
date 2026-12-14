@@ -505,3 +505,71 @@ tests reject 10 and 12 with 10 reserved and accept 13 for that reservation.
 Listener, peer and transient rejection consume the remaining three. Other
 services, live HTTP coexistence, PCB and heap margins remain unqualified.
 No socket, security, protocol or partition change and no linked pair.
+
+### S5 isolated link evidence and provisioning proposal
+
+[14 December assignment](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7685422870).
+This supersedes the earlier preflight for software linking and rollback identity.
+Both apps linked at source `2d10be84da9f17f8186f1928a4db55f3abb09f23`.
+From firmware run `pio run -c s5.ini -e s5-core -e s5-taster`.
+ESP32-8048S070, espressif32 8.0.0, Arduino 3.3.12, GFX 1.6.5 on Taster.
+Both use schema 2 with Timed Stage and Drag. This PlatformIO comparison
+uses the Arduino SDK's 16 socket limit. Separate pinned IDF Core CI has 13.
+No change to existing profiles or HTTP capacity. No Wi-Fi coexistence claim.
+
+| Role | App bytes / 6,553,600 | Static RAM / 327,680 | App SHA-256 |
+|---|---:|---:|---|
+| Core | 1,412,016 | 116,132 | ea3fced986e131fe5f31a8739047bd02384f6234981cb8a75916189c5317bbc9 |
+| Taster | 983,584 | 50,436 | 3ce49a8c3715880e45e7f7d3b583cae4f27b02cb0474da997a5857a38a396aa2 |
+
+ELF SHA-256 for Core `5f6b640e19b11ac47d1c24e9cf9ff6718471147039710af03e6b1a2a4aa993b5`
+and Taster `ac430d9a4de396afa53a8d4d0493782ad2d16cbb942e1450cd7bc23b64681677`.
+Hashes identify these Cloud outputs. Builds can include timestamps.
+Both binaries use the same build-time table digest
+`bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce`.
+Do not install this table. The auxiliary readback differs.
+
+Both roles construct the existing startup owner and poll with no approval.
+Port zero rejects startup before event registration or storage access.
+Entropy and key approval are also denied. The Core retains its normal
+engineering Browser and Input Module. The Taster displays Pairing unavailable.
+It consumes gated snapshots only, clears stale timing and issues no commands.
+The S4 production CMake scaffold remains closed. The isolated Taster uses
+its compile guard without production activation. No local controller, Browser,
+Input Module or Core startup symbols appeared in the Taster ELF (Xtensa nm).
+Host s5_remote_test.cpp, S4 manifest and composition tests passed under
+C++17 with -Wall -Wextra -Werror. Target builds have warnings including
+existing indentation and unused variables. Radio, actual secure-store errors,
+display, memory margins under load and customer commissioning remain untested.
+
+#### Proposal only, no device changes authorised
+
+1. Both recorded 16 MiB maps have no spare gap. Preserve NVS, OTA data,
+   both app slots and coredump. Subject to separate approval, reserve the
+   last 24 KiB of SPIFFS as data/nvs pp_pair at 0xFEA000, size 0x6000,
+   ending before 0xFF0000. SPIFFS would start at 0xC90000 with size
+   0x35A000. A filesystem cannot safely be shortened in place. Require
+   verified per-device backups, a tested smaller-volume migration and
+   content verification, or stop. Preserve owner media in isolation.
+2. Prefer ESP-IDF's S3 HMAC NVS scheme with a distinct protected hardware
+   root per device and derived XTS keys. This avoids a second flash key
+   partition. Qualify SDK support and device eligibility first. New eFuse
+   programming, purpose assignment and protections are irreversible owner
+   decisions. No implicit generation, plaintext fallback or global NVS
+   conversion. Feed only an approved transient config to S3g2b, wipe it
+   immediately, and require verified protected storage before commissioning.
+3. Engineering commissioning requires exclusive idle local approval,
+   verified device identity, live entropy and measured transport capacity.
+   Test interrupted writes, reboot, revocation and recovery before enabling
+   service. Keep existing S3 first-use and authentication. Customer discovery
+   connects automatically to one eligible Core, offers a choice for several
+   and remembers selection. No customer code or factory-shared credential.
+4. [Rollback records](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7685192095)
+   confirm the full Core 72fe62a8 and auxiliary F6A415CF app hashes above.
+   Before any separately approved installation verify local binaries, live
+   board identity, table, active app0 at 0x10000 and full readback. Auxiliary
+   table SHA-256 is 9AF3AF2B74E944337BA85F2B0027EE80DF160579A1AB746BA0F95853F618CD60.
+   App-only recovery covers unchanged layouts. After migration it cannot
+   undo table or filesystem changes. Require a separately tested restoration
+   of each original map and data, plus credential revocation to prevent
+   stale pairing restoration. Hardware key commitments cannot be undone.
