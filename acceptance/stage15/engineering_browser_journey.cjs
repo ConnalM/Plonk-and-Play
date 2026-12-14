@@ -30,6 +30,7 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    }
    if(path==='/request/start'){
     Object.assign(state,{lifecycle:'RACING',sessionMode:p.mode,simulatedSession:true,lapTarget:p.lapTarget,
+     entries:[{lane:1,mugId:p.entries[0].mugId}],
      run:{launched:1,elapsedUs:1000000,reactionUs:120000,penaltyUs:0,lastSplitUs:0,splits:0}});
    }
    if(path==='/request/end-race/confirm'){state=ready();p.proposalRevision++;p.startable=false;
@@ -105,6 +106,10 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
     assert.equal(await page.locator('.frozenDrag h1').innerText(),'RED LIGHT · RUN');
     assert.equal(await page.locator('.dragTime .metric').first().innerText(),'-0.08 s');
    }
+   // A next-setup proposal must never relabel an existing attempt.
+   p.entries[0].mugId=2;p.proposalRevision++;
+   await page.evaluate(()=>window.poll('reconnect'));
+   assert.equal(await page.locator('#runRacer').innerText(),'MUG 1');
    state.lifecycle='FINISHED';
    Object.assign(state.run,{sealed:1,elapsedUs:7000000,adjustedUs:7000000});
    await page.evaluate(()=>window.poll('reconnect'));
@@ -123,9 +128,11 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
     assert.ok(await page.locator('#trapFacts').evaluate(el=>el.open));
    }
    await page.getByText('New setup',{exact:true}).waitFor();
+   assert.equal(await page.locator('#runRacer').innerText(),'MUG 1');
    const result=await page.locator('body').innerText();
    assert.match(result,/SIMULATED/);
    assert.match(result,mode==='DRAG'?/ELAPSED TIME .*ET.*\s+7\.00 s/:/Adjusted 00:07\.00/);
+   p.entries[0].mugId=1;p.proposalRevision++;
    await page.click(mode==='DRAG'?'#againRun':'#leaveRun');
    await page.locator('#fields').waitFor();
    if(mode==='DRAG'){

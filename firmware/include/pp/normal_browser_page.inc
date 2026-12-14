@@ -78,8 +78,7 @@ function mb(m,l){
 function setup(){const d=displayCandidate();A.innerHTML=`<section class="hero"><div class="eye">RACE SETUP</div><h1>What are we racing?</h1></section><section class="card"><div class="modes">${mb('LAP_RACE','Lap Race')}${mb('OPEN_PRACTICE','Practice')}${mb('ENDURANCE','Endurance')}${mb('TIMED_STAGE','Timed Stage')}${mb('DRAG','Drag')}</div><div id="fields"></div><p id="runBlock" role="status"></p><p id="repeatCue" hidden>Retained setup</p>${specialMode(d.mode)?'':'<h2>Race Entries</h2><div class="entries">'+pe()+'</div>'}<div class="actions"><button class="btn" id="back">Back</button><button class="btn primary" id="start">${setupRunning||setupDesired?'UPDATING…':'START'}</button></div>${setupRunning||setupDesired?'<p class="muted">Updating race setup…</p>':''}${setupError?`<p class="muted">${setupError}</p>`:''}</section>`;document.querySelectorAll('[data-m]:not(:disabled)').forEach(b=>b.onclick=()=>change({mode:b.dataset.m}));$('#back').onclick=()=>{V='home';render()};$('#start').disabled=busy||setupRunning||!!setupDesired||!C?.isMaster||!P.startable;$('#start').onclick=()=>req('/request/start',{});fields();refreshSetupStart();setupRenderedRevision=Number(P?.proposalRevision||0)}function numericValue(v,key){const n=Number(v),max=key==='lapTarget'?4294967295:999;return Number.isFinite(n)?Math.max(1,Math.min(max,Math.round(n))):null}
 function bindNumeric(id,key){const el=$('#'+id);if(!el)return;let commitTimer=numericTimers[id];const commit=()=>{if(commitTimer){clearTimeout(commitTimer);commitTimer=null;numericTimers[id]=null}const raw=String(el.value??'').trim();if(!raw)return;const n=numericValue(raw,key);if(n===null)return;el.value=String(n);change({[key]:n})};el.oninput=()=>{if(commitTimer)clearTimeout(commitTimer);const raw=String(el.value??'').trim();if(raw){const n=numericValue(raw,key);if(n!==null)change({[key]:n},true)}commitTimer=setTimeout(commit,450);numericTimers[id]=commitTimer};el.onchange=commit;el.onblur=commit;el.onkeydown=e=>{if(e&&e.key==='Enter'){if(e.preventDefault)e.preventDefault();commit()}};el.addEventListener('wheel',e=>{if(!e||!e.deltaY)return;if(e.preventDefault)e.preventDefault();if(e.deltaY<0)el.stepUp();else el.stepDown();el.oninput()},{passive:false})}
 // Gina's frozen views. Only the simulated single-entry profiles are exposed.
-function runRacer(){
- const entry=typeof P!=='undefined' && P?.entries?.[0];
+function runRacer(entry){
  const el=$('#runRacer');
  if(el) el.textContent=entry?.name||(entry?.mugId?'MUG '+entry.mugId:'—');
 }
@@ -97,7 +96,7 @@ function specialFields(d,b){
  <label>Format<select disabled><option>Single Stage</option></select></label>
  <label>Timed laps <input id="loopLaps" type="number" min="1" max="16"></label></div>
  <svg class="diagram" viewBox="0 0 360 105" role="img" aria-label="Circuit, car behind start finish"><path d="M100 23 H285 Q330 23 330 53 Q330 83 285 83 H75 Q30 83 30 53 Q30 23 75 23 H100" fill="none" stroke="#667c91" stroke-width="16"/><path d="M100 13 V93" stroke="#ffcf20" stroke-width="4"/><rect x="65" y="16" width="20" height="14" rx="3" fill="#58e799"/><text x="80" y="102" fill="white" font-size="12">S/F</text></svg><p><b id="runRacer"></b> · One attempt · Warning only · First crossing starts timing</p></div></div>`;
- runRacer();
+ runRacer(typeof P!=='undefined' && P?.entries?.[0]);
  if(drag) updateStaging();
  else {
   const laps=$('#loopLaps');laps.value=d.lapTarget;
@@ -165,7 +164,7 @@ function specialRun(){
   <div class="tablewrap"><table><thead><tr><th>Lap</th><th class="num">Split</th><th class="num">Best</th></tr></thead>
   <tbody>${rows.map(([lap,us])=>`<tr><td>${lap}</td><td class="num">${stageClock(us)}</td><td class="num">—</td></tr>`).join('')}</tbody></table></div>
   <details id="reviewFacts"><summary>Run review</summary>${r.dnf?'DNF':r.sealed?'Raw '+stageClock(r.rawUs)+' · Adjusted '+stageClock(r.adjustedUs):'Await finish'}</details></div></div></div></div>`;
- runRacer();
+ runRacer(S.entries?.find(e=>e.lane===1));
  if(keepReview&&$('#reviewFacts'))$('#reviewFacts').open=true;
  if(keepTrap&&$('#trapFacts'))$('#trapFacts').open=true;
  if($('#reviewRun'))$('#reviewRun').onclick=()=>{const facts=$('#reviewFacts');facts.open=true;facts.scrollIntoView()};

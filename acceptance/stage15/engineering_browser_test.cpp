@@ -12,6 +12,8 @@ int main() {
   r.setup.simulatedSession=false;
   control.setProposedRaceSetup(r.setup);
   auto mapping=*control.proposedRaceSetup();
+  const auto racer=mapping.entries[0].mugId;
+  assert(racer);
   assert(RaceControlModule::browserRunMapping(mapping,SessionMode::Drag));
   mapping.entries[1].startFinish.input={};
   assert(!RaceControlModule::browserRunMapping(mapping,SessionMode::Drag));
@@ -60,6 +62,7 @@ int main() {
   assert(!r.c.noticeboard.presentationAt(expiry).splitHeld);
   pulse(1,go+8*second);
   auto state=r.c.noticeboard.current();
+  assert(state.entryCount && state.entries[0].lane==1 && state.entries[0].mugId==racer);
   assert(!state.splitHeld && state.resultSealed && state.adjustedUs==7*second && state.splits==2);
   assert(state.splitUs[0]==3*second && state.splitUs[1]==4*second);
   r.request(clockUs,Type::SessionOperationRequest,SessionOperation::EndRace);
@@ -76,6 +79,7 @@ int main() {
   pulse(1,dragGo-100000);
   pulse(2,dragGo+6610000);
   state=r.c.noticeboard.current();
+  assert(state.entryCount && state.entries[0].lane==1 && state.entries[0].mugId==racer);
   assert(!state.splits && !state.splitUs[0]);
   assert(state.red && state.reactionUs==-80000 && state.resultSealed && state.raceElapsed==6710000);
   r.request(clockUs,Type::SessionOperationRequest,SessionOperation::EndRace);
