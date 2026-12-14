@@ -573,3 +573,54 @@ display, memory margins under load and customer commissioning remain untested.
    undo table or filesystem changes. Require a separately tested restoration
    of each original map and data, plus credential revocation to prevent
    stale pairing restoration. Hardware key commitments cannot be undone.
+
+### S5 DIO and default NVS compatibility review
+
+[14 December follow-up](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7688567274).
+Both isolated roles linked at `4339ff1dd8f0e9acbe8c12ad05f2b23f7e2f1bb4`
+with the preceding PlatformIO commands. Core now polls the disabled owner
+only after initialization, Browser work, diagnostics and snapshot servicing.
+The Taster explicitly selects DIO. Both generated Taster bootloader and app
+headers contain mode byte 0x02. PlatformIO 8.0.0 already normalizes QIO to
+DIO for this image header, so the Taster hashes remained identical after
+recompilation and relinking. The board memory setting remains qio_opi.
+This does not establish physical boot behaviour.
+
+| Role | App bytes | Static RAM | SHA-256 of app and ELF respectively |
+|---|---:|---:|---|
+| Core | 1,412,016 | 116,132 | `e8e24e3a60cd31c983124f7017b174dc9380de1cd47b83487e4327db5cd9217b` / `2c16b4f4c7f4d0aa24c5e0844497484e37632f6a7bb97c518575c439f4b14699` |
+| Taster | 983,584 | 50,436 | `3ce49a8c3715880e45e7f7d3b583cae4f27b02cb0474da997a5857a38a396aa2` / `ac430d9a4de396afa53a8d4d0493782ad2d16cbb942e1450cd7bc23b64681677` |
+
+Both generated tables retain the preceding bd0f7954 digest and both
+0x640000 slots. Host S5 remote, S4 Core runtime, S3g2a socket and source
+poll-order checks passed. The same role symbol exclusions hold.
+
+**Keep global NVS encryption off.** Arduino-ESP32 3.3.12
+[initArduino](https://github.com/espressif/arduino-esp32/blob/3.3.12/cores/esp32/esp32-hal-misc.c#L336-L349)
+calls nvs_flash_init before setup. On no free pages or new-version errors
+it can erase the first data/NVS partition and retry. The bundled IDF 5.5.5
+[nvs_flash_init](https://github.com/espressif/esp-idf/blob/b774170ff46c393eeb5e495ea37936038d3f4f4f/components/nvs_flash/src/nvs_api.cpp#L136-L180)
+with CONFIG_NVS_ENCRYPTION selects secure initialization for default nvs
+and attempts key generation after a failed configuration read. The
+[HMAC provider](https://github.com/espressif/esp-idf/blob/b774170ff46c393eeb5e495ea37936038d3f4f4f/components/nvs_sec_provider/nvs_sec_provider.c#L164-L277)
+generation path can program eFuse. Global enablement is incompatible with
+preserving the existing plaintext default at 0x9000. Application guards in
+setup would be too late. Even with encryption off, Arduino's existing
+recovery erase path requires resolution before a preservation guarantee.
+
+**Software feasibility only.** Both linked ELFs call nvs_flash_init_partition
+from nvs_flash_init (Xtensa objdump), matching the SDK's disabled global
+setting. Xtensa nm on the bundled SDK archives confirms the HMAC provider,
+nvs_flash_read_security_cfg_v2 and nvs_flash_secure_init_partition symbols.
+For a future qualified build keep default initialization unchanged. Register
+the IDF HMAC provider once under exclusive local ownership, using only an
+independently approved existing protected root. Registration also updates
+the default scheme descriptor, so exclude competing registrants. Use only
+the returned handle's read path. Deny missing roots or errors without
+generation. Pass non-null approved config to the existing exclusive pp_pair
+adapter and wipe it immediately. The [partition manager](https://github.com/espressif/esp-idf/blob/b774170ff46c393eeb5e495ea37936038d3f4f4f/components/nvs_flash/src/nvs_partition_manager.cpp)
+returns success for an already open partition, so prevent any prior mount.
+No protected partition exists on either recorded layout. The preceding
+migration proposal, physical eligibility and rollback checks remain open.
+No HMAC provisioning, storage migration, authentication or radio trial
+was performed. Keep pairing disabled and retain multi-Core choice for release.
