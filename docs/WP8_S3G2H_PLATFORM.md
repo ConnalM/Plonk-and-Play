@@ -1,5 +1,7 @@
 # WP8 S3g2h — opt-in ESP platform adapters
 
+**PARTIAL SUPERSESSION — 14 December 2026.** Retain functional lifecycle, discovery, freshness, bounded resources and execution/authority safeguards as applicable. Requirements and acceptance tests mandating bespoke cryptographic authentication, TLS credential exchange, protected pairing storage, HMAC/eFuse provisioning or dependency on those mechanisms are superseded for the accessory link. Historical crypto evidence does not certify the revised connection. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209). Do not bypass Core authority or unrelated network/update protection.
+
 Source increment connecting the reviewed lifecycle owners to ESP-IDF/Arduino Wi-Fi observation and local Core operating conditions. No firmware entry point or active role build, event registration, partition, SDK or hardware change. No claim of target compilation or radio/scheduler acceptance.
 
 ## Network generations and interface isolation
