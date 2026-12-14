@@ -84,7 +84,7 @@ async function mockedPage(browser, viewport, model) {
     }
     if (pathname === '/request-result' && model.trackEdit) return json({result:'REJECTED',reason:'STORAGE_UNAVAILABLE'});
     if (pathname === '/state') return json(state());
-    if (pathname === '/proposal') return json(proposal(model.revision));
+    if (pathname === '/proposal') return json({...proposal(model.revision),...model.setup});
     if (pathname === '/context') return json(context(model));
     if (pathname === '/taster/preferences') return json(model.preferences || { lane1Label: 'LANE 1', lane2Label: 'LANE 2', lane1Graphic: 0, lane2Graphic: 1 });
     if (pathname === '/track/setup') {
@@ -306,6 +306,23 @@ function assertNoUnexpectedErrors(errors, label) {
     assertNoUnexpectedErrors(delayedPage.errors, 'in-flight navigation browser exception');
     await delayedPage.page.close();
     await assertSavedRacerCreation(browser);
+    {
+      const endurance = {revision:9,posts:[],writes:[],trackRequests:0,racerRequests:0,useFirmwareHtml:true,
+        setup:{mode:'ENDURANCE',lapTarget:0,durationMinutes:5}};
+      const {page,errors}=await mockedPage(browser,{width:1024,height:768},endurance);
+      await page.click('#setupNav');
+      await page.selectOption('#racerLane2','1');
+      const sent=page.waitForRequest(req=>req.url().endsWith('/request/setup'));
+      await page.click('#applyRacers');
+      const body=(await sent).postDataJSON();
+      assert.deepEqual([body.mode,body.lapTarget,body.durationMinutes,body.lane1MugId,body.lane2MugId],
+        ['ENDURANCE',0,5,7,1]);
+      assert.equal('racerAssignmentMask' in body,false);
+      await page.evaluate(()=>{document.querySelector('#racerLane2').remove();syncRacerCreationControls()});
+      assert.ok(await page.isDisabled('#applyRacers'));
+      assertNoUnexpectedErrors(errors,'Endurance racer assignment');
+      await page.close();
+    }
     const model = {revision:8,posts:[],writes:[],trackRequests:0,racerRequests:0,
       trackEdit:true,useFirmwareHtml:true,track:fullTrack(10)};
     model.track.detectors.push({...model.track.detectors[0],device:40,observedDevice:40});

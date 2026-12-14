@@ -7,3 +7,7 @@
 - No automatic reassignment, new source type, physical activation or change to simulated results. Special-mode mappings stay with the existing controller gates.
 
 Run the Stage 14c Chromium and read-only runtime tests and the Stage 7 Track Setup and Racer selection host contracts. The Chromium fixtures cover draft retention, duplicate prevention, rejected storage, successful readback and loss of control. Host tests use their default detector capacity and an in-memory Store with separate record lengths for Track and racer configuration. Physical verification remains open. Revert this change including the generated page for software rollback. It introduces no storage format change.
+
+## Partial controls and Endurance
+
+If either lane selector or its selection information is absent, Apply stays disabled. Polling, setup refresh and SSE recovery must continue even while the editor is incomplete. The existing Chromium job runs the three Stage 14c runtime scripts for these paths. Chromium also removes a selector and verifies that applying racers in Endurance sends the two MUG IDs with the unchanged zero lap target and duration. Core derives the assignment mask from those IDs.

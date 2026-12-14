@@ -385,11 +385,11 @@ function racerEscape(value){return String(value??'').replace(/[&<>"']/g,c=>({'&'
 function racerOptions(selected,other){if(!racerSetupData||!Array.isArray(racerSetupData.racers))return '<option>Racers unavailable</option>';const ordinary=racerSetupData.racers.map(r=>{const id=Number(r.id||0),duplicate=id===other&&id!==selected;return `<option value="${id}" ${id===selected?'selected':''} ${duplicate?'disabled':''}>${racerEscape(r.name||`MUG ${id}`)}${duplicate?' · assigned to other lane':''}</option>`}).join('');const remembered=(racerSetupData.assignments||[]).find(a=>Number(a.mugId)===Number(selected));if(remembered&&!remembered.selectable)return `<option value="${selected}" selected disabled data-unavailable>${racerEscape(remembered.name||`MUG ${selected}`)} · reconcile</option>${ordinary}`;return ordinary}
 function racerPairEligible(){
   const first=$('#racerLane1'),second=$('#racerLane2');
-  return first&&second&&first.value!==second.value&&[first,second].every(select=>
-    Number(select.value)>0&&select.selectedOptions[0]?.disabled===false&&
+  return first?.options&&second?.options&&first.value!==second.value&&[first,second].every(select=>
+    Number(select.value)>0&&select.selectedOptions?.[0]?.disabled===false&&
     racerSetupData?.racers?.some(r=>Number(r.id)===Number(select.value)));
 }
-async function submitRacerSelection(){const canEdit=mayEditRacers();if(!canEdit){note('Racers can be assigned by the controlling Race Director while P&P is READY.');return}const lane1=Number($('#racerLane1')?.value||0),lane2=Number($('#racerLane2')?.value||0);if(!racerPairEligible()){note('Choose two different racers.');return}const id=corr++,traceId=diagnosticTraceId();diagnosticAction('SETUP',id,traceId);try{const r=await fetch('/request/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({correlationId:id,diagnosticTraceId:traceId,mode:P?.mode||'LAP_RACE',lapTarget:Number(P?.lapTarget||1),durationMinutes:Number(P?.durationMinutes||0),finishPolicy:fp(P?.finishBehaviour),proposalRevision:Number(P?.proposalRevision||0),racerAssignmentMask:3,lane1MugId:lane1,lane2MugId:lane2})});if(r.status!==202){note('P&P rejected the racer assignment.');return}await wait(id);racerSetupData=null;await poll('reconnect')}catch(_){note('Racer assignment could not be completed.')}}
+async function submitRacerSelection(){const canEdit=mayEditRacers();if(!canEdit){note('Racers can be assigned by the controlling Race Director while P&P is READY.');return}const lane1=Number($('#racerLane1')?.value||0),lane2=Number($('#racerLane2')?.value||0);if(!racerPairEligible()){note('Choose two different racers.');return}const id=corr++,traceId=diagnosticTraceId();diagnosticAction('SETUP',id,traceId);try{const r=await fetch('/request/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({correlationId:id,diagnosticTraceId:traceId,mode:P?.mode||'LAP_RACE',lapTarget:Number(P?.lapTarget??1),durationMinutes:Number(P?.durationMinutes||0),finishPolicy:fp(P?.finishBehaviour),proposalRevision:Number(P?.proposalRevision||0),lane1MugId:lane1,lane2MugId:lane2})});if(r.status!==202){note('P&P rejected the racer assignment.');return}await wait(id);racerSetupData=null;await poll('reconnect')}catch(_){note('Racer assignment could not be completed.')}}
 function mayEditRacers(){return connectionState==='SYNCHRONISED'&&C?.isMaster===true&&S?.lifecycle==='READY'}
 function syncRacerCreationControls(){
   const canEdit=mayEditRacers();
@@ -397,9 +397,10 @@ function syncRacerCreationControls(){
   if(apply){
     const first=$('#racerLane1'),second=$('#racerLane2');
     for(const [lane,other] of [[first,second],[second,first]]){
-      lane.disabled=!canEdit;
-      for(const option of lane.options){
-        if(!option.selected)option.disabled=option.value===other.value||option.hasAttribute('data-unavailable');
+      if(!lane)continue;
+      lane.disabled=!canEdit||!other?.options;
+      for(const option of lane.options||[]){
+        if(!option.selected)option.disabled=option.value===other?.value||option.hasAttribute?.('data-unavailable')!==false;
       }
     }
     apply.disabled=!canEdit||!racerPairEligible();
@@ -453,7 +454,7 @@ function bindRacerControls(){
   const apply=$('#applyRacers'),button=$('#createMug'),field=$('#newMugName');
   if(apply){
     apply.onclick=submitRacerSelection;
-    $('#racerLane1').onchange=$('#racerLane2').onchange=syncRacerCreationControls;
+    for(const lane of [$('#racerLane1'),$('#racerLane2')])if(lane)lane.onchange=syncRacerCreationControls;
   }
   if(button)button.onclick=createNamedMug;
   if(field)field.oninput=()=>{racerNameDraft=field.value;racerCreateStatus='';syncRacerCreationControls()};
