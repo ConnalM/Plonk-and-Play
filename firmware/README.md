@@ -427,3 +427,41 @@ free heap and HTTP task stack high-water mark before and after. If unavailable,
 leave margins unproved pending narrowly scoped engineering instrumentation.
 Stop on timeout, degradation or unexpected loss. A cached export alone cannot
 establish persistence. This plan does not authorise card or controller actions.
+
+### Paired demonstration preflight (14 December 2026, blocked)
+
+At #75 source `6b75e5ccc2ccbc8d0335b33963e87101edc5b76f`, the separate
+Core racing demo builds the Browser and simulated input with both
+PP_TIMED_STAGE_ENGINEERING and PP_DRAG_ENGINEERING. Its runtime does
+not start the Core display link. The WP7 physical build in src/main.cpp
+constructs LocalTasterAuthority against its own race control. Loading it
+on a second board would create a second controller. Schema 2 round trips
+alone cannot connect the two.
+
+The TASTER profile in wp7_idf_arduino_dbuf/cmake/pp_s4_role_profiles.cmake
+sets linkable FALSE. The top-level CMakeLists.txt rejects it before SDK
+configuration. role_boundaries/s4_taster_entrypoint_boundary.cpp has no
+application entry point. The role manifest and composition source host
+tests pass with this boundary intact. No paired binaries, digests, verified
+partition fit or static memory figures are available for this revision.
+An approved standalone display target and active Core/Taster link are required.
+
+Recovery evidence (SHA-256)
+
+- Dal retained the Core app0 rollback at offset 0x10000, image
+  `72fe62a8a5528148e561f8757c8a41a31faa0b010fbafec9828b0ac88a9103c7`.
+  Keep frozen #72 in place.
+- WP8-02 accepted integrated application
+  `F6A415CF20AE943095491D8AD7DDCB460E228B05CD74B52505C1744F35C1040A`
+  covers local operation only. No verified recovery binary for the separate
+  auxiliary device has been established. Stop before installation.
+
+Future witness only after separate authorisation and verification of both
+boards, partition maps, active slots and retained recovery images. Isolate
+owner media and use expendable scratch SD. Compare Core Browser and panel
+through simulated Circuit, Loop split/finish and Sportsman staging/launch.
+Check loss clears stale timing, reconnect follows Core, no auxiliary control
+or official simulated results, and standalone remains Laps/Endurance only.
+On mismatch stop, preserve logs and isolate scratch media. Under recovery
+approval restore each board's verified prior application to its recorded
+slot, check full readback digest and confirm its previous boot behaviour.
