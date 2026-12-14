@@ -4,21 +4,47 @@
 #include <cassert>
 #include <cstring>
 
-// No SDK or provisioning data required to check the disabled composition.
-struct nvs_sec_cfg_t {};
 #include "pp/s5_link_check.h"
+struct ProviderProbe {
+  struct Config { bool populated = false; };
+  bool available = true, wiped = false, readAttempted = false;
+  bool read(unsigned, Config& cfg) {
+    readAttempted = cfg.populated = true;
+    return available;
+  }
+  void wipe(Config& cfg) { cfg = {}; wiped = true; }
+};
 struct StartupProbe {
-  bool called = false;
-  bool begin(nvs_sec_cfg_t&, bool approved) {
-    assert(!approved);
+  bool called = false, mounted = true;
+  bool begin(ProviderProbe::Config& cfg, bool approved) {
+    assert(approved && cfg.populated);
     called = true;
-    return false;
+    return mounted;
   }
 };
 int main() {
+  using namespace pp::s5;
   StartupProbe probe;
-  pp::s5::startUnavailable(probe);
-  assert(probe.called && !pp::s5::port && !pp::s5::entropyReady());
+  ProviderProbe provider;
+  assert(!startProtected(probe, provider, {}) && !entropyReady());
+  BootFacts approved{1, 0, true, true, true, true, true};
+  for (auto gate : {&BootFacts::protectedRoot, &BootFacts::exclusive,
+                    &BootFacts::commissioned, &BootFacts::qualified, &BootFacts::idle}) {
+    auto denied = approved;
+    denied.*gate = false;
+    assert(!startProtected(probe, provider, denied));
+  }
+  assert(!provider.readAttempted && !probe.called);
+  provider.available = false;
+  assert(!startProtected(probe, provider, approved));
+  assert(provider.wiped && !probe.called);
+  for (bool mounted : {false, true}) {
+    probe = {};
+    provider = {};
+    probe.mounted = mounted;
+    assert(startProtected(probe, provider, approved) == mounted);
+    assert(provider.wiped && probe.called);
+  }
   using namespace pp::taster_link;
   health::View v{};
   assert(!strcmp(remoteCard(v).status, "Pairing unavailable"));

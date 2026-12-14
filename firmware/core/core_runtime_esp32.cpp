@@ -6,7 +6,7 @@
 
 #if defined(PP_S5_LINK_CHECK)
 #include "pp/taster_link_startup_core_esp.h"
-#include "pp/s5_link_check.h"
+#include "pp/s5_protected_store_esp.h"
 #endif
 #include <Arduino.h>
 #include <Preferences.h>
@@ -206,7 +206,7 @@ class CoreRuntime {
         [] { return fixtureRuntime_->raceControl_.armSimulatedSession(); });
 #endif
 #if defined(PP_S5_LINK_CHECK)
-    pp::s5::startUnavailable(displayLink());
+    pp::s5::startLink(displayLink());
 #endif
     browser_.begin(pp::BrowserInterface::NetworkMode::AccessPointAndStation);
     initialized_ = true;
@@ -216,7 +216,7 @@ class CoreRuntime {
   pp::taster_link::startup::CoreRuntime& displayLink() {
     return pp::taster_link::startup::CoreRuntime::bootInstance(
         raceControl_, noticeboard_, presentationPreferences_, pp::s5::entropyReady,
-        pp::s5::port, {CONFIG_LWIP_MAX_SOCKETS, 10});
+        pp::s5::localBoot().port, {CONFIG_LWIP_MAX_SOCKETS, 10});
   }
 #endif
   void tick() {

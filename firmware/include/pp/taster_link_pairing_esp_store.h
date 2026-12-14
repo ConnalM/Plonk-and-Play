@@ -3,6 +3,7 @@
 #error "Pairing NVS backend requires ESP-IDF"
 #endif
 #include "taster_link_pairing.h"
+#include <esp_partition.h>
 #include <nvs.h>
 #include <nvs_flash.h>
 
@@ -25,12 +26,20 @@ public:
   ~EspStore(){
     if(ready_) (void)nvs_flash_deinit_partition(Partition);
   }
+  // IDF secure init also returns OK for a prior plaintext mount.
+  // This check requires exclusive local ownership through begin().
+  static bool availableForFirstMount() {
+    nvs_stats_t stats{};
+    return esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+             ESP_PARTITION_SUBTYPE_DATA_NVS, Partition) != nullptr &&
+           nvs_get_stats(Partition, &stats) == ESP_ERR_NVS_NOT_INITIALIZED;
+  }
   // Exclusive startup only; caller owns and wipes cfg and verifies key
   // protection. Never initialise/retry in a race or an HTTP callback.
   bool begin(nvs_sec_cfg_t& cfg,bool keyProtectionApproved) {
     if(attempted_) return ready_;
     attempted_=true;
-    if(!keyProtectionApproved) return false;
+    if(!keyProtectionApproved || !availableForFirstMount()) return false;
     ready_=nvs_flash_secure_init_partition(Partition,&cfg)==ESP_OK;
     return ready_;
   }

@@ -4,7 +4,7 @@
 #error "S5 display requires the guarded Taster role and schema 2"
 #endif
 #include "pp/taster_link_startup_taster_esp.h"
-#include "pp/s5_link_check.h"
+#include "pp/s5_protected_store_esp.h"
 #include "pp/s5_remote_card.h"
 #define PP_S5_TASTER_PANEL 1
 #include "pp/board_display_esp32s3.h"
@@ -13,12 +13,12 @@ namespace {
 pp::Esp32S3BoardDisplay panel;
 auto& linkOwner() {
   return pp::taster_link::startup::TasterRuntime::bootInstance(
-      pp::s5::entropyReady, pp::s5::port);
+      pp::s5::entropyReady, pp::s5::localBoot().port);
 }
 }
 
 void setup() {
-  pp::s5::startUnavailable(linkOwner());
+  pp::s5::startLink(linkOwner());
   panel.begin();
 }
 
