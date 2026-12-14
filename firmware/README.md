@@ -470,7 +470,7 @@ slot, check full readback digest and confirm its previous boot behaviour.
 
 ### S5 activation boundary (14 December 2026)
 
-Source `0deb9f40011c207e70c56ba8fc75ff4989260c7c`. The [design](../docs/PP_DESIGN_SPEC.md#L82)
+Source `0deb9f40011c207e70c56ba8fc75ff4989260c7c`. The [design](../docs/PP_DESIGN_SPEC.md#core-and-optional-wireless-taster)
 specifies one wireless ESP32-8048S070 (800 × 480). No supported linkable
 TASTER application exists yet. The minimum separate target needs its own
 boot and poll loop, board display driver, S3 startup and protected store,

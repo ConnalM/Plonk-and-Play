@@ -38,6 +38,8 @@ hardware activation, nor substitute sporting services.
 The fifth increment adds explicit, board-neutral startup ownership plans. They
 are not a claim that a runnable independent target exists:
 
+**PARTIAL SUPERSESSION — 14 December 2026.** Under [owner decision 7696173209](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209) and [PP Design Specification](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster), historical references in this document (`transport/crypto/protocol`, `local pairing/locator ownership`, `protected pairing store`, `protected pairing/locator material`, `ProtectedPairingStore` and `authenticated Taster link`) are superseded for V1 accessory-link delivery. Retain ordered startup boundaries, `LocalPresentationPrefs` separation from Core committed preferences, Core independence from optional Taster link availability, `s4_production_role_guard.h` / CMake compile-definition checks, and all open hardware/partition/build-audit gates.
+
 | Future role | Ordered startup boundary | Services exclusively required by that boundary |
 | --- | --- | --- |
 | Core | configuration → committed persistent ownership → sporting authority → Browser/remote control → customer-update authority | committed preferences, SD/history/records, detector input, Race Control/Engine/timing, SMUGLAND HTTP/SSE, customer update, protected pairing store and Taster-link listener |
