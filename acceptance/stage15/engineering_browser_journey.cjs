@@ -14,7 +14,7 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
   const p={proposalRevision:1,mode:modes[0],lapTarget:5,durationMinutes:1,startable:true,
    entries:[{lane:1,mugId:1}],supportedModes:modes.map(mode=>({mode,available:true}))};
   const ready=()=>({lifecycle:'READY',sessionMode:'NONE',entries:[],finishDisplay:{active:false},run:{staging:2}});
-  let state=ready();
+  let state=ready(),isMaster=true;
   await page.route('**/*',route=>{
    const req=route.request(),path=new URL(req.url()).pathname;
    const json=(json,status=200)=>route.fulfill({json,status});
@@ -22,7 +22,7 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    if(path==='/events')return route.fulfill({body:'event: heartbeat\ndata: {}\n\n',contentType:'text/event-stream'});
    if(path==='/proposal')return json(p);
    if(path==='/state')return json(state);
-   if(path==='/context')return json({hasMaster:true,isMaster:true,role:'Race Director'});
+   if(path==='/context')return json({hasMaster:true,isMaster,role:'Race Director'});
    if(path==='/request-result')return json({result:'ACCEPTED'});
    if(path==='/request/setup'){
     const {mode,lapTarget,durationMinutes}=req.postDataJSON();
@@ -53,6 +53,13 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
     for(const option of p.supportedModes)Object.assign(option,{available:true,gate:'AVAILABLE'});
     await page.evaluate(()=>window.poll('reconnect'));
    }
+   // A control transfer need not change the proposal revision.
+   isMaster=false;
+   await page.evaluate(()=>window.poll('reconnect'));
+   assert.ok(await page.isDisabled('[data-m="'+mode+'"]'));
+   isMaster=true;
+   await page.evaluate(()=>window.poll('reconnect'));
+   assert.ok(await page.isEnabled('[data-m="'+mode+'"]'));
    await page.click('[data-m="'+mode+'"]');
    await page.waitForFunction(m=>P.mode===m&&!setupRunning,mode);
    await page.click('#back');
@@ -115,6 +122,10 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    if(mode==='DRAG'){
     await page.locator('#repeatCue').waitFor();
     assert.equal(await page.locator('#stageCue').innerText(),'Await external simulator ARM');
+    p.supportedModes.find(x=>x.mode==='DRAG').gate='RACER_REQUIRED';
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.match(await page.locator('#repeatCue').innerText(),/Assign a racer to lane 1/);
+    assert.doesNotMatch(await page.locator('body').innerText(),/Retained setup .*ARM/);
     await page.click('#back');
     assert.ok(await page.isDisabled('#start'));
    }
