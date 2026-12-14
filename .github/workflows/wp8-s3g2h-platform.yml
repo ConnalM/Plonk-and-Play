@@ -22,7 +22,8 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_platform_test.cpp -pthread -o /tmp/pp-s3g2h
           timeout 60s /tmp/pp-s3g2h
-      - name: First-use TLS exchange and subsequent PPTH
+      - name: Historical only - First-use TLS exchange and subsequent PPTH
+        if: github.event_name == 'workflow_dispatch'
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_bootstrap_test.cpp -lssl -lcrypto -o /tmp/pp-s3g2e
           timeout 60s /tmp/pp-s3g2e
@@ -30,7 +31,8 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_discovery_test.cpp -o /tmp/pp-s3g2d
           timeout 60s /tmp/pp-s3g2d
-      - name: Pairing vault and credential lifecycle
+      - name: Historical only - Pairing vault and credential lifecycle
+        if: github.event_name == 'workflow_dispatch'
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_pairing_test.cpp -lcrypto -o /tmp/pp-s3g2b
           timeout 60s /tmp/pp-s3g2b
@@ -54,7 +56,8 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_health_test.cpp -o /tmp/pp-s3e
           /tmp/pp-s3e
-      - name: S3d authentication regression
+      - name: Historical only - S3d authentication regression
+        if: github.event_name == 'workflow_dispatch'
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_handshake_test.cpp -lcrypto -o /tmp/pp-s3d
           /tmp/pp-s3d
@@ -76,14 +79,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Mbed TLS 3.6 real TCP first-use exchange
+      - name: Connection lifecycle regression with legacy TLS fixture
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src debian:13 sh -ec '
             apt-get update
             apt-get install -y --no-install-recommends g++ libmbedtls-dev libssl-dev
             dpkg-query -W libmbedtls-dev libssl-dev
-            g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_mbed_tls_test.cpp -pthread -lmbedtls -lmbedx509 -lmbedcrypto -lcrypto -o /tmp/pp-s3g2f
-            timeout 60s /tmp/pp-s3g2f
             g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage14c/taster_link_lifecycle_test.cpp -pthread -lmbedtls -lmbedx509 -lmbedcrypto -lcrypto -o /tmp/pp-s3g2g
             timeout 60s /tmp/pp-s3g2g
           '

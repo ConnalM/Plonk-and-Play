@@ -25,8 +25,7 @@ struct StartupPlan {
   std::array<StartupStep, 5> steps;
   std::array<Service, 8> requiredServices;
   size_t requiredCount;
-  // A protected store is required by the optional authenticated Taster link,
-  // but its availability must not block Core sporting/Browser startup.
+  // The optional display link cannot block Core sporting or Browser startup.
   Service gatedLinkPrerequisite;
 };
 
@@ -37,10 +36,10 @@ inline constexpr StartupPlan kCoreStartupPlan{
      StartupStep::CustomerUpdate},
     {Service::CommittedPreferences, Service::SharedStorage,
      Service::DetectorInput, Service::RaceAuthority, Service::SmuglandHttp,
-     Service::CustomerUpdateAuthority, Service::ProtectedPairingStore,
+     Service::CustomerUpdateAuthority,
      Service::TasterLinkListener},
-    8u,
-    Service::ProtectedPairingStore,
+    7u,
+    Service::TasterLinkListener,
 };
 
 inline constexpr StartupPlan kTasterStartupPlan{
@@ -48,12 +47,12 @@ inline constexpr StartupPlan kTasterStartupPlan{
     {StartupStep::Configuration, StartupStep::PersistentOwnership,
      StartupStep::RemoteControl, StartupStep::LocalPresentation,
      StartupStep::GatedInteraction},
-    {Service::LocalPresentationPrefs, Service::ProtectedPairingStore,
+    {Service::LocalPresentationPrefs,
      Service::TasterLocatorStore, Service::TasterLinkClient,
      Service::GatedRemoteInteraction, Service::LocalDisplay,
      Service::LocalTouch},
-    7u,
-    Service::ProtectedPairingStore,
+    6u,
+    Service::TasterLocatorStore,
 };
 
 constexpr bool planUsesOnlyOwnedServices(const StartupPlan& plan,
@@ -98,7 +97,7 @@ constexpr bool validCoreStartupPlan() {
          kCoreStartupPlan.steps[3] == StartupStep::RemoteControl &&
          kCoreStartupPlan.steps[4] == StartupStep::CustomerUpdate &&
          planMatchesManifest(kCoreStartupPlan, kCoreManifest) &&
-         kCoreStartupPlan.gatedLinkPrerequisite == Service::ProtectedPairingStore &&
+         kCoreStartupPlan.gatedLinkPrerequisite == Service::TasterLinkListener &&
          !instantiates(kCoreManifest, Service::LocalDisplay) &&
          !instantiates(kCoreManifest, Service::LocalTouch);
 }
@@ -111,7 +110,7 @@ constexpr bool validTasterStartupPlan() {
          kTasterStartupPlan.steps[3] == StartupStep::LocalPresentation &&
          kTasterStartupPlan.steps[4] == StartupStep::GatedInteraction &&
          planMatchesManifest(kTasterStartupPlan, kTasterManifest) &&
-         kTasterStartupPlan.gatedLinkPrerequisite == Service::ProtectedPairingStore &&
+         kTasterStartupPlan.gatedLinkPrerequisite == Service::TasterLocatorStore &&
          !instantiates(kTasterManifest, Service::RaceAuthority) &&
          !instantiates(kTasterManifest, Service::SharedStorage) &&
          !instantiates(kTasterManifest, Service::SmuglandHttp);

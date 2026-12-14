@@ -2,6 +2,12 @@ name: WP8 S3c display snapshot host
 on:
   pull_request:
     paths:
+      - firmware/include/pp/direct_display*.h
+      - firmware/include/pp/s5_remote_card.h
+      - firmware/include/pp/taster_link_racing_view.h
+      - firmware/src/s5_taster.cpp
+      - firmware/core/core_runtime_esp32.cpp
+      - acceptance/stage15/direct_display_test.cpp
       - firmware/include/pp/taster_link*.h
       - acceptance/stage14c/taster_link*_test.cpp
       - .github/workflows/wp8-s3c-display-snapshot.yml
@@ -14,6 +20,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Direct TCP display and signal expiry
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/include acceptance/stage15/direct_display_test.cpp -o /tmp/pp-direct
+          timeout 30s /tmp/pp-direct
       - name: Display projection and authenticated snapshot
         run: |
           g++ -std=c++17 -DPP_MAX_ENTRIES=2 -Ifirmware/include acceptance/stage14c/taster_link_display_test.cpp -lcrypto -o /tmp/pp-s3c

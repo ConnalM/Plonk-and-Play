@@ -142,12 +142,23 @@ class Client {
   health::View view(uint64_t now) const {
     auto v=current;
     if (!v.hasSnapshot) return v;
-    if (now<received || now-received+rtt>=health::Policy::SnapshotAgeUs)
+    if (now<received || now-received>=health::Policy::SnapshotAgeUs-rtt)
       v.state=health::State::Stale;
     else {
       v.coreNow.lower=v.snapshot.coreTimeUs;
       v.coreNow.upper=v.snapshot.coreTimeUs+now-received+rtt+200;
     }
+    // Expire transient signals on the returned copy even between polls.
+    // A Drag tree green has its own wire field, independent of circuit Go.
+    auto& s=v.snapshot;
+    if (v.state!=health::State::Fresh || !s.phaseUntilUs || v.coreNow.upper>=s.phaseUntilUs) {
+      s.phase=wire::Phase::None;
+      s.redLit=0;
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+      if (s.light==5) s.light=0;
+#endif
+    }
+    if (s.phase!=wire::Phase::Go) s.flags&=static_cast<uint16_t>(~wire::Green);
     return v;
   }
   void poll(sr::Network n,uint64_t now) {

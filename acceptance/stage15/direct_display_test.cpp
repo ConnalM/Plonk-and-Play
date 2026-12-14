@@ -61,14 +61,21 @@ int main() {
   uint64_t now=1;
   auto mode=wire::DisplayMode::Laps;
   bool invalid=false;
+  auto phase=wire::Phase::Go;
+  uint64_t duration=200000;
   auto sample=[&](Session session,uint64_t time,wire::DisplaySnapshot& out){
     out.session=session;
     out.coreTimeUs=time;
     out.lifecycle=wire::DisplayLifecycle::Racing;
     out.activeMode=out.proposalMode=mode;
+    out.phase=phase;
+    out.phaseUntilUs=duration?time+duration:0;
     out.flags=wire::Simulated;
+    if (phase==wire::Phase::Go) out.flags|=wire::Green;
+    if (phase==wire::Phase::Countdown) out.redLit=out.redCount=3;
+    if (mode==wire::DisplayMode::Drag && phase==wire::Phase::Go) out.light=5;
     out.tasterAllowed=invalid;
-    out.launched=true;
+    out.launched=phase==wire::Phase::None;
     out.elapsedUs=12345678;
     return true;
   };
@@ -83,6 +90,39 @@ int main() {
   const auto initial=first.view(now);
   assert(initial.hasSnapshot && !initial.mayControl);
   assert(!strcmp(remoteCard(initial).title,"Laps"));
+  auto clear=[](const health::View& v) {
+    assert(v.hasSnapshot && !v.mayControl && !v.snapshot.tasterAllowed);
+    assert(v.snapshot.phase==wire::Phase::None && !(v.snapshot.flags&wire::Green));
+    assert(!v.snapshot.redLit && v.snapshot.light!=5);
+    assert(strcmp(remoteCard(v).status,"GO")!=0);
+  };
+  auto boundary=[&] {
+    const auto v=first.view(now);
+    assert(v.state==health::State::Fresh && v.coreNow.upper<v.snapshot.phaseUntilUs);
+    auto expiry=now+(v.snapshot.phaseUntilUs-v.coreNow.upper);
+    auto before=first.view(expiry-1);
+    assert(before.snapshot.phase==phase);
+    if (phase==wire::Phase::Countdown) assert(before.snapshot.redLit==3);
+    else {
+      assert(before.snapshot.flags&wire::Green);
+      if (mode==wire::DisplayMode::Drag) assert(!strcmp(remoteCard(before).status,"GO"));
+    }
+    auto expired=first.view(expiry);
+    assert(expired.state==health::State::Fresh);
+    clear(expired);
+    clear(first.view(expiry+1));
+    clear(first.view(0));
+  };
+  boundary();
+  phase=wire::Phase::Countdown; run(30); boundary();
+  duration=1000000; run(30);
+  assert(first.view(now).snapshot.redLit==3);
+  clear(first.view(now+500000));
+  phase=wire::Phase::Go; mode=wire::DisplayMode::Drag; run(30);
+  clear(first.view(now+500000));
+  duration=200000; run(30); boundary();
+  duration=0; run(30); clear(first.view(now));
+  phase=wire::Phase::None;
   run(40,true);
   assert(!second.view(now).hasSnapshot);
   assert(first.view(now).snapshot.session==initial.snapshot.session);
