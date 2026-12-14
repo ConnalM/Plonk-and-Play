@@ -4935,7 +4935,7 @@ Record-eligible completed results enter History automatically under [Session sou
 History is a simple newest-first list of completed **official** sessions, as determined by [Session source and record policy](#race-control-engine-design--41-session-source-and-record-policy) and storage integrity.
 
 A basic mode filter may be provided:
-**All | Lap | Endurance** in v1; future official modes may add filters when implemented. Open Practice has no official History.
+**All | Lap | Endurance**, adding **Timed Stage** (**Rally · Loop**) and **Drag** (**Sportsman**) categories when official entries for those V1 modes are present (and in mixed-History fixtures). Open Practice and simulated runs have no official History.
 
 Selecting a history item reopens its result/details.
 
