@@ -7,7 +7,10 @@
 #include "taster_link_transport.h"
 #include <esp_random.h>
 #include <mbedtls/md.h>
+// The pinned SDK declares this C symbol without a C++ linkage guard.
+extern "C" {
 #include <mbedtls/constant_time.h>
+}
 #include <mbedtls/platform_util.h>
 
 namespace pp::taster_link::transport {
