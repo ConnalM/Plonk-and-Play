@@ -98,6 +98,13 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
     assert.equal(await clock.innerText(),'00:06');
     assert.equal(await page.locator('tbody tr').count(),2);
    }
+   if(mode==='DRAG'){
+    // Reconstruct an early launch from the controller after reconnect.
+    Object.assign(state.run,{red:1,light:6,reactionUs:-80000});
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.equal(await page.locator('.frozenDrag h1').innerText(),'RED LIGHT · RUN');
+    assert.equal(await page.locator('.dragTime .metric').first().innerText(),'-0.08 s');
+   }
    state.lifecycle='FINISHED';
    Object.assign(state.run,{sealed:1,elapsedUs:7000000,adjustedUs:7000000});
    await page.evaluate(()=>window.poll('reconnect'));
@@ -111,6 +118,8 @@ const html=require('node:fs').readFileSync('firmware/include/pp/normal_browser_p
    }else{
     await page.click('#trapFacts summary');
     await page.evaluate(()=>window.poll('reconnect'));
+    assert.equal(await page.locator('.frozenDrag h1').innerText(),'RED LIGHT');
+    assert.equal(await page.locator('.dragTime .metric').first().innerText(),'-0.08 s');
     assert.ok(await page.locator('#trapFacts').evaluate(el=>el.open));
    }
    await page.getByText('New setup',{exact:true}).waitFor();
