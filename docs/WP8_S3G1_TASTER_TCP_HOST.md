@@ -1,5 +1,7 @@
 # WP8 S3g1 — bounded live TCP peer, host integration
 
+**PARTIAL SUPERSESSION — 14 December 2026.** Retain functional framing, discovery, freshness, lifecycle, bounded resources and execution/authority safeguards as applicable. Any requirement or acceptance test mandating bespoke cryptographic authentication, TLS credential exchange, protected pairing storage, HMAC/eFuse provisioning or dependency on those mechanisms is superseded for the accessory link. Historical crypto evidence does not certify the revised connection. Do not interpret this as permission to bypass Core authority or unrelated network/update protection. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209).
+
 S3g1 is the first bounded implementation of S3g, not completion of ESP/Wi-Fi integration. It connects the previously reviewed S3a–f components through a real byte stream and the existing Race Control/Noticeboard. The acceptance fixture uses actual Linux loopback TCP sockets, OpenSSL HKDF/HMAC and RAND, with deliberately short nonblocking reads/writes and a deterministic monotonic test clock. Nothing starts a listener or connects on an actual P&P device yet. No change to integrated firmware entry points, socket allocation, HTTP/SSE, Board configuration, SD or race algorithms.
 
 ## Ownership and bounded transport

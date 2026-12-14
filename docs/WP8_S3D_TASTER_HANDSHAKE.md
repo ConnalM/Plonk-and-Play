@@ -1,5 +1,7 @@
 # WP8 S3d — authenticated session handshake (host prototype)
 
+**SUPERSEDED FOR V1 DELIVERY — 14 December 2026.** This document is retained as historical implementation/test evidence; its bespoke cryptographic pairing, credentials, secure storage and provisioning requirements are no longer governing or acceptance gates. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209).
+
 **Scope:** owner-approved dedicated TCP/Wi-Fi direction, one previously paired Taster. Implements and tests a bounded handshake state machine using established cryptographic primitives, not production commissioning or network integration. Do not advertise as a production security review.
 
 ## Preconditions and session lifecycle

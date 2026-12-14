@@ -1,5 +1,7 @@
 # WP8 S3g2d — automatic Core discovery and remembered selection
 
+**PARTIAL SUPERSESSION — 14 December 2026.** Retain functional framing, discovery, freshness, lifecycle, bounded resources and execution/authority safeguards as applicable. Any requirement or acceptance test mandating bespoke cryptographic authentication, TLS credential exchange, protected pairing storage, HMAC/eFuse provisioning or dependency on those mechanisms is superseded for the accessory link. Historical crypto evidence does not certify the revised connection. Do not interpret this as permission to bypass Core authority or unrelated network/update protection. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209).
+
 Implements the first bounded increment of the [approved automatic connection UX](https://github.com/ConnalM/Plonk-and-Play/issues/14#issuecomment-7143384071). No codes, user passwords or pairing hardware. The selector and opt-in Taster-only ESP adapter are source/host work, not active firmware. No changes to Core AP/STA manager, existing Browser, racing, storage, build settings or devices. First-use authenticated bootstrap is deliberately still open.
 
 ## Discovery and selection

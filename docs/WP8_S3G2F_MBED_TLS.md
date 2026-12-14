@@ -1,5 +1,7 @@
 # WP8 S3g2f — Mbed TLS first-use channel
 
+**SUPERSEDED FOR V1 DELIVERY — 14 December 2026.** This document is retained as historical implementation/test evidence; its bespoke cryptographic pairing, credentials, secure storage and provisioning requirements are no longer governing or acceptance gates. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209).
+
 Opt-in shared Mbed TLS 3.6+ source adapter for the existing PPBS first-use exchange. Uses the SDK's Mbed TLS fork and existing lwIP nonblocking SocketStream on ESP; Linux exercises the same header against the distribution's upstream 3.6 library. Does not change active firmware, SDK/partition configuration, Core AP, SMUGLAND, physical devices or ordinary PPTH.
 
 ## Target configuration and policy

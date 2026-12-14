@@ -1,5 +1,7 @@
 # WP8 S3g2i — role startup composition and SDK compile boundary
 
+**PARTIAL SUPERSESSION — 14 December 2026.** Retain functional lifecycle, discovery, freshness, bounded resources and execution/authority safeguards as applicable. Requirements and acceptance tests mandating bespoke cryptographic authentication, TLS credential exchange, protected pairing storage, HMAC/eFuse provisioning or dependency on those mechanisms are superseded for the accessory link. Historical crypto evidence does not certify the revised connection. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209). Do not bypass Core authority or unrelated network/update protection.
+
 Source integration only. Composes the reviewed ESP radio, network and Core policy, secure vault/hint store, EspCrypto, EspClock, real RaceControlPort and lifecycle owners into boot-lifetime role objects. Existing integrated setup/loop, accepted firmware, SDK config, partitions, display, Browser, SD and main branch remain untouched. This is not a production image: S4 must supply actual separate Core and Taster entry points, board selection, protected provisioning, and qualified facts.
 
 ## Startup order and ownership

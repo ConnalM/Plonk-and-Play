@@ -1,5 +1,7 @@
 # WP8 S3f — Core execution fence (source and host acceptance)
 
+**PARTIAL SUPERSESSION — 14 December 2026.** Retain functional framing, discovery, freshness, lifecycle, bounded resources and execution/authority safeguards as applicable. Any requirement or acceptance test mandating bespoke cryptographic authentication, TLS credential exchange, protected pairing storage, HMAC/eFuse provisioning or dependency on those mechanisms is superseded for the accessory link. Historical crypto evidence does not certify the revised connection. Do not interpret this as permission to bypass Core authority or unrelated network/update protection. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209).
+
 This increment attaches the remote command gate to the real RaceControlModule handlers. No socket worker, production transport, network command or firmware build is enabled. All remote API calls are reserved to the single Core owner loop. Ordinary Race Control bus events and lifecycle transitions must be serviced before remote execution; the caller may not interleave unrelated owner mutations or invoke any remote method reentrantly. Only a successfully authenticated fresh session may be opened, and disconnect/takeover of the link must close the old session before opening another.
 
 ## Authority and execution order
