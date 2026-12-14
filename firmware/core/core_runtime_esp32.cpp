@@ -220,9 +220,6 @@ class CoreRuntime {
   }
 #endif
   void tick() {
-#if defined(PP_S5_LINK_CHECK)
-    displayLink().poll({});
-#endif
 #if defined(PP_CORE_ENGINEERING_OTA)
     serviceOtaHealth();
 #endif
@@ -273,6 +270,9 @@ class CoreRuntime {
     browser_.tick();
     controllerDiagnostics_.tick(raceControl_.state());
     browser_.serviceDiagnosticSnapshot(raceControl_.state());
+#if defined(PP_S5_LINK_CHECK)
+    displayLink().poll({});
+#endif
   }
 
  private:
