@@ -11,6 +11,7 @@
 #include "physical_taster_authority.h"
 #include "ui_dirty_regions.h"
 #include "wp7_presentation_contract.h"
+#include "wp7_run_display.h"
 #include "wp7_barlow_bold_28.h"
 #include "wp7_barlow_bold_40.h"
 #include "wp7_barlow_semibold_24.h"
@@ -1763,40 +1764,18 @@ private:
 
 #if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
   void drawAuxiliary(const TasterSnapshot& sample) {
-    const auto& state=sample.state;
-    const bool ready=state.lifecycle==SessionLifecycle::Ready;
-    const bool drag=(ready ? sample.proposal.mode : state.sessionMode)==SessionMode::Drag;
     auto* gfx=display_.touchTestCanvas();
     if (!gfx || !display_.beginFrame()) return;
     gfx->fillScreen(kBackground);
-    drawCentered(gfx,drag?"DRAG":"TIMED STAGE",400,28,&Wp7BarlowSemiCondensedBold40,kText);
-    const bool fault=state.raceIntegrityFaulted || state.lifecycle==SessionLifecycle::Faulted;
-    const char* status=fault?"TIMING FAULT":state.red?"RED LIGHT":state.dnf?"DNF":
-        state.warning?"REPOSITION":state.resultSealed?"FINISHED":state.launched?"RUNNING":
-        ready && drag ? (state.staging==DetectorProvider::Staging::Ready?"READY":
-          state.staging==DetectorProvider::Staging::RollBack?"ROLL BACK":"MOVE FORWARD TO STAGE"):
-        ready?"READY":state.lifecycle==SessionLifecycle::Starting?"COUNTDOWN":"GO";
-    drawCentered(gfx,status,400,110,&Wp7BarlowSemiCondensedBold40,
-                 (fault || state.red || state.dnf)?kRed:kYellow);
-    if (drag) {
-      const DragLight lamps[]={DragLight::Amber1,DragLight::Amber2,DragLight::Amber3,
-                               DragLight::Green,DragLight::Red};
-      for (int i=0;i<5;++i) {
-        const bool lit=state.light==lamps[i] || (i<3 && state.light==DragLight::AllAmber);
-        gfx->fillCircle(105,170+i*52,18,lit?(i==4?kRed:i==3?kGreen:kYellow):kPanel);
-      }
-    }
-    char line[96];
-    snprintf(line,sizeof(line),"%s %.3f s",drag?"ET":"TIME",double(state.raceElapsed)/1e6);
-    drawCentered(gfx,line,400,210,&Wp7BarlowSemiCondensedBold40,kText);
-    if (drag && state.launched)
-      snprintf(line,sizeof(line),"REACTION %+.3f s",double(state.reactionUs)/1e6);
-    else if (drag) snprintf(line,sizeof(line),"PRE-STAGE: REU REQUIRED");
-    else if (state.resultSealed && !state.dnf)
-      snprintf(line,sizeof(line),"PENALTY %.3f s    TOTAL %.3f s",double(state.penaltyUs)/1e6,double(state.adjustedUs)/1e6);
-    else snprintf(line,sizeof(line),"SPLITS %u    LAST %.3f s",unsigned(state.splits),double(state.lastSplitUs)/1e6);
-    drawCentered(gfx,line,400,294,&Wp7BarlowSemiCondensedSemiBold30,kText);
-    drawCentered(gfx,"SIMULATED   /   RACE DIRECTOR CONTROL",400,416,&Wp7BarlowSemiCondensedSemiBold24,kMuted);
+    constexpr uint16_t colors[]={kText,kMuted,kYellow,kGreen,kRed,kPanel};
+    paintRunDisplay(sample,
+      [&](int x,int y,const char* label,bool large,RunInk ink) {
+        drawCentered(gfx,label,x,y,large?&Wp7BarlowSemiCondensedBold40:
+                      &Wp7BarlowSemiCondensedSemiBold24,colors[unsigned(ink)]);
+      },
+      [&](int x,int y,int radius,RunInk ink) {
+        gfx->fillCircle(x,y,radius,colors[unsigned(ink)]);
+      });
     display_.presentFrame();
     renderSignatureValid_=false;
   }

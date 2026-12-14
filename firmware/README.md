@@ -276,6 +276,15 @@ Run `acceptance/stage15/engineering_browser_test.cpp` as for the combined contro
 
 ### Read-only auxiliary engineering checkpoint
 
+The integrated WP7 renderer consumes the local Taster snapshot only. The
+Sportsman tree has seven rows with PRE-STAGE dormant. STAGE reflects a
+blocked beam. ET and signed reaction appear only after launch. Loop uses
+Core’s split hold and lap count, shows live minutes and seconds and adds
+hundredths for splits and finish. DNF, false start and faults suppress
+scored time. The 800 × 480 panel has no local race controls in these modes.
+The separate wireless text card and transport schema are unchanged.
+
+
 The paired PP_TIMED_STAGE_ENGINEERING and PP_DRAG_ENGINEERING flags opt both peers into a 362-byte display payload. Its 40-byte extension starts with schema byte 2 followed by staging, light, run flags, split count, reaction magnitude (negative on red), last split, penalty and adjusted microseconds. Unflagged builds keep the 322-byte contract. Never mix the two profiles. No command capability is granted by either new mode. The integrated WP7 display uses the same Noticeboard facts for its read-only view. No on-device display or paired network run has been performed.
 
 Run `acceptance/stage15/engineering_aux_test.cpp` like the combined test. The host witness checks a red-light finish, a settled Loop, disabled Taster actions, schema rejection and a display payload round trip. The default `acceptance/stage14c/taster_link_display_test.cpp` also needs `-lcrypto`. Full layout, physical touch and reconnect qualification remain outstanding.
@@ -418,3 +427,247 @@ free heap and HTTP task stack high-water mark before and after. If unavailable,
 leave margins unproved pending narrowly scoped engineering instrumentation.
 Stop on timeout, degradation or unexpected loss. A cached export alone cannot
 establish persistence. This plan does not authorise card or controller actions.
+
+### Paired demonstration preflight (14 December 2026, blocked)
+
+At #75 source `6b75e5ccc2ccbc8d0335b33963e87101edc5b76f`, the separate
+Core racing demo builds the Browser and simulated input with both
+PP_TIMED_STAGE_ENGINEERING and PP_DRAG_ENGINEERING. Its runtime does
+not start the Core display link. The WP7 physical build in src/main.cpp
+constructs LocalTasterAuthority against its own race control. Loading it
+on a second board would create a second controller. Schema 2 round trips
+alone cannot connect the two.
+
+The TASTER profile in wp7_idf_arduino_dbuf/cmake/pp_s4_role_profiles.cmake
+sets linkable FALSE. The top-level CMakeLists.txt rejects it before SDK
+configuration. role_boundaries/s4_taster_entrypoint_boundary.cpp has no
+application entry point. The role manifest and composition source host
+tests pass with this boundary intact. No paired binaries, digests, verified
+partition fit or static memory figures are available for this revision.
+An approved standalone display target and active Core/Taster link are required.
+
+Recovery evidence (SHA-256)
+
+- Dal retained the Core app0 rollback at offset 0x10000, image
+  `72fe62a8a5528148e561f8757c8a41a31faa0b010fbafec9828b0ac88a9103c7`.
+  Keep frozen #72 in place.
+- WP8-02 accepted integrated application
+  `F6A415CF20AE943095491D8AD7DDCB460E228B05CD74B52505C1744F35C1040A`
+  covers local operation only. No verified recovery binary for the separate
+  auxiliary device has been established. Stop before installation.
+
+Future witness only after separate authorisation and verification of both
+boards, partition maps, active slots and retained recovery images. Isolate
+owner media and use expendable scratch SD. Compare Core Browser and panel
+through simulated Circuit, Loop split/finish and Sportsman staging/launch.
+Check loss clears stale timing, reconnect follows Core, no auxiliary control
+or official simulated results, and standalone remains Laps/Endurance only.
+On mismatch stop, preserve logs and isolate scratch media. Under recovery
+approval restore each board's verified prior application to its recorded
+slot, check full readback digest and confirm its previous boot behaviour.
+
+### S5 activation boundary (14 December 2026)
+
+Source `0deb9f40011c207e70c56ba8fc75ff4989260c7c`. The [design](../docs/PP_DESIGN_SPEC.md#L82)
+specifies one wireless ESP32-8048S070 (800 × 480). No supported linkable
+TASTER application exists yet. The minimum separate target needs its own
+boot and poll loop, board display driver, S3 startup and protected store,
+with both racing engineering flags for schema 2. Keep the S4 forced guard.
+Exclude the integrated main, local race authority, Browser and detector
+drivers. Input Module and timing remain on Core.
+
+- Core in core/core_runtime_esp32.cpp would construct
+  `startup::CoreRuntime::bootInstance(raceControl_, noticeboard_, presentationPreferences_, entropy, port, budget)`
+  before browser_.begin starts Wi-Fi. Service poll(approval) from tick
+  outside HTTP callbacks. Keep the existing Browser and SSE capacity.
+- Taster would construct `startup::TasterRuntime::bootInstance(entropy, port)`
+  with radio off. Poll before drawing. Use gated view() and racingCard()
+  for remote presentation, clearing stale data on loss. Bridge the remote
+  view to the display without LocalTasterAuthority or racing command calls.
+  The existing role probes exercise signatures only.
+- Both roles require begin(cfg, keyProtectionApproved) before networking,
+  trusted live entropy, matching port, local commissioning, qualification
+  and exclusive ownership. Bootstrap additionally requires idle approval.
+  Neither a simulated race profile nor a successful build grants approval.
+
+**Decision required before wiring.** pairing::EspStore::begin calls
+nvs_flash_secure_init_partition for pp_pair. The pinned partitions_16mb.csv
+(SHA-256 `8675080f7869cd8c3555a7ee77b3911d422a12e341e74a7a065c813275acbf7e`
+with workflow line endings) has no such partition. Establish approved
+per-board protected storage, provisioning and recovery arrangements before
+activation. Do not substitute default NVS or infer protection from a flag.
+
+**Socket evidence.** pp-core-shared-build.yml pins core-cloud-sdkconfig
+at 5cb66bbf9c4078c75bab742ebb29618c9bf97c5e (LF SHA-256
+`91025e5ec4f6b0f036dd893f2a67ddc1077bd93f8b10649bf0bdb4d6333a0d06`).
+It allows 13 sockets. The integrated sdkconfig allows 10. S3g2a host
+tests reject 10 and 12 with 10 reserved and accept 13 for that reservation.
+Listener, peer and transient rejection consume the remaining three. Other
+services, live HTTP coexistence, PCB and heap margins remain unqualified.
+No socket, security, protocol or partition change and no linked pair.
+
+### S5 isolated link evidence and provisioning proposal
+
+[14 December assignment](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7685422870).
+This supersedes the earlier preflight for software linking and rollback identity.
+Both apps linked at source `2d10be84da9f17f8186f1928a4db55f3abb09f23`.
+From firmware run `pio run -c s5.ini -e s5-core -e s5-taster`.
+ESP32-8048S070, espressif32 8.0.0, Arduino 3.3.12, GFX 1.6.5 on Taster.
+Both use schema 2 with Timed Stage and Drag. This PlatformIO comparison
+uses the Arduino SDK's 16 socket limit. Separate pinned IDF Core CI has 13.
+No change to existing profiles or HTTP capacity. No Wi-Fi coexistence claim.
+
+| Role | App bytes / 6,553,600 | Static RAM / 327,680 | App SHA-256 |
+|---|---:|---:|---|
+| Core | 1,412,016 | 116,132 | ea3fced986e131fe5f31a8739047bd02384f6234981cb8a75916189c5317bbc9 |
+| Taster | 983,584 | 50,436 | 3ce49a8c3715880e45e7f7d3b583cae4f27b02cb0474da997a5857a38a396aa2 |
+
+ELF SHA-256 for Core `5f6b640e19b11ac47d1c24e9cf9ff6718471147039710af03e6b1a2a4aa993b5`
+and Taster `ac430d9a4de396afa53a8d4d0493782ad2d16cbb942e1450cd7bc23b64681677`.
+Hashes identify these Cloud outputs. Builds can include timestamps.
+Both binaries use the same build-time table digest
+`bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce`.
+Do not install this table. The auxiliary readback differs.
+
+Both roles construct the existing startup owner and poll with no approval.
+Port zero rejects startup before event registration or storage access.
+Entropy and key approval are also denied. The Core retains its normal
+engineering Browser and Input Module. The Taster displays Pairing unavailable.
+It consumes gated snapshots only, clears stale timing and issues no commands.
+The S4 production CMake scaffold remains closed. The isolated Taster uses
+its compile guard without production activation. No local controller, Browser,
+Input Module or Core startup symbols appeared in the Taster ELF (Xtensa nm).
+Host s5_remote_test.cpp, S4 manifest and composition tests passed under
+C++17 with -Wall -Wextra -Werror. Target builds have warnings including
+existing indentation and unused variables. Radio, actual secure-store errors,
+display, memory margins under load and customer commissioning remain untested.
+
+#### Proposal only, no device changes authorised
+
+1. Both recorded 16 MiB maps have no spare gap. Preserve NVS, OTA data,
+   both app slots and coredump. Subject to separate approval, reserve the
+   last 24 KiB of SPIFFS as data/nvs pp_pair at 0xFEA000, size 0x6000,
+   ending before 0xFF0000. SPIFFS would start at 0xC90000 with size
+   0x35A000. A filesystem cannot safely be shortened in place. Require
+   verified per-device backups, a tested smaller-volume migration and
+   content verification, or stop. Preserve owner media in isolation.
+2. Prefer ESP-IDF's S3 HMAC NVS scheme with a distinct protected hardware
+   root per device and derived XTS keys. This avoids a second flash key
+   partition. Qualify SDK support and device eligibility first. New eFuse
+   programming, purpose assignment and protections are irreversible owner
+   decisions. No implicit generation, plaintext fallback or global NVS
+   conversion. Feed only an approved transient config to S3g2b, wipe it
+   immediately, and require verified protected storage before commissioning.
+3. Engineering commissioning requires exclusive idle local approval,
+   verified device identity, live entropy and measured transport capacity.
+   Test interrupted writes, reboot, revocation and recovery before enabling
+   service. Keep existing S3 first-use and authentication. Customer discovery
+   connects automatically to one eligible Core, offers a choice for several
+   and remembers selection. No customer code or factory-shared credential.
+4. [Rollback records](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7685192095)
+   confirm the full Core 72fe62a8 and auxiliary F6A415CF app hashes above.
+   Before any separately approved installation verify local binaries, live
+   board identity, table, active app0 at 0x10000 and full readback. Auxiliary
+   table SHA-256 is 9AF3AF2B74E944337BA85F2B0027EE80DF160579A1AB746BA0F95853F618CD60.
+   App-only recovery covers unchanged layouts. After migration it cannot
+   undo table or filesystem changes. Require a separately tested restoration
+   of each original map and data, plus credential revocation to prevent
+   stale pairing restoration. Hardware key commitments cannot be undone.
+
+### S5 DIO and default NVS compatibility review
+
+[14 December follow-up](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7688567274).
+Both isolated roles linked at `4339ff1dd8f0e9acbe8c12ad05f2b23f7e2f1bb4`
+with the preceding PlatformIO commands. Core now polls the disabled owner
+only after initialization, Browser work, diagnostics and snapshot servicing.
+The Taster explicitly selects DIO. Both generated Taster bootloader and app
+headers contain mode byte 0x02. PlatformIO 8.0.0 already normalizes QIO to
+DIO for this image header, so the Taster hashes remained identical after
+recompilation and relinking. The board memory setting remains qio_opi.
+This does not establish physical boot behaviour.
+
+| Role | App bytes | Static RAM | SHA-256 of app and ELF respectively |
+|---|---:|---:|---|
+| Core | 1,412,016 | 116,132 | `e8e24e3a60cd31c983124f7017b174dc9380de1cd47b83487e4327db5cd9217b` / `2c16b4f4c7f4d0aa24c5e0844497484e37632f6a7bb97c518575c439f4b14699` |
+| Taster | 983,584 | 50,436 | `3ce49a8c3715880e45e7f7d3b583cae4f27b02cb0474da997a5857a38a396aa2` / `ac430d9a4de396afa53a8d4d0493782ad2d16cbb942e1450cd7bc23b64681677` |
+
+Both generated tables retain the preceding bd0f7954 digest and both
+0x640000 slots. Host S5 remote, S4 Core runtime, S3g2a socket and source
+poll-order checks passed. The same role symbol exclusions hold.
+
+**Keep global NVS encryption off.** Arduino-ESP32 3.3.12
+[initArduino](https://github.com/espressif/arduino-esp32/blob/3.3.12/cores/esp32/esp32-hal-misc.c#L336-L349)
+calls nvs_flash_init before setup. On no free pages or new-version errors
+it can erase the first data/NVS partition and retry. The bundled IDF 5.5.5
+[nvs_flash_init](https://github.com/espressif/esp-idf/blob/b774170ff46c393eeb5e495ea37936038d3f4f4f/components/nvs_flash/src/nvs_api.cpp#L136-L180)
+with CONFIG_NVS_ENCRYPTION selects secure initialization for default nvs
+and attempts key generation after a failed configuration read. The
+[HMAC provider](https://github.com/espressif/esp-idf/blob/b774170ff46c393eeb5e495ea37936038d3f4f4f/components/nvs_sec_provider/nvs_sec_provider.c#L164-L277)
+generation path can program eFuse. Global enablement is incompatible with
+preserving the existing plaintext default at 0x9000. Application guards in
+setup would be too late. Even with encryption off, Arduino's existing
+recovery erase path requires resolution before a preservation guarantee.
+
+**Software feasibility only.** Both linked ELFs call nvs_flash_init_partition
+from nvs_flash_init (Xtensa objdump), matching the SDK's disabled global
+setting. Xtensa nm on the bundled SDK archives confirms the HMAC provider,
+nvs_flash_read_security_cfg_v2 and nvs_flash_secure_init_partition symbols.
+For a future qualified build keep default initialization unchanged. Register
+the IDF HMAC provider once under exclusive local ownership, using only an
+independently approved existing protected root. Registration also updates
+the default scheme descriptor, so exclude competing registrants. Use only
+the returned handle's read path. Deny missing roots or errors without
+generation. Pass non-null approved config to the existing exclusive pp_pair
+adapter and wipe it immediately. The [partition manager](https://github.com/espressif/esp-idf/blob/b774170ff46c393eeb5e495ea37936038d3f4f4f/components/nvs_flash/src/nvs_partition_manager.cpp)
+returns success for an already open partition, so prevent any prior mount.
+No protected partition exists on either recorded layout. The preceding
+migration proposal, physical eligibility and rollback checks remain open.
+No HMAC provisioning, storage migration, authentication or radio trial
+was performed. Keep pairing disabled and retain multi-Core choice for release.
+
+### S5 dedicated storage integration
+
+[14 December assignment](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7695312543).
+Source `ec360861316a7c230b4036e9afabbdf71f84d32b` supersedes the earlier
+port-only startup check. Both roles link the existing S3g2i owner and S3g2b
+store. The local boot source supplies no approval, root or port. The gate
+returns before SDK access and the owner stays cold. Live entropy and poll
+approval remain denied. Core continues independently. These are link-only
+images and cannot establish a customer connection.
+
+For an approved boot the gate requires trusted commissioning, exclusive
+ownership, qualification, idle state, dedicated port and a verified device
+root. It checks default NVS readiness, a separate pp_pair NVS partition
+and absence of a prior mount or registered scheme. One boot-lifetime
+provider registers the SDK HMAC scheme and calls only its configuration
+reader. A missing root or read error stops startup. Temporary configuration
+is wiped even on failure. The store rechecks for a prior mount immediately
+before secure initialization. This requires exclusive ownership throughout,
+since checking mount state cannot prevent a concurrent opener. No retry,
+generation, erase or default-store fallback is provided by this adapter.
+SDK registration retains a generation callback in the binary. The S5 path
+never invokes it. Never enable global NVS encryption.
+
+| Role | App bytes | Static RAM | App SHA-256 / ELF SHA-256 |
+|---|---:|---:|---|
+| Core | 1,422,368 | 116,756 | `e8a7650b2fcbdd4d1eca063a5c4216fa67bc1b57f34ae98a5309a3cd6986afbc` / `76511fcfb490c1b5d5fe4078c0df2cd40ba0f72811829646b23d123bebc1b128` |
+| Taster | 993,936 | 51,068 | `e40b960052ce165999a6458c78f725b5614de950cda98c949179371baafbf67f` / `aa1d22313f1af149f7bf9d0e4dafa01a998174179085e8f8f3287e2c2acbeb23` |
+
+Rebuild from firmware with `pio run -c s5.ini -e s5-core -e s5-taster`.
+Both ELFs contain the HMAC registration, read and secure mount functions.
+Disassembly shows ordinary nvs_flash_init_partition on default startup.
+The generated table remains `bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce`,
+default nvs first at 0x9000, both 0x640000 app slots unchanged, no pp_pair.
+S5 remote gate, S3g2b pairing, S3g2i preference and S4 composition tests
+passed. Cloud SDK doubles exercised successful dedicated mount, missing
+default/partition/root, existing provider, prior and late mounts, failed
+secure initialization and denied retries. They establish call behaviour only.
+
+Before activation address Arduino's pre-setup recovery erase risk described
+above, verify existing settings and per-board backups, qualify migration
+and rollback, hardware root protection, resource margins, entropy and
+exclusive ownership. Retain the previous Core 72fe62a8 and auxiliary
+F6A415CF recovery identities pending local file and live checks. App-only
+rollback cannot restore a changed layout. No physical preservation, root
+provisioning, authenticated pairing, automatic discovery or radio acceptance
+is claimed. Multi-Core choice remains required for release.

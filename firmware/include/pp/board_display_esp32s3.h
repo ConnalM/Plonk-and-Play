@@ -4,7 +4,7 @@
 // product authority.  This small adapter only acknowledges boot readiness;
 // P&P state remains authoritative in the existing controller/browser paths.
 
-#if defined(PP_PHASE8B_REAL_SD) || defined(PP_WP7_PHYSICAL_RACING_TEST)
+#if defined(PP_PHASE8B_REAL_SD) || defined(PP_WP7_PHYSICAL_RACING_TEST) || defined(PP_S5_TASTER_PANEL)
 
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
@@ -309,6 +309,19 @@ public:
     return true;
   }
 
+#if defined(PP_S5_TASTER_PANEL)
+  void showRemote(const char* title, const char* status, const char* time, const char* detail) {
+    if (!initialized_) return;
+    display_->fillScreen(0);
+    display_->setTextColor(0xffff);
+    const char* lines[] = {title, status, time, detail};
+    for (int i = 0; i < 4; ++i) {
+      display_->setTextSize(i == 3 ? 2 : 4);
+      display_->setCursor(24, 40 + 100 * i);
+      display_->print(lines[i]);
+    }
+  }
+#endif
   void showReady() {
     if (!initialized_) return;
     showMessage("P&P READY", "READY FOR WORK");

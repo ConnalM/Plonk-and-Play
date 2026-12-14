@@ -4,6 +4,10 @@
 #error "core_runtime_esp32.cpp must only be compiled as the Core role"
 #endif
 
+#if defined(PP_S5_LINK_CHECK)
+#include "pp/taster_link_startup_core_esp.h"
+#include "pp/s5_protected_store_esp.h"
+#endif
 #include <Arduino.h>
 #include <Preferences.h>
 #include "esp_log.h"
@@ -201,10 +205,20 @@ class CoreRuntime {
         [](uint8_t lane) { return fixtureRuntime_->passage(lane); }, nullptr,
         [] { return fixtureRuntime_->raceControl_.armSimulatedSession(); });
 #endif
+#if defined(PP_S5_LINK_CHECK)
+    pp::s5::startLink(displayLink());
+#endif
     browser_.begin(pp::BrowserInterface::NetworkMode::AccessPointAndStation);
     initialized_ = true;
   }
 
+#if defined(PP_S5_LINK_CHECK)
+  pp::taster_link::startup::CoreRuntime& displayLink() {
+    return pp::taster_link::startup::CoreRuntime::bootInstance(
+        raceControl_, noticeboard_, presentationPreferences_, pp::s5::entropyReady,
+        pp::s5::localBoot().port, {CONFIG_LWIP_MAX_SOCKETS, 10});
+  }
+#endif
   void tick() {
 #if defined(PP_CORE_ENGINEERING_OTA)
     serviceOtaHealth();
@@ -256,6 +270,9 @@ class CoreRuntime {
     browser_.tick();
     controllerDiagnostics_.tick(raceControl_.state());
     browser_.serviceDiagnosticSnapshot(raceControl_.state());
+#if defined(PP_S5_LINK_CHECK)
+    displayLink().poll({});
+#endif
   }
 
  private:
