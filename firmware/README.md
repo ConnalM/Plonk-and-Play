@@ -465,3 +465,43 @@ or official simulated results, and standalone remains Laps/Endurance only.
 On mismatch stop, preserve logs and isolate scratch media. Under recovery
 approval restore each board's verified prior application to its recorded
 slot, check full readback digest and confirm its previous boot behaviour.
+
+### S5 activation boundary (14 December 2026)
+
+Source `0deb9f40011c207e70c56ba8fc75ff4989260c7c`. The [design](../docs/PP_DESIGN_SPEC.md#L82)
+specifies one wireless ESP32-8048S070 (800 × 480). No supported linkable
+TASTER application exists yet. The minimum separate target needs its own
+boot and poll loop, board display driver, S3 startup and protected store,
+with both racing engineering flags for schema 2. Keep the S4 forced guard.
+Exclude the integrated main, local race authority, Browser and detector
+drivers. Input Module and timing remain on Core.
+
+- Core in core/core_runtime_esp32.cpp would construct
+  `startup::CoreRuntime::bootInstance(raceControl_, noticeboard_, presentationPreferences_, entropy, port, budget)`
+  before browser_.begin starts Wi-Fi. Service poll(approval) from tick
+  outside HTTP callbacks. Keep the existing Browser and SSE capacity.
+- Taster would construct `startup::TasterRuntime::bootInstance(entropy, port)`
+  with radio off. Poll before drawing. Use gated view() and racingCard()
+  for remote presentation, clearing stale data on loss. Bridge the remote
+  view to the display without LocalTasterAuthority or racing command calls.
+  The existing role probes exercise signatures only.
+- Both roles require begin(cfg, keyProtectionApproved) before networking,
+  trusted live entropy, matching port, local commissioning, qualification
+  and exclusive ownership. Bootstrap additionally requires idle approval.
+  Neither a simulated race profile nor a successful build grants approval.
+
+**Decision required before wiring.** pairing::EspStore::begin calls
+nvs_flash_secure_init_partition for pp_pair. The pinned partitions_16mb.csv
+(SHA-256 `8675080f7869cd8c3555a7ee77b3911d422a12e341e74a7a065c813275acbf7e`
+with workflow line endings) has no such partition. Establish approved
+per-board protected storage, provisioning and recovery arrangements before
+activation. Do not substitute default NVS or infer protection from a flag.
+
+**Socket evidence.** pp-core-shared-build.yml pins core-cloud-sdkconfig
+at 5cb66bbf9c4078c75bab742ebb29618c9bf97c5e (LF SHA-256
+`91025e5ec4f6b0f036dd893f2a67ddc1077bd93f8b10649bf0bdb4d6333a0d06`).
+It allows 13 sockets. The integrated sdkconfig allows 10. S3g2a host
+tests reject 10 and 12 with 10 reserved and accept 13 for that reservation.
+Listener, peer and transient rejection consume the remaining three. Other
+services, live HTTP coexistence, PCB and heap margins remain unqualified.
+No socket, security, protocol or partition change and no linked pair.
