@@ -1,0 +1,203 @@
+#pragma once
+#include "taster_link_socket_runtime.h"
+#include <algorithm>
+
+namespace pp::taster_link::direct {
+namespace sr = socket_runtime;
+using Id = std::array<uint8_t,6>;
+inline bool validId(const Id& id) { return id != Id{} && !(id[0]&1); }
+
+// Only complete scans can select a radio. Never substitute a different
+// transmitter for the remembered one, even when there is just one left.
+struct Choices {
+  std::array<Id,8> ids{};
+  size_t count = 0;
+  bool incomplete = false;
+  void add(Id id) {
+    if (!validId(id)) { incomplete = true; return; }
+    for (size_t i=0;i<count;++i) if (id==ids[i]) return;
+    if (count==ids.size()) incomplete=true;
+    else ids[count++]=id;
+  }
+  Id automatic(Id saved) const {
+    if (incomplete) return {};
+    if (saved==Id{} && count==1) return ids[0];
+    for (size_t i=0;i<count;++i) if (ids[i]==saved) return saved;
+    return {};
+  }
+};
+
+// One outstanding read per connection. No command or result-write opcode.
+// PPD2, sequence, boot epoch, link id. First request uses zero session.
+constexpr uint16_t Port = 42754;
+constexpr uint64_t Deadline = 250000;
+constexpr size_t Header = 28;
+struct Frame {
+  std::array<uint8_t,Header + wire::DisplayPayloadSize> bytes{};
+  size_t used = 0;
+  void header(uint64_t seq, Session s) {
+    auto* p=bytes.data();
+    wire::displayPut(p,0x50504432,4);
+    wire::displayPut(p,seq,8);
+    wire::displayPut(p,s.epoch,8);
+    wire::displayPut(p,s.link,8);
+    used=0;
+  }
+  bool parse(uint64_t seq, Session& s) const {
+    const auto* p=bytes.data();
+    if (wire::displayGet(p,4)!=0x50504432 || wire::displayGet(p,8)!=seq) return false;
+    s={wire::displayGet(p,8),wire::displayGet(p,8)};
+    return true;
+  }
+  bool step(int fd, bool writing, size_t size) {
+    auto* p=bytes.data()+used;
+#ifdef MSG_NOSIGNAL
+    constexpr int flags=MSG_DONTWAIT|MSG_NOSIGNAL;
+#else
+    constexpr int flags=MSG_DONTWAIT;
+#endif
+    const auto n=writing ? ::send(fd,p,size-used,flags) :
+                           ::recv(fd,p,size-used,MSG_DONTWAIT);
+    if (n<=0) return n<0 && sr::wouldBlock(errno);
+    used+=size_t(n);
+    return true;
+  }
+};
+
+class Server {
+  int listener=-1, peer=-1;
+  sr::Network net{};
+  Session session{};
+  uint64_t seq=0, until=0, retry=0, acceptAt=0;
+  bool sending=false;
+  Frame frame{};
+ public:
+  ~Server(){ stop(); }
+  void stop(){ sr::closeFd(peer); sr::closeFd(listener); }
+  template<class Sample>
+  void poll(sr::Network n, uint64_t now, uint64_t epoch, Sample sample) {
+    if (!n.ready || !epoch || !net.same(n)) { stop(); net=n; retry=0; }
+    if (!n.ready || !epoch) return;
+    if (listener<0) {
+      if (now<retry) return;
+      retry=now+1000000;
+      listener=::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+      auto addr=sr::address(n.local,Port);
+      // Allow rebinding after an interface restart with old sockets in TIME_WAIT.
+      const int reuse=1;
+      if (listener>=0) (void)::setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof reuse);
+      if (listener<0 || !sr::nonblocking(listener) || !sr::bindInterface(listener,n) ||
+          ::bind(listener,reinterpret_cast<sockaddr*>(&addr),sizeof addr) || ::listen(listener,1)) {
+        stop(); return;
+      }
+    }
+    if (peer>=0 && now>=until) sr::closeFd(peer);
+    if (now>=acceptAt) {
+      acceptAt=now+100000;
+      int fd=::accept(listener,nullptr,nullptr);
+      if (fd>=0) {
+        if (peer>=0 || session.link==UINT64_MAX || !sr::nonblocking(fd) || !sr::noDelay(fd))
+          sr::closeFd(fd);
+        else {
+          peer=fd; session={epoch,session.link+1}; seq=1; sending=false;
+          frame.used=0; until=now+1000000;
+        }
+      }
+    }
+    if (peer<0) return;
+    const size_t size=sending?frame.bytes.size():Header;
+    if (!frame.step(peer,sending,size)) { sr::closeFd(peer); return; }
+    if (frame.used!=size) return;
+    frame.used=0;
+    if (sending) {
+      sending=false; until=now+1000000;
+      if (!++seq) sr::closeFd(peer);
+      return;
+    }
+    Session req{};
+    wire::DisplaySnapshot snapshot{};
+    if (!frame.parse(seq,req) || !(req==(seq==1?Session{}:session)) ||
+        !sample(session,now,snapshot) || snapshot.tasterAllowed ||
+        !(snapshot.session==session) ||
+        !wire::encodeDisplay(snapshot,frame.bytes.data()+Header,wire::DisplayPayloadSize)) {
+      sr::closeFd(peer); return;
+    }
+    frame.header(seq,session); sending=true; until=now+Deadline;
+  }
+};
+
+class Client {
+  int fd=-1;
+  sr::Network net{};
+  Frame frame{};
+  Session session{};
+  uint64_t seq=1, since=0, received=0, next=0, retry=0, rtt=0;
+  enum Phase { Connecting, Ready, Sending, Receiving } phase=Connecting;
+  health::View current{};
+ public:
+  ~Client(){ stop(); }
+  void stop(){
+    sr::closeFd(fd); session={}; current={}; seq=1; frame.used=0;
+  }
+  health::View view(uint64_t now) const {
+    auto v=current;
+    if (!v.hasSnapshot) return v;
+    if (now<received || now-received+rtt>=health::Policy::SnapshotAgeUs)
+      v.state=health::State::Stale;
+    else {
+      v.coreNow.lower=v.snapshot.coreTimeUs;
+      v.coreNow.upper=v.snapshot.coreTimeUs+now-received+rtt+200;
+    }
+    return v;
+  }
+  void poll(sr::Network n,uint64_t now) {
+    if (!n.ready || !net.same(n)) { stop(); net=n; retry=0; }
+    if (!n.ready) return;
+    if (fd<0) {
+      if (now<retry) return;
+      retry=now+1000000;
+      fd=::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+      auto src=sr::address(n.local,0), dest=sr::address(n.core,Port);
+      if (fd<0 || fd>=FD_SETSIZE || !sr::nonblocking(fd) || !sr::noDelay(fd) ||
+          !sr::bindInterface(fd,n) || ::bind(fd,reinterpret_cast<sockaddr*>(&src),sizeof src)) {
+        stop(); return;
+      }
+      const int rc=::connect(fd,reinterpret_cast<sockaddr*>(&dest),sizeof dest);
+      if (rc && errno!=EINPROGRESS && !sr::wouldBlock(errno)) { stop(); return; }
+      phase=rc?Connecting:Ready; since=next=now;
+    }
+    if (phase==Connecting) {
+      if (now-since>=2000000) { stop(); return; }
+      fd_set set; FD_ZERO(&set); FD_SET(fd,&set); timeval timeout{};
+      int result=::select(fd+1,nullptr,&set,nullptr,&timeout);
+      if (!result) return;
+      int error=0; socklen_t length=sizeof error;
+      if (result<0 || ::getsockopt(fd,SOL_SOCKET,SO_ERROR,&error,&length) || error) { stop(); return; }
+      phase=Ready;
+    }
+    if (phase==Ready) {
+      if (now<next) return;
+      frame.header(seq,session); since=now; phase=Sending;
+    }
+    if (now-since>=Deadline) { stop(); return; }
+    if (phase==Sending) {
+      if (!frame.step(fd,true,Header)) { stop(); return; }
+      if (frame.used==Header) { frame.used=0; phase=Receiving; }
+      return;
+    }
+    if (!frame.step(fd,false,frame.bytes.size())) { stop(); return; }
+    if (frame.used!=frame.bytes.size()) return;
+    Session incoming{};
+    wire::DisplaySnapshot s{};
+    if (!frame.parse(seq,incoming) || !incoming.valid() ||
+        (session.valid() && !(incoming==session)) ||
+        !wire::decodeDisplay(incoming,frame.bytes.data()+Header,wire::DisplayPayloadSize,s) ||
+        s.tasterAllowed || s.coreTimeUs>UINT64_MAX-1000000 ||
+        (current.hasSnapshot && s.coreTimeUs<=current.snapshot.coreTimeUs) || !++seq) {
+      stop(); return;
+    }
+    current.snapshot=s; current.hasSnapshot=true; current.state=health::State::Fresh;
+    session=incoming; received=now; rtt=now-since; next=now+80000; phase=Ready;
+  }
+};
+}

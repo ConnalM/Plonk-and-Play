@@ -1,0 +1,104 @@
+#define PP_DRAG_ENGINEERING 1
+#define PP_TIMED_STAGE_ENGINEERING 1
+#include "pp/direct_display.h"
+#include "pp/s5_remote_card.h"
+#include <cassert>
+#include <cstdio>
+
+using namespace pp::taster_link;
+using namespace pp::taster_link::direct;
+// Untrusted peer on a different loopback address. Never wait for a socket.
+void badReply(bool timeout) {
+  sr::Network net{true,1,htonl(INADDR_LOOPBACK),htonl(INADDR_LOOPBACK+1),{}};
+  auto address=sr::address(net.core,Port);
+  int listener=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+  int one=1;
+  assert(listener>=0 && sr::nonblocking(listener));
+  assert(!setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&one,sizeof one));
+  assert(!bind(listener,reinterpret_cast<sockaddr*>(&address),sizeof address));
+  assert(!listen(listener,1));
+  direct::Client client;
+  client.poll(net,1);
+  int fd=accept(listener,nullptr,nullptr);
+  assert(fd>=0 && sr::nonblocking(fd));
+  client.poll(net,100);
+  Frame response;
+  response.header(1,{42,1});
+  response.bytes[0]^=1;
+  assert(send(fd,response.bytes.data(),7,0)==7);
+  client.poll(net,200);
+  assert(!client.view(200).hasSnapshot);
+  if (!timeout) {
+    const int size=response.bytes.size()-7;
+    assert(send(fd,response.bytes.data()+7,size,0)==size);
+  }
+  client.poll(net,timeout?Deadline+101:300);
+  assert(!client.view(Deadline+101).hasSnapshot);
+  client.stop();
+  sr::closeFd(fd); sr::closeFd(listener);
+}
+int main() {
+  badReply(true);
+  badReply(false);
+  Id a{2,1}, b{4,2};
+  Choices c{};
+  c.add(a); c.add(a);
+  assert(c.automatic({})==a && c.automatic(b)==Id{});
+  c.add(b);
+  assert(c.automatic({})==Id{} && c.automatic(b)==b);
+  c.add({});
+  assert(c.automatic(a)==Id{});
+  Frame f;
+  Session s{};
+  f.header(1,{4,5});
+  assert(f.parse(1,s) && !f.parse(2,s));
+  f.bytes[0]^=1;
+  assert(!f.parse(1,s));
+
+  Server server;
+  direct::Client first, second;
+  sr::Network n{true,1,htonl(INADDR_LOOPBACK),htonl(INADDR_LOOPBACK),{}};
+  uint64_t now=1;
+  auto mode=wire::DisplayMode::Laps;
+  bool invalid=false;
+  auto sample=[&](Session session,uint64_t time,wire::DisplaySnapshot& out){
+    out.session=session;
+    out.coreTimeUs=time;
+    out.lifecycle=wire::DisplayLifecycle::Racing;
+    out.activeMode=out.proposalMode=mode;
+    out.flags=wire::Simulated;
+    out.tasterAllowed=invalid;
+    out.launched=true;
+    out.elapsedUs=12345678;
+    return true;
+  };
+  auto run=[&](int cycles,bool contender=false){
+    for(int i=0;i<cycles;++i,now+=10000){
+      server.poll(n,now,71,sample);
+      first.poll(n,now);
+      if(contender) second.poll(n,now);
+    }
+  };
+  run(30);
+  const auto initial=first.view(now);
+  assert(initial.hasSnapshot && !initial.mayControl);
+  assert(!strcmp(remoteCard(initial).title,"Laps"));
+  run(40,true);
+  assert(!second.view(now).hasSnapshot);
+  assert(first.view(now).snapshot.session==initial.snapshot.session);
+  for(auto m:{wire::DisplayMode::TimedStage,wire::DisplayMode::Drag}) {
+    mode=m; run(30);
+    auto view=first.view(now);
+    assert(view.hasSnapshot && view.snapshot.activeMode==m && remoteCard(view).time[0]);
+    auto stale=first.view(now+600000);
+    assert(stale.state==health::State::Stale && !remoteCard(stale).time[0]);
+  }
+  ++n.generation;
+  run(1);
+  assert(!first.view(now).hasSnapshot);
+  run(150);
+  assert(first.view(now).hasSnapshot && !(initial.snapshot.session==first.view(now).snapshot.session));
+  invalid=true; run(30);
+  assert(!first.view(now).hasSnapshot);
+  puts("Direct TCP selection, circuit/Loop/Drag, stale, single peer, reconnect and denial PASS");
+}
