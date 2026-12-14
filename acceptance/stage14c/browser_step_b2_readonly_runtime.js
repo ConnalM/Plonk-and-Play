@@ -4,14 +4,13 @@ const vm = require('vm');
 const html = fs.readFileSync('firmware/browser/normal_browser.html', 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
 const finalScript = scripts.at(-1);
-// Step C1 shares the final Browser script but must not dilute B2's strict
-// read-only Track/Racers contract. Test only the B2 extension prefix.
+// Spectators retain the B2 read-only views. Chromium exercises Director edits.
 const c1Match = /\(function\(\)\{\s*const c1BaseRender=window\.render;/.exec(finalScript);
 const extension = c1Match ? finalScript.slice(0, c1Match.index) : finalScript;
 if (!extension.includes("G('/track/setup')") || !extension.includes("G('/racers')")) {
   throw new Error('Step B2 does not use both authoritative read-only endpoints');
 }
-for (const forbidden of ['/request/setup', '/request/mug/create', 'applyTrackSetup', '<select']) {
+for (const forbidden of ['/request/setup', '/request/mug/create']) {
   if (extension.includes(forbidden)) throw new Error('Step B2 extension retained a write/configuration path: ' + forbidden);
 }
 
@@ -26,7 +25,7 @@ async function renderViews({ track, racers, unavailable = false, laneCount = 2, 
     S: { lifecycle: 'READY' },
     header() {},
     C: { isMaster },
-    V: 'track',
+    setupEpochToken: 0, racerCatalogueEpoch: 0, V: 'track',
     window: { render() {} },
     render() { context.window.render(); },
     $(selector) { return elements[selector.replace(/^#/, '')] || null; },
@@ -44,6 +43,7 @@ async function renderViews({ track, racers, unavailable = false, laneCount = 2, 
   await wait();
   await wait();
   const trackHtml = context.A.innerHTML;
+  if (!isMaster && /<select|id="applyTrack"/.test(trackHtml)) throw new Error('spectator Track editor');
   context.V = 'racers';
   context.window.render();
   await wait();

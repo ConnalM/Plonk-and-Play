@@ -143,13 +143,29 @@ racer_selection_js = r'''let racerSetupData=null,racerSetupLoading=false;
 let racerNameDraft='',racerCreateStatus='';
 async function loadRacerSetup(){if(racerSetupLoading)return;racerSetupLoading=true;try{racerSetupData=await G('/racers')}catch(_){racerSetupData={error:true}}finally{racerSetupLoading=false;if(V==='racers'||V==='setup')render()}}
 function racerEscape(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function racerOptions(selected,other){if(!racerSetupData||!Array.isArray(racerSetupData.racers))return '<option>Racers unavailable</option>';const ordinary=racerSetupData.racers.map(r=>{const id=Number(r.id||0),duplicate=id===other&&id!==selected;return `<option value="${id}" ${id===selected?'selected':''} ${duplicate?'disabled':''}>${racerEscape(r.name||`MUG ${id}`)}${duplicate?' · assigned to other lane':''}</option>`}).join('');const remembered=(racerSetupData.assignments||[]).find(a=>Number(a.mugId)===Number(selected));if(remembered&&!remembered.selectable)return `<option value="${selected}" selected disabled>${racerEscape(remembered.name||`MUG ${selected}`)} · reconcile</option>${ordinary}`;return ordinary}
-async function submitRacerSelection(){const canEdit=!!(C?.isMaster===true&&S?.lifecycle==='READY');if(!canEdit){note('Racers can be assigned by the controlling Race Director while P&P is READY.');return}const lane1=Number($('#racerLane1')?.value||0),lane2=Number($('#racerLane2')?.value||0);if(!lane1||!lane2||lane1===lane2){note('Choose two different racers.');return}const id=corr++,traceId=diagnosticTraceId();diagnosticAction('SETUP',id,traceId);try{const r=await fetch('/request/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({correlationId:id,diagnosticTraceId:traceId,mode:P?.mode||'LAP_RACE',lapTarget:Number(P?.lapTarget||1),durationMinutes:Number(P?.durationMinutes||0),finishPolicy:fp(P?.finishBehaviour),proposalRevision:Number(P?.proposalRevision||0),racerAssignmentMask:3,lane1MugId:lane1,lane2MugId:lane2})});if(r.status!==202){note('P&P rejected the racer assignment.');return}await wait(id);racerSetupData=null;await poll('reconnect')}catch(_){note('Racer assignment could not be completed.')}}
+function racerOptions(selected,other){if(!racerSetupData||!Array.isArray(racerSetupData.racers))return '<option>Racers unavailable</option>';const ordinary=racerSetupData.racers.map(r=>{const id=Number(r.id||0),duplicate=id===other&&id!==selected;return `<option value="${id}" ${id===selected?'selected':''} ${duplicate?'disabled':''}>${racerEscape(r.name||`MUG ${id}`)}${duplicate?' · assigned to other lane':''}</option>`}).join('');const remembered=(racerSetupData.assignments||[]).find(a=>Number(a.mugId)===Number(selected));if(remembered&&!remembered.selectable)return `<option value="${selected}" selected disabled data-unavailable>${racerEscape(remembered.name||`MUG ${selected}`)} · reconcile</option>${ordinary}`;return ordinary}
+function racerPairEligible(){
+  const first=$('#racerLane1'),second=$('#racerLane2');
+  return first?.options&&second?.options&&first.value!==second.value&&[first,second].every(select=>
+    Number(select.value)>0&&select.selectedOptions?.[0]?.disabled===false&&
+    racerSetupData?.racers?.some(r=>Number(r.id)===Number(select.value)));
+}
+async function submitRacerSelection(){const canEdit=mayEditRacers();if(!canEdit){note('Racers can be assigned by the controlling Race Director while P&P is READY.');return}const lane1=Number($('#racerLane1')?.value||0),lane2=Number($('#racerLane2')?.value||0);if(!racerPairEligible()){note('Choose two different racers.');return}const id=corr++,traceId=diagnosticTraceId();diagnosticAction('SETUP',id,traceId);try{const r=await fetch('/request/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({correlationId:id,diagnosticTraceId:traceId,mode:P?.mode||'LAP_RACE',lapTarget:Number(P?.lapTarget??1),durationMinutes:Number(P?.durationMinutes||0),finishPolicy:fp(P?.finishBehaviour),proposalRevision:Number(P?.proposalRevision||0),lane1MugId:lane1,lane2MugId:lane2})});if(r.status!==202){note('P&P rejected the racer assignment.');return}await wait(id);racerSetupData=null;await poll('reconnect')}catch(_){note('Racer assignment could not be completed.')}}
 function mayEditRacers(){return connectionState==='SYNCHRONISED'&&C?.isMaster===true&&S?.lifecycle==='READY'}
 function syncRacerCreationControls(){
   const canEdit=mayEditRacers();
   const apply=$('#applyRacers'),field=$('#newMugName'),button=$('#createMug'),status=$('#mugCreateStatus');
-  if(apply)apply.disabled=!canEdit;
+  if(apply){
+    const first=$('#racerLane1'),second=$('#racerLane2');
+    for(const [lane,other] of [[first,second],[second,first]]){
+      if(!lane)continue;
+      lane.disabled=!canEdit||!other?.options;
+      for(const option of lane.options||[]){
+        if(!option.selected)option.disabled=option.value===other?.value||option.hasAttribute?.('data-unavailable')!==false;
+      }
+    }
+    apply.disabled=!canEdit||!racerPairEligible();
+  }
   if(field)field.disabled=!canEdit||racerCreationBusy;
   if(button){button.disabled=!canEdit||racerCreationBusy;button.textContent=racerCreationBusy?'Saving…':'Create named MUG'}
   if(status)status.textContent=racerCreateStatus;
@@ -197,7 +213,10 @@ async function createNamedMug(){
 function racerControls(){const canEdit=mayEditRacers(),a=(racerSetupData?.assignments||[]),lane1=a.find(x=>Number(x.lane)===1),lane2=a.find(x=>Number(x.lane)===2),selected1=Number(lane1?.mugId||P?.entries?.[0]?.mugId||0),selected2=Number(lane2?.mugId||P?.entries?.[1]?.mugId||0);if(!racerSetupData||racerSetupData.error)return '<p class="muted">Racer information is unavailable.</p>';const reconciliation=a.some(x=>x.reconciliationRequired);return `<div class="racer-selection">${reconciliation?'<p class="muted">A remembered racer is unavailable. Choose a replacement before starting.</p>':''}<div class="form"><label for="racerLane1">Lane 1 racer</label><select id="racerLane1" ${canEdit?'':'disabled'}>${racerOptions(selected1,selected2)}</select></div><div class="form"><label for="racerLane2">Lane 2 racer</label><select id="racerLane2" ${canEdit?'':'disabled'}>${racerOptions(selected2,selected1)}</select></div><button type="button" id="applyRacers" class="btn primary" ${canEdit?'':'disabled'}>Apply racers</button><div class="form"><label for="newMugName">New MUG name</label><input id="newMugName" maxlength="40" value="${racerEscape(racerNameDraft)}" ${canEdit&&!racerCreationBusy?'':'disabled'} placeholder="1–40 characters"></div><button type="button" id="createMug" class="btn" ${canEdit&&!racerCreationBusy?'':'disabled'}>Create named MUG</button><p id="mugCreateStatus" class="muted" role="status" aria-live="polite">${racerEscape(racerCreateStatus)}</p><p class="muted">MUG 1 and MUG 2 are built-in anonymous choices. Saved names and permanent IDs are controller-owned.</p></div>`}
 function bindRacerControls(){
   const apply=$('#applyRacers'),button=$('#createMug'),field=$('#newMugName');
-  if(apply)apply.onclick=submitRacerSelection;
+  if(apply){
+    apply.onclick=submitRacerSelection;
+    for(const lane of [$('#racerLane1'),$('#racerLane2')])if(lane)lane.onchange=syncRacerCreationControls;
+  }
   if(button)button.onclick=createNamedMug;
   if(field)field.oninput=()=>{racerNameDraft=field.value;racerCreateStatus='';syncRacerCreationControls()};
   syncRacerCreationControls();

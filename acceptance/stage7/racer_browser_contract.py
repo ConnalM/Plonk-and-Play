@@ -15,7 +15,7 @@ checks = {
     "Browser uses real proposal selections": "P?.entries?.[0]?.mugId" in EMBED and "proposalRevision" in INTERFACE,
     "Browser submits through the existing setup request": "fetch('/request/setup'" in EMBED and "racerAssignmentMask" in INTERFACE,
     "Browser gates edits on the controlling READY Race Director": "C?.isMaster===true&&S?.lifecycle==='READY'" in EMBED,
-    "Browser prevents duplicate lane selection": "lane1===lane2" in EMBED and "assigned to other lane" in EMBED,
+    "Browser prevents duplicate lane selection": "first.value!==second.value" in EMBED and "if(!racerPairEligible())" in EMBED and "assigned to other lane" in EMBED,
     "Browser creates named MUGs through controller authority": "fetch('/request/mug/create'" in EMBED and "mugCreateRoute" in INTERFACE and "createMug" in INTERFACE,
     "Browser renders actual saved MUG names": "racerEscape(r.name" in EMBED and "catalog->find" in INTERFACE,
     "Browser preserves unavailable remembered identities for reconciliation": "reconciliationRequired" in INTERFACE and "reconcile" in EMBED and "!remembered.selectable" in EMBED,

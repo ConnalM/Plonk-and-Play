@@ -47,6 +47,10 @@ async function mockedPage(browser, viewport, model) {
     if (request.method() === 'POST') {
       model.posts.push({ pathname, method: request.method() });
       if (pathname.startsWith('/request/')) model.writes.push({ pathname, method: request.method() });
+      if (pathname === '/request/setup' && model.trackEdit) {
+        model.assignment = request.postDataJSON();
+        return route.fulfill({status:202,body:'{}'});
+      }
       if (pathname === '/request/mug/create') {
         const submitted = JSON.parse(request.postData() || '{}');
         model.createBodies.push(submitted);
@@ -72,8 +76,15 @@ async function mockedPage(browser, viewport, model) {
       }
       return route.fulfill({ status: 204 });
     }
+    if (pathname === '/request-result' && model.trackAccepted) {
+      model.revision++;
+      model.track.assignments[1].device=model.assignment.lane2Device;
+      model.track.assignments[1].capability=model.assignment.lane2Capability;
+      return json({result:'ACCEPTED'});
+    }
+    if (pathname === '/request-result' && model.trackEdit) return json({result:'REJECTED',reason:'STORAGE_UNAVAILABLE'});
     if (pathname === '/state') return json(state());
-    if (pathname === '/proposal') return json(proposal(model.revision));
+    if (pathname === '/proposal') return json({...proposal(model.revision),...model.setup});
     if (pathname === '/context') return json(context(model));
     if (pathname === '/taster/preferences') return json(model.preferences || { lane1Label: 'LANE 1', lane2Label: 'LANE 2', lane1Graphic: 0, lane2Graphic: 1 });
     if (pathname === '/track/setup') {
@@ -174,12 +185,22 @@ async function assertSavedRacerCreation(browser) {
   const poll = () => page.evaluate(async () => { await window.poll('reconnect'); });
 
   await page.locator('#setupNav').click();
+  const lane1 = page.locator('#racerLane1'), lane2 = page.locator('#racerLane2');
+  const apply = page.locator('#applyRacers');
+  await lane2.waitFor();
+  assert.equal(await lane2.inputValue(), '77');
+  assert.ok(await apply.isDisabled(), 'unavailable remembered racer can be submitted');
+  await lane2.selectOption('1');
+  assert.ok(await apply.isEnabled());
+  assert.ok(await lane1.locator('option[value="1"]').isDisabled());
+  assert.equal(model.writes.length, 0);
   await field.fill(name);
   model.revision++;
   await poll();
   assert.equal(await field.inputValue(), name, 'proposal refresh discarded the typed Racer name');
   model.isMaster = false;
   await poll();
+  assert.ok(await lane1.isDisabled() && await lane2.isDisabled() && await apply.isDisabled());
   assert.equal(await create.isDisabled(), true, 'the spectator can create a Racer');
   assert.equal(await field.inputValue(), name, 'authority loss discarded the typed Racer name');
   assert.equal(model.createBodies.length, 0);
@@ -285,6 +306,57 @@ function assertNoUnexpectedErrors(errors, label) {
     assertNoUnexpectedErrors(delayedPage.errors, 'in-flight navigation browser exception');
     await delayedPage.page.close();
     await assertSavedRacerCreation(browser);
+    {
+      const endurance = {revision:9,posts:[],writes:[],trackRequests:0,racerRequests:0,useFirmwareHtml:true,
+        setup:{mode:'ENDURANCE',lapTarget:0,durationMinutes:5}};
+      const {page,errors}=await mockedPage(browser,{width:1024,height:768},endurance);
+      await page.click('#setupNav');
+      await page.selectOption('#racerLane2','1');
+      const sent=page.waitForRequest(req=>req.url().endsWith('/request/setup'));
+      await page.click('#applyRacers');
+      const body=(await sent).postDataJSON();
+      assert.deepEqual([body.mode,body.lapTarget,body.durationMinutes,body.lane1MugId,body.lane2MugId],
+        ['ENDURANCE',0,5,7,1]);
+      assert.equal('racerAssignmentMask' in body,false);
+      await page.evaluate(()=>{document.querySelector('#racerLane2').remove();syncRacerCreationControls()});
+      assert.ok(await page.isDisabled('#applyRacers'));
+      assertNoUnexpectedErrors(errors,'Endurance racer assignment');
+      await page.close();
+    }
+    const model = {revision:8,posts:[],writes:[],trackRequests:0,racerRequests:0,
+      trackEdit:true,useFirmwareHtml:true,track:fullTrack(10)};
+    model.track.detectors.push({...model.track.detectors[0],device:40,observedDevice:40});
+    const {page,errors}=await mockedPage(browser,{width:1024,height:768},model);
+    await page.click('#trackNav');
+    const second=page.locator('#trackLane1'),apply=page.locator('#applyTrack');
+    await second.waitFor();
+    assert.equal(await second.locator('option').count(),3);
+    assert.equal(await second.inputValue(),'');
+    assert.ok(await apply.isDisabled());
+    await second.selectOption('0');
+    assert.ok(await apply.isDisabled());
+    await second.selectOption('1');
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.equal(await second.inputValue(),'1');
+    assert.equal(model.writes.length,0);
+    await apply.click();
+    await page.getByText(/STORAGE_UNAVAILABLE/).waitFor();
+    assert.equal(model.writes.length,1);
+    const a=model.assignment;
+    assert.deepEqual([a.lane1Device,a.lane1Capability,a.lane2Device,a.lane2Capability,a.proposalRevision],[10,8,40,8,8]);
+    assert.equal(await second.inputValue(),'');
+    model.trackAccepted=true;
+    await second.selectOption('1');
+    await apply.click();
+    await page.getByText(/Controller accepted detector assignments/).waitFor();
+    assert.equal(await second.inputValue(),'1');
+    assert.ok(await apply.isDisabled());
+    assert.equal(model.writes.length,2);
+    model.isMaster=false;
+    await page.evaluate(()=>window.poll('reconnect'));
+    assert.equal(await apply.count(),0);
+    assertNoUnexpectedErrors(errors,'Track assignment');
+    await page.close();
   } finally {
     await browser.close();
   }

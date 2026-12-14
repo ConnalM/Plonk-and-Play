@@ -12,6 +12,10 @@ on:
       - firmware/include/pp/persistent_storage.h
       - firmware/include/pp/browser_interface.h
       - firmware/browser/normal_browser.html
+      - firmware/browser/embed_normal.py
+      - acceptance/stage14c/browser_normal_poll_runtime.js
+      - acceptance/stage14c/browser_setup_sync_runtime.js
+      - acceptance/stage14c/browser_sse_liveness_runtime.js
       - firmware/include/pp/normal_browser_page.inc
       - acceptance/stage14c/browser_step_b2_chromium.cjs
       - acceptance/stage14c/browser_nonofficial_results_test.cjs
@@ -32,6 +36,11 @@ jobs:
         run: |
           npm install --no-save playwright@1.51.0
           npx playwright install --with-deps chromium
+      - name: Check polling, setup synchronisation and SSE liveness
+        run: |
+          node acceptance/stage14c/browser_normal_poll_runtime.js
+          node acceptance/stage14c/browser_setup_sync_runtime.js
+          node acceptance/stage14c/browser_sse_liveness_runtime.js
       - name: Check Endurance setup and non-official results
         run: node acceptance/stage14c/browser_nonofficial_results_test.cjs
       - name: Run Browser V21 evidence

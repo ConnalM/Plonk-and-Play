@@ -20,7 +20,7 @@ public:
   uint32_t reclaimCalls = 0;
   bool available() const override { return true; }
   bool read(unsigned slot, uint8_t* data, size_t size) override {
-    if (slot >= SlotCount || !present[slot] || size != sizeof(bytes[slot])) return false;
+    if (slot >= SlotCount || !present[slot] || size != lengths[slot]) return false;
     std::memcpy(data, bytes[slot], size);
     if (slot == pp::Memory::StagingSlot && failStagingRead) {
       data[0] ^= 0xff;
@@ -30,9 +30,9 @@ public:
   }
   bool write(unsigned slot, const uint8_t* data, size_t size) override {
     if (slot == pp::Memory::StagingSlot && failStagingWrite) return false;
-    if (slot >= SlotCount || size != sizeof(bytes[slot])) return false;
+    if (slot >= SlotCount || size > sizeof(bytes[slot])) return false;
     ++writeCalls;
-    std::memcpy(bytes[slot], data, size); present[slot] = true; return true;
+    std::memcpy(bytes[slot], data, size); lengths[slot] = size; present[slot] = true; return true;
   }
   bool writeMetadata(unsigned slot, const uint8_t* data, size_t size) override {
     if (failPublication) return false;
@@ -45,12 +45,12 @@ public:
     return true;
   }
   void seed(unsigned slot, const uint8_t* data, size_t size) {
-    if (slot >= SlotCount || size != sizeof(bytes[slot])) return;
-    std::memcpy(bytes[slot], data, size); present[slot] = true;
+    if (slot >= SlotCount || size > sizeof(bytes[slot])) return;
+    std::memcpy(bytes[slot], data, size); lengths[slot] = size; present[slot] = true;
   }
   void seedOldRecord(uint32_t generation, uint16_t lanes, uint32_t laps,
                     uint32_t optionalFeatures, bool sound, bool power, uint8_t mode) {
-    uint8_t record[pp::Memory::RecordSize]{};
+    uint8_t record[pp::Memory::LegacyRecordSize]{};
     put(record, 0x31505043u);
     put(record + 4, generation);
     put(record + 8, lanes);
@@ -64,6 +64,7 @@ public:
   }
 private:
   static constexpr unsigned SlotCount = 6;
+  size_t lengths[SlotCount]{};
   bool present[SlotCount]{};
   uint8_t bytes[SlotCount][pp::Memory::RecordSize]{};
   static void put(uint8_t* p, uint32_t value) {
