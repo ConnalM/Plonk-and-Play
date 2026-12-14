@@ -624,3 +624,50 @@ No protected partition exists on either recorded layout. The preceding
 migration proposal, physical eligibility and rollback checks remain open.
 No HMAC provisioning, storage migration, authentication or radio trial
 was performed. Keep pairing disabled and retain multi-Core choice for release.
+
+### S5 dedicated storage integration
+
+[14 December assignment](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7695312543).
+Source `ec360861316a7c230b4036e9afabbdf71f84d32b` supersedes the earlier
+port-only startup check. Both roles link the existing S3g2i owner and S3g2b
+store. The local boot source supplies no approval, root or port. The gate
+returns before SDK access and the owner stays cold. Live entropy and poll
+approval remain denied. Core continues independently. These are link-only
+images and cannot establish a customer connection.
+
+For an approved boot the gate requires trusted commissioning, exclusive
+ownership, qualification, idle state, dedicated port and a verified device
+root. It checks default NVS readiness, a separate pp_pair NVS partition
+and absence of a prior mount or registered scheme. One boot-lifetime
+provider registers the SDK HMAC scheme and calls only its configuration
+reader. A missing root or read error stops startup. Temporary configuration
+is wiped even on failure. The store rechecks for a prior mount immediately
+before secure initialization. This requires exclusive ownership throughout,
+since checking mount state cannot prevent a concurrent opener. No retry,
+generation, erase or default-store fallback is provided by this adapter.
+SDK registration retains a generation callback in the binary. The S5 path
+never invokes it. Never enable global NVS encryption.
+
+| Role | App bytes | Static RAM | App SHA-256 / ELF SHA-256 |
+|---|---:|---:|---|
+| Core | 1,422,368 | 116,756 | `e8a7650b2fcbdd4d1eca063a5c4216fa67bc1b57f34ae98a5309a3cd6986afbc` / `76511fcfb490c1b5d5fe4078c0df2cd40ba0f72811829646b23d123bebc1b128` |
+| Taster | 993,936 | 51,068 | `e40b960052ce165999a6458c78f725b5614de950cda98c949179371baafbf67f` / `aa1d22313f1af149f7bf9d0e4dafa01a998174179085e8f8f3287e2c2acbeb23` |
+
+Rebuild from firmware with `pio run -c s5.ini -e s5-core -e s5-taster`.
+Both ELFs contain the HMAC registration, read and secure mount functions.
+Disassembly shows ordinary nvs_flash_init_partition on default startup.
+The generated table remains `bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce`,
+default nvs first at 0x9000, both 0x640000 app slots unchanged, no pp_pair.
+S5 remote gate, S3g2b pairing, S3g2i preference and S4 composition tests
+passed. Cloud SDK doubles exercised successful dedicated mount, missing
+default/partition/root, existing provider, prior and late mounts, failed
+secure initialization and denied retries. They establish call behaviour only.
+
+Before activation address Arduino's pre-setup recovery erase risk described
+above, verify existing settings and per-board backups, qualify migration
+and rollback, hardware root protection, resource margins, entropy and
+exclusive ownership. Retain the previous Core 72fe62a8 and auxiliary
+F6A415CF recovery identities pending local file and live checks. App-only
+rollback cannot restore a changed layout. No physical preservation, root
+provisioning, authenticated pairing, automatic discovery or radio acceptance
+is claimed. Multi-Core choice remains required for release.
