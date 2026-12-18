@@ -47,22 +47,31 @@ PP_WIRE_ENUM(SessionMode::Drag,DisplayMode::Drag);
 #undef PP_WIRE_ENUM
 static_assert(TasterPresentationPreferences::LabelBytes+1==LabelSize,"update explicit label mapping");
 
+enum class ProjectionReject : uint8_t {
+  None=0, Bounds=1, ProposalRevision=2, Lifecycle=3,
+  Label=4, Preferences=5, Display=6
+};
+
 inline bool projectDisplay(const TasterSnapshot& sample,
                            const TasterPresentationPreferences* preferences,
                            uint64_t preferencesRevision,
                            const Context& context, uint64_t coreTimeUs,
-                           DisplaySnapshot& out) {
+                           DisplaySnapshot& out, ProjectionReject* rejection=nullptr) {
+  if (rejection) *rejection=ProjectionReject::None;
   const auto& n=sample.state;
   const auto& p=sample.proposal;
   if(n.entryCount>2 || n.entryCount>PP_MAX_ENTRIES || p.activeLanes>2 ||
      sample.proposalRevision!=n.proposalRevision ||
-     sample.proposalRevision!=context.proposalRevision) return false;
+     sample.proposalRevision!=context.proposalRevision) {
+    if (rejection) *rejection = (sample.proposalRevision!=n.proposalRevision || sample.proposalRevision!=context.proposalRevision) ? ProjectionReject::ProposalRevision : ProjectionReject::Bounds;
+    return false;
+  }
   DisplaySnapshot s{};
   s.session=context.session; s.authorityGeneration=context.authorityGeneration;
   s.lifecycleRevision=context.lifecycleRevision; s.raceId=context.raceId;
   s.proposalRevision=context.proposalRevision; s.coreTimeUs=coreTimeUs;
   s.lifecycle=static_cast<DisplayLifecycle>(n.lifecycle);
-  if(gateLifecycle(s.lifecycle)!=context.lifecycle) return false;
+  if(gateLifecycle(s.lifecycle)!=context.lifecycle) { if (rejection) *rejection=ProjectionReject::Lifecycle; return false; }
   s.tasterAllowed=context.tasterAllowed;
   s.activeMode=static_cast<DisplayMode>(n.sessionMode);
   s.proposalMode=static_cast<DisplayMode>(p.mode);
@@ -101,14 +110,14 @@ inline bool projectDisplay(const TasterSnapshot& sample,
     const char* names[]={preferences->lane1Label,preferences->lane2Label};
     for(size_t i=0;i<2;++i) {
       const auto* end=static_cast<const char*>(std::memchr(names[i],0,LabelSize));
-      if(!end) return false;
+      if(!end) { if (rejection) *rejection=ProjectionReject::Label; return false; }
       std::memcpy(s.labels[i].data(),names[i],static_cast<size_t>(end-names[i]));
     }
     s.graphics[0]=static_cast<Graphic>(preferences->lane1Graphic);
     s.graphics[1]=static_cast<Graphic>(preferences->lane2Graphic);
     s.preferencesRevision=preferencesRevision;
     s.flags|=PreferencesPresent;
-  } else if(preferencesRevision) return false;
+  } else if(preferencesRevision) { if (rejection) *rejection=ProjectionReject::Preferences; return false; }
   for(size_t i=0;i<s.entryCount;++i) {
     const auto& a=n.entries[i]; auto& b=s.lanes[i];
     b.lane=a.lane; b.gap=static_cast<Gap>(a.gapKind);
@@ -121,7 +130,7 @@ inline bool projectDisplay(const TasterSnapshot& sample,
     b.lastLapUs=a.lastLapTime; b.bestLapUs=a.bestLapTime;
     b.finishUs=a.finishDuration; b.overtimeUs=a.overtimeOffset; b.gapUs=a.gapTime;
   }
-  if(!validDisplay(s)) return false;
+  if(!validDisplay(s)) { if (rejection) *rejection=ProjectionReject::Display; return false; }
   out=s; return true;
 }
 
