@@ -220,6 +220,9 @@ class CoreRuntime {
   direct::Server display_;
   bool displayReady_ = false;
   uint64_t displayBoot_ = 0;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  uint64_t displayDiagAt_ = 0;
+#endif
   void serviceDisplay() {
     if (!displayReady_ || !direct::sr::Budget{CONFIG_LWIP_MAX_SOCKETS,10}.permits()) return;
     auto net = direct::network(true);
@@ -234,9 +237,31 @@ class CoreRuntime {
       context.session = session;
       context.tasterAllowed = false;
       const auto prefs = presentationPreferences_.committed();
-      return pp::taster_link::wire::projectDisplay(sample,prefs.loaded?&prefs.value:nullptr,
-          prefs.loaded?prefs.revision:0,context,now,out);
+      pp::taster_link::wire::ProjectionReject rejection{};
+      const bool ok=pp::taster_link::wire::projectDisplay(sample,prefs.loaded?&prefs.value:nullptr,
+          prefs.loaded?prefs.revision:0,context,now,out,&rejection);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      if (!ok) display_.noteProjectionReject(static_cast<uint8_t>(rejection));
+#endif
+      return ok;
     });
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    const auto now=pp::systemTime();
+    if (now>=displayDiagAt_) {
+      const auto d=display_.takeDiagnostics();
+      if (d.incompleteRequest || d.responseTimeout || d.peerClosed || d.peerError ||
+          d.protocolReject || d.sessionMismatch || d.sampleReject || d.tasterDenied || d.responseSent)
+        Serial.printf("[AUXDIAG] req_incomplete=%lu response_timeout=%lu peer_closed=%lu peer_error=%lu protocol=%lu session=%lu sample=%lu taster_denied=%lu response_sent=%lu proj=%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\n",
+          (unsigned long)d.incompleteRequest,(unsigned long)d.responseTimeout,(unsigned long)d.peerClosed,
+          (unsigned long)d.peerError,(unsigned long)d.protocolReject,(unsigned long)d.sessionMismatch,
+          (unsigned long)d.sampleReject,(unsigned long)d.tasterDenied,(unsigned long)d.responseSent,
+          (unsigned long)d.projectionReject[0],(unsigned long)d.projectionReject[1],
+          (unsigned long)d.projectionReject[2],(unsigned long)d.projectionReject[3],
+          (unsigned long)d.projectionReject[4],(unsigned long)d.projectionReject[5],
+          (unsigned long)d.projectionReject[6],(unsigned long)d.projectionReject[7]);
+      displayDiagAt_=now+5000000;
+    }
+#endif
   }
 #endif
   void tick() {

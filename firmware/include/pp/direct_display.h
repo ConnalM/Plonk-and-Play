@@ -35,6 +35,7 @@ constexpr size_t Header = 28;
 struct Frame {
   std::array<uint8_t,Header + wire::DisplayPayloadSize> bytes{};
   size_t used = 0;
+  enum class IoResult : uint8_t { None, Progress, WouldBlock, Closed, Error } io=IoResult::None;
   void header(uint64_t seq, Session s) {
     auto* p=bytes.data();
     wire::displayPut(p,0x50504432,4);
@@ -58,11 +59,27 @@ struct Frame {
 #endif
     const auto n=writing ? ::send(fd,p,size-used,flags) :
                            ::recv(fd,p,size-used,MSG_DONTWAIT);
-    if (n<=0) return n<0 && sr::wouldBlock(errno);
+    if (n<=0) {
+      io=n<0 && sr::wouldBlock(errno) ? IoResult::WouldBlock :
+         (n==0 ? IoResult::Closed : IoResult::Error);
+      return io==IoResult::WouldBlock;
+    }
+    io=IoResult::Progress;
     used+=size_t(n);
     return true;
   }
 };
+
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+struct AuxDiagnostics {
+  uint32_t incompleteRequest=0, responseTimeout=0, peerClosed=0, peerError=0;
+  uint32_t protocolReject=0, sessionMismatch=0, sampleReject=0, tasterDenied=0;
+  uint32_t responseSent=0, clientConnectTimeout=0, clientResponseTimeout=0, clientSendClosed=0;
+  uint32_t clientSendError=0, clientReceiveClosed=0, clientReceiveError=0;
+  uint32_t clientDecodeReject=0, clientResponseReceived=0, staleRecovery=0;
+  uint32_t projectionReject[8]{};
+};
+#endif
 
 class Server {
   int listener=-1, peer=-1;
@@ -71,8 +88,18 @@ class Server {
   uint64_t seq=0, until=0, retry=0, acceptAt=0;
   bool sending=false;
   Frame frame{};
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  AuxDiagnostics diag{};
+#endif
  public:
   ~Server(){ stop(); }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  const AuxDiagnostics& diagnostics() const { return diag; }
+  AuxDiagnostics takeDiagnostics() { const auto copy=diag; diag={}; return copy; }
+  void noteProjectionReject(uint8_t reason) {
+    if (reason<sizeof(diag.projectionReject)/sizeof(diag.projectionReject[0])) ++diag.projectionReject[reason];
+  }
+#endif
   void stop(){ sr::closeFd(peer); sr::closeFd(listener); }
   template<class Sample>
   void poll(sr::Network n, uint64_t now, uint64_t epoch, Sample sample) {
@@ -91,7 +118,12 @@ class Server {
         stop(); return;
       }
     }
-    if (peer>=0 && now>=until) sr::closeFd(peer);
+    if (peer>=0 && now>=until) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      if (sending) ++diag.responseTimeout; else ++diag.incompleteRequest;
+#endif
+      sr::closeFd(peer);
+    }
     if (now>=acceptAt) {
       acceptAt=now+100000;
       int fd=::accept(listener,nullptr,nullptr);
@@ -106,7 +138,13 @@ class Server {
     }
     if (peer<0) return;
     const size_t size=sending?frame.bytes.size():Header;
-    if (!frame.step(peer,sending,size)) { sr::closeFd(peer); return; }
+    if (!frame.step(peer,sending,size)) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      if (frame.io==Frame::IoResult::Closed) ++diag.peerClosed;
+      else if (frame.io==Frame::IoResult::Error) ++diag.peerError;
+#endif
+      sr::closeFd(peer); return;
+    }
     if (frame.used!=size) return;
     frame.used=0;
     if (sending) {
@@ -116,13 +154,35 @@ class Server {
     }
     Session req{};
     wire::DisplaySnapshot snapshot{};
-    if (!frame.parse(seq,req) || !(req==(seq==1?Session{}:session)) ||
-        !sample(session,now,snapshot) || snapshot.tasterAllowed ||
-        !(snapshot.session==session) ||
+    if (!frame.parse(seq,req)) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      ++diag.protocolReject;
+#endif
+      sr::closeFd(peer); return;
+    }
+    if (!(req==(seq==1?Session{}:session))) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      ++diag.sessionMismatch;
+#endif
+      sr::closeFd(peer); return;
+    }
+    if (!sample(session,now,snapshot)) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      ++diag.sampleReject;
+#endif
+      sr::closeFd(peer); return;
+    }
+    if (snapshot.tasterAllowed || !(snapshot.session==session) ||
         !wire::encodeDisplay(snapshot,frame.bytes.data()+Header,wire::DisplayPayloadSize)) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      if (snapshot.tasterAllowed) ++diag.tasterDenied; else ++diag.protocolReject;
+#endif
       sr::closeFd(peer); return;
     }
     frame.header(seq,session); sending=true; until=now+Deadline;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    ++diag.responseSent;
+#endif
   }
 };
 
@@ -134,8 +194,16 @@ class Client {
   uint64_t seq=1, since=0, received=0, next=0, retry=0, rtt=0;
   enum Phase { Connecting, Ready, Sending, Receiving } phase=Connecting;
   health::View current{};
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  AuxDiagnostics diag{};
+#endif
  public:
   ~Client(){ stop(); }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  const AuxDiagnostics& diagnostics() const { return diag; }
+  AuxDiagnostics takeDiagnostics() { const auto copy=diag; diag={}; return copy; }
+  void noteStaleRecovery() { ++diag.staleRecovery; }
+#endif
   void stop(){
     sr::closeFd(fd); session={}; current={}; seq=1; frame.used=0;
   }
@@ -178,7 +246,12 @@ class Client {
       phase=rc?Connecting:Ready; since=next=now;
     }
     if (phase==Connecting) {
-      if (now-since>=2000000) { stop(); return; }
+      if (now-since>=2000000) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+        ++diag.clientConnectTimeout;
+#endif
+        stop(); return;
+      }
       fd_set set; FD_ZERO(&set); FD_SET(fd,&set); timeval timeout{};
       int result=::select(fd+1,nullptr,&set,nullptr,&timeout);
       if (!result) return;
@@ -190,13 +263,30 @@ class Client {
       if (now<next) return;
       frame.header(seq,session); since=now; phase=Sending;
     }
-    if (now-since>=Deadline) { stop(); return; }
+    if (now-since>=Deadline) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      ++diag.clientResponseTimeout;
+#endif
+      stop(); return;
+    }
     if (phase==Sending) {
-      if (!frame.step(fd,true,Header)) { stop(); return; }
+      if (!frame.step(fd,true,Header)) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+        if (frame.io==Frame::IoResult::Closed) ++diag.clientSendClosed;
+        else if (frame.io==Frame::IoResult::Error) ++diag.clientSendError;
+#endif
+        stop(); return;
+      }
       if (frame.used==Header) { frame.used=0; phase=Receiving; }
       return;
     }
-    if (!frame.step(fd,false,frame.bytes.size())) { stop(); return; }
+    if (!frame.step(fd,false,frame.bytes.size())) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      if (frame.io==Frame::IoResult::Closed) ++diag.clientReceiveClosed;
+      else if (frame.io==Frame::IoResult::Error) ++diag.clientReceiveError;
+#endif
+      stop(); return;
+    }
     if (frame.used!=frame.bytes.size()) return;
     Session incoming{};
     wire::DisplaySnapshot s{};
@@ -205,10 +295,16 @@ class Client {
         !wire::decodeDisplay(incoming,frame.bytes.data()+Header,wire::DisplayPayloadSize,s) ||
         s.tasterAllowed || s.coreTimeUs>UINT64_MAX-1000000 ||
         (current.hasSnapshot && s.coreTimeUs<=current.snapshot.coreTimeUs) || !++seq) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      ++diag.clientDecodeReject;
+#endif
       stop(); return;
     }
     current.snapshot=s; current.hasSnapshot=true; current.state=health::State::Fresh;
     session=incoming; received=now; rtt=now-since; next=now+80000; phase=Ready;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    ++diag.clientResponseReceived;
+#endif
   }
 };
 }

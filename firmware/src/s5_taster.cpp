@@ -46,9 +46,26 @@ Stage stage=Stage::Halt;
 uint64_t until=0;
 bool touchReady=false, repaint=true;
 int pending=-1;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+uint64_t diagAt=0;
+void flushDiagnostics(uint64_t now) {
+  if (now<diagAt) return;
+  const auto d=displayClient.takeDiagnostics();
+  if (d.clientConnectTimeout || d.clientResponseTimeout || d.clientSendClosed || d.clientSendError || d.clientReceiveClosed ||
+      d.clientReceiveError || d.clientDecodeReject || d.clientResponseReceived || d.staleRecovery)
+    Serial.printf("[AUXDIAG] connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
+      (unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
+      (unsigned long)d.clientReceiveClosed,(unsigned long)d.clientReceiveError,(unsigned long)d.clientDecodeReject,
+      (unsigned long)d.clientResponseReceived,(unsigned long)d.staleRecovery);
+  diagAt=now+5000000;
+}
+#endif
 
 void waitForScan(uint64_t now, const char* reason) {
   displayClient.stop();
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  if (!strcmp(reason,"Link stale")) displayClient.noteStaleRecovery();
+#endif
   WiFi.disconnect(false,false);
   stage=Stage::Wait;
   until=now+2000000;
@@ -147,6 +164,9 @@ void service(uint64_t now) {
 }
 
 void setup() {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  Serial.begin(115200);
+#endif
   if (!panel.begin()) return;
   panel.showRemote("P&P auxiliary","Core unavailable","","");
   if (!locator(saved,false)) {
@@ -165,5 +185,12 @@ void setup() {
   if (!direct::watch(false) || !WiFi.mode(WIFI_STA)) return;
   waitForScan(pp::systemTime(),"Searching for Core");
 }
-void loop() { service(pp::systemTime()); delay(10); }
+void loop() {
+  const auto now=pp::systemTime();
+  service(now);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  flushDiagnostics(now);
+#endif
+  delay(10);
+}
 #endif
