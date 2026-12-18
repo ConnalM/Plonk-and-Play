@@ -153,6 +153,18 @@ void service(uint64_t now) {
     stage=Stage::Live;
     repaint=true;
   }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  if (now>=diagAt) {
+    const auto d=displayClient.takeDiagnostics();
+    if (d.clientConnectTimeout || d.clientResponseTimeout || d.clientSendClosed || d.clientSendError || d.clientReceiveClosed ||
+        d.clientReceiveError || d.clientDecodeReject || d.clientResponseReceived || d.staleRecovery)
+      Serial.printf("[AUXDIAG] connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
+        (unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
+        (unsigned long)d.clientReceiveClosed,(unsigned long)d.clientReceiveError,(unsigned long)d.clientDecodeReject,
+        (unsigned long)d.clientResponseReceived,(unsigned long)d.staleRecovery);
+    diagAt=now+5000000;
+  }
+#endif
   const auto card=remoteCard(view);
   static RacingCard previous{};
   if (repaint || strcmp(card.title,previous.title) || strcmp(card.status,previous.status) ||
