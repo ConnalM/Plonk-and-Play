@@ -48,6 +48,24 @@ bool touchReady=false, repaint=true;
 int pending=-1;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
 uint64_t diagAt=0;
+void printLocator(const char* name,const Id& id) {
+  Serial.printf("%s=%02X:%02X:%02X:%02X:%02X:%02X",name,id[0],id[1],id[2],id[3],id[4],id[5]);
+}
+void reportScanStart(int result) {
+  Serial.printf("[AUXSCAN] phase=start result=%d hidden=0 ssid=%s ",result,ssid);
+  printLocator("saved",saved);
+  Serial.println();
+}
+void reportScanComplete(int rows,bool complete,uint32_t ssidMatches,uint32_t openMatches,
+                        uint32_t invalidBssids,const Choices& result,bool savedMatch,
+                        const char* reason) {
+  Serial.printf("[AUXSCAN] phase=complete rows=%d complete=%u ssid_matches=%lu open_matches=%lu invalid_bssid=%lu candidates=%u saved_present=%u saved_match=%u reason=%s ",
+    rows,complete?1u:0u,(unsigned long)ssidMatches,(unsigned long)openMatches,
+    (unsigned long)invalidBssids,(unsigned)result.count,saved!=Id{}?1u:0u,savedMatch?1u:0u,reason);
+  printLocator("saved",saved);
+  if (result.count) { Serial.print(" candidates="); for (size_t i=0;i<result.count;++i) { if(i) Serial.print(","); Serial.printf("c%u",(unsigned)i); printLocator("",result.ids[i]); } }
+  Serial.println();
+}
 void flushDiagnostics(uint64_t now) {
   if (now<diagAt) return;
   const auto d=displayClient.takeDiagnostics();
@@ -81,7 +99,13 @@ void join(Id id,uint64_t now) {
 void discover(uint64_t now) {
   if (stage==Stage::Wait) {
     if (now<until) return;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    const int scanResult=WiFi.scanNetworks(true,false);
+    reportScanStart(scanResult);
+    if (scanResult!=WIFI_SCAN_RUNNING)
+#else
     if (WiFi.scanNetworks(true,false)!=WIFI_SCAN_RUNNING)
+#endif
       return waitForScan(now,"Scan unavailable");
     stage=Stage::Scan;
     until=now+15000000;
@@ -108,14 +132,36 @@ void discover(uint64_t now) {
   if (rows==WIFI_SCAN_RUNNING) esp_wifi_scan_stop();
   choices={};
   choices.incomplete=rows<0 || rows>64;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  uint32_t ssidMatches=0, openMatches=0, invalidBssids=0;
+  for (int i=0;i<rows && !choices.incomplete;++i) {
+    if (WiFi.SSID(i)!=ssid) continue;
+    ++ssidMatches;
+    if (WiFi.encryptionType(i)!=WIFI_AUTH_OPEN) continue;
+    ++openMatches;
+    Id id{};
+    if (auto* b=WiFi.BSSID(i)) memcpy(id.data(),b,id.size());
+    if (!validId(id)) ++invalidBssids;
+    choices.add(id);
+  }
+#else
   for (int i=0;i<rows && !choices.incomplete;++i) {
     if (WiFi.SSID(i)!=ssid || WiFi.encryptionType(i)!=WIFI_AUTH_OPEN) continue;
     Id id{};
     if (auto* b=WiFi.BSSID(i)) memcpy(id.data(),b,id.size());
     choices.add(id);
   }
+#endif
   WiFi.scanDelete();
   const auto id=choices.automatic(saved);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  const bool savedMatch=validId(id) && saved!=Id{} && id==saved;
+  const char* reason=validId(id) ? (saved!=Id{} ? "saved_match" : "single_candidate") :
+    (rows<0 || rows>64) ? "scan_incomplete" :
+    !ssidMatches ? "ssid_not_found" : !openMatches ? "auth_rejected" :
+    !choices.count ? "no_valid_bssid" : saved!=Id{} ? "saved_bssid_not_found" : "multiple_candidates";
+  reportScanComplete(rows,rows>=0 && rows<=64,ssidMatches,openMatches,invalidBssids,choices,savedMatch,reason);
+#endif
   if (validId(id)) return join(id,now);
   if (saved!=Id{}) return waitForScan(now,"Saved Core unavailable");
   if (choices.incomplete || !choices.count) return waitForScan(now,"Searching for Core");
