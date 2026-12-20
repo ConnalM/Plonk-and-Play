@@ -86,7 +86,7 @@ The architecture must not assume that today's known sensors, outputs, race modes
 
 **Owner decision, 14 December 2026 — proportionate Core/Taster connection:** [decision record](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209). Bespoke cryptographic authentication, encrypted credential exchange, dedicated encrypted pairing storage, HMAC provisioning and eFuse programming are superseded as V1 requirements for this link. Reliable selection and remembered identity are not cryptographic authentication and must not be represented as such. Retain ordinary network protections where applicable, existing Browser authority, update authentication, data integrity, bounded message validation and execution fences. No physical partition or irreversible security changes. This supersedes conflicting S3/S4/S5 technical specifications and acceptance criteria only for bespoke accessory-link security.
 
-**Customer connection experience — owner approved, 24 November 2026; security supersession 14 December:** [original UX decision](https://github.com/ConnalM/Plonk-and-Play/issues/14#issuecomment-7143384071). Taster automatically discovers and connects directly to Core when exactly one eligible Core is available; when several are available, offers a choice and remembers the selected Core for subsequent connections. No security-code entry, passwords, dedicated pairing button, extra hardware, computer, router or internet required for ordinary customer connection. Do not silently displace a live admitted Taster or connect to the wrong remembered Core. Initial discovery does not establish cryptographic identity. Use the simplest reliable connection and replacement path consistent with these requirements and the 14 December decision. No implementation or physical acceptance implied.
+**Customer connection experience — owner approved, 24 November 2026; security supersession 14 December:** [original UX decision](https://github.com/ConnalM/Plonk-and-Play/issues/14#issuecomment-7143384071). Taster automatically discovers and connects directly to Core when exactly one eligible Core is available; when several are available, offers a choice and remembers the selected Core for subsequent connections. No security-code entry, passwords, dedicated pairing button, extra hardware, computer, router or internet required for ordinary customer connection. Do not silently displace a live admitted Taster or connect to the wrong remembered Core. Initial discovery does not establish cryptographic identity. Use the simplest reliable connection and replacement path consistent with these requirements and the 14 December decision. A Core AP BSSID (including the current engineering `pp-display/core` locator) is a temporary radio locator only, not the transport-independent logical device identity required by [System Requirements §10](SYSTEM_REQUIREMENTS.md#10-wired-and-wireless-communication) and [Design Constitution §3](DESIGN_CONSTITUTION.md#3-discover-dont-configure); the customer replacement path remains open in the [Master Project Plan](MASTER_PROJECT_PLAN.md#approved-core--optional-wireless-taster-delivery-sequence-24-november-2026-revised-14-december), with no new cryptography or implementation implied. No implementation or physical acceptance implied.
 
 **Failure and recovery:** connection failure disables Taster commands, cancels pending gestures/requests, labels displayed stale information and does not generate stale GO or invent a race outcome. Core continues its authoritative race and storage policy independently; no automatic pause, start, abandonment or change of official eligibility solely because the accessory disconnects. Reconnect obtains a fresh snapshot and requires a new deliberate command; no automatic replay. Display clock synchronisation is for presentation only, never authoritative detector timing. No unapproved change to fixed READY, start, pause, finish or Race Again behaviour. Confirm acceptable visible responsiveness on actual devices; no submillisecond wireless performance requirement.
 
@@ -1433,17 +1433,43 @@ proof of source. The resulting record policy is immutable for the session.
 
 The Race Engine uses that frozen policy at its existing persistence gates:
 
-- standalone Taster sessions seal and present their results in memory but do
-  not append official History or update PB/Track Record data;
-- SMUG-controlled Lap Race and Endurance sessions retain the normal official
-  History, PB and Track Record behaviour;
-- development simulation remains non-official and remains distinct from a
-  real standalone Taster race.
+- standalone Taster sessions (LAPS and ENDURANCE only) seal and present their
+  results in memory but remain non-official and must not append official History
+  or update PB/Track Record data (standalone Taster does not admit Timed Stage
+  or Drag);
+- SMUG-controlled physical-detector **Lap Race** and **Endurance** sessions retain
+  the normal official History, MUG PB and Track Record behaviour;
+- SMUG-controlled **Timed Stage** and **basic single-lane two-sensor Drag**
+  (promoted to required V1 modes by owner decision of 21 November 2026 under
+  [Master Project Plan Gate D](MASTER_PROJECT_PLAN.md#wp9--v1-optional-expansion-decision))
+  are eligible for official History and mode-applicable persistent records
+  **only after** their implementation, physical-detector, settlement, storage
+  and physical qualification gates are approved and closed (see
+  [V1 promoted modes / WP2 / WP8-05](MASTER_PROJECT_PLAN.md#51a-owner-promoted-v1-race-modes--21-november-2026)
+  and [persistent storage acceptance](ACCEPTANCE_TESTS_PERSISTENT_STORAGE_FOUNDATION.md)).
+  While Timed Stage and basic Drag remain simulated-only in firmware, every
+  Timed Stage and Drag session remains classified as development simulation and
+  is non-official (excluded from official History, PBs and Track Records), with
+  no customer enablement;
+- development simulation remains non-official across all modes and remains
+  distinct from a real standalone Taster race (see
+  [Demo-session integrity](#product-facilities-spec--94-demo-session-integrity)).
+
+Mode-specific PB and Track Record rules remain distinct and are never invented or
+cross-applied: valid completed laps in eligible official Lap Race and Endurance
+sessions update MUG PB and Track Record at lap completion
+([Lap Race PBs and Track Records](#stage-13-design--pbs-and-track-records);
+[Endurance results, History and records](#stage-14c-design--results-history-and-records);
+[Stage 14C acceptance](ACCEPTANCE_TESTS_STAGE_14C.md)); Open Practice remains
+non-official; Timed Stage and basic Drag follow only their own approved
+mode-specific persistence rules and must not mutate circuit lap PB/Track
+Record stores or invent unapproved persistent Drag bests (Drag bests remain
+deferred in [Master Project Plan §5.1a](MASTER_PROJECT_PLAN.md#51a-owner-promoted-v1-race-modes--21-november-2026)).
 
 Control handover during an active session cannot change this policy or
 retroactively publish a previously non-official result.
 
-Trusted START ingress and controlling lease must be decided coherently from committed authority at acceptance, never from a client presentation label. Publish changed authority only after successful persistence. A new START after RACE AGAIN/RESTART RACE makes a fresh source decision; resume and in-session restart preserve the active definition. Configuration provenance is not session authority. Exclusion includes official History/sequence, PB/Track Record, official details, HistoryStored and any false pending/fault caused solely by deliberate non-official exclusion. Retain bounded live result/detail presentation and do not promote it on Browser reconstruction. See [acceptance requirements](STANDALONE_TASTER_RECORD_ELIGIBILITY_PLAN.md).
+Trusted START ingress and controlling lease must be decided coherently from committed authority at acceptance, never from a client presentation label. Publish changed authority only after successful persistence. A new START after RACE AGAIN/RESTART RACE makes a fresh source decision; resume and in-session restart preserve the active definition. Configuration provenance is not session authority. Exclusion includes official History/sequence, PB/Track Record, official details, HistoryStored and any false pending/fault caused solely by deliberate non-official exclusion. Retain bounded live result/detail presentation and do not promote it on Browser reconstruction. This reconciliation grants no customer enablement, firmware build or release acceptance beyond the existing [standalone/WP8-02 acceptance](STANDALONE_TASTER_RECORD_ELIGIBILITY_PLAN.md#accepted-wp8-02-physical-evidence--21-november-2026), [Stage 8](ACCEPTANCE_TESTS_STAGE_8.md), [Stage 13](ACCEPTANCE_TESTS_STAGE_13.md), [Stage 14C](ACCEPTANCE_TESTS_STAGE_14C.md) and [storage](ACCEPTANCE_TESTS_PERSISTENT_STORAGE_FOUNDATION.md) evidence.
 
 <a id="race-control-engine-design--5-time-and-event-ordering"></a>
 #### 5. Time and event ordering
