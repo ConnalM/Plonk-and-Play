@@ -2530,7 +2530,7 @@ Existing controller-restart rules remain authoritative: an interrupted active Pr
 <a id="stage-14b-design--explicit-exclusions"></a>
 #### Explicit exclusions
 
-Open Practice has no winner/rank/competitive finish, official History/records or local Integrated Display mode. Timed Practice and future features follow the Master Project Plan, not historical slice limits.
+Open Practice has no winner/rank/competitive finish, official History/records or standalone Integrated Display mode (the SMUG-controlled auxiliary display presents Open Practice as read-only information). Timed Practice and future features follow the Master Project Plan, not historical slice limits.
 
 <a id="stage-14b-design--compatibility-requirement"></a>
 #### Compatibility requirement
@@ -4542,8 +4542,7 @@ Taster provides exactly two locally selectable race types:
 - **LAPS** — local distance adjustments select 1 to 999 laps;
 - **ENDURANCE** — 1 to 999 minutes.
 
-These are the only Taster race modes. Open Practice and Timed Stage are not
-offered on the local touchscreen.
+These are the only standalone Taster race modes. Open Practice, Timed Stage and Drag are not offered for standalone setup or start on the local touchscreen (including after Browser disconnect; they remain Director-controlled, with read-only auxiliary presentation governed by [SMUG-controlled auxiliary Integrated Display](#pp-taster-spec--auxiliary-display) and [Home and mode selection](#presentation-design-spec--11-home-and-mode-selection)). Standalone setup/start controls apply to the future command-capable Taster; the current engineering read-only `PPD2` direct display rejects authority-enabled frames and exposes no local setup or start controls.
 
 On first/factory use, READY uses the [factory settings](#pp-taster-spec--factory-taster).
 

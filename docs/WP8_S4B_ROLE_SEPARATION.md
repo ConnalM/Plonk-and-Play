@@ -73,6 +73,7 @@ role-specific. No live service is replaced with a stub and no role is activated.
 `s4_production_role_guard.h` rejects a selected future production Core or
 Taster compilation when it carries any of the mandatory forbidden definitions:
 
+- `PP_CORE_ENGINEERING_SIMULATION`
 - `PP_PHASE8B_P1_TEST`
 - `PP_WP7_ACCEPTANCE_SIMULATION`
 - `PP_SIMULATED_RACING_TEST`
