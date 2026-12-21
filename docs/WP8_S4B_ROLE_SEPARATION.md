@@ -42,18 +42,20 @@ are not a claim that a runnable independent target exists:
 
 | Future role | Ordered startup boundary | Services exclusively required by that boundary |
 | --- | --- | --- |
-| Core | configuration → committed persistent ownership → sporting authority → Browser/remote control → customer-update authority | committed preferences, SD/history/records, detector input, Race Control/Engine/timing, SMUGLAND HTTP/SSE, customer update, protected pairing store and Taster-link listener |
-| Taster | configuration → local pairing/locator ownership → gated remote client → local presentation → touch-gated interaction | local presentation preferences, protected pairing/locator material, Taster-link client, display, GT911 touch and gated remote interaction |
+| Core | configuration → committed persistent ownership → sporting authority → Browser/remote control → customer-update authority | committed preferences, SD/history/records, detector input, Race Control/Engine/timing, SMUGLAND HTTP/SSE, customer update, Taster-link listener (`protected pairing store` superseded 14 Dec) |
+| Taster | configuration → local locator ownership (`protected pairing` superseded 14 Dec) → gated remote client → local presentation → touch-gated interaction | local presentation preferences, ordinary NVS Core locator (`pp-display/core` in current engineering; `protected pairing/locator material` superseded 14 Dec), Taster-link client, display, GT911 touch and gated remote interaction |
 
 `LocalPresentationPrefs` is a real existing, separate Taster-presentation
 record in the integrated firmware; it is not a duplicate of Core committed
 preferences. The accepted integrated image has no active gated remote Taster
 link, so it does not claim the future `GatedRemoteInteraction` service.
 
-`ProtectedPairingStore` is explicit in the Core plan as the prerequisite for
-the optional authenticated Taster link. It is not a readiness dependency for
-independent Core racing or Browser/SMUGLAND startup: unavailable or optional
-Taster provisioning must gate only that link.
+*(Superseded 14 December 2026:)* `ProtectedPairingStore` was specified in the
+historical Core plan as the prerequisite for the optional authenticated Taster
+link. Under [owner decision 7696173209](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209),
+protected pairing storage is no longer required; the optional Taster link must
+still never be a readiness dependency for independent Core racing, Browser/SMUGLAND
+startup or Core `customer-update` authority.
 
 The Core plan intentionally contains no display, touch, local presentation
 preferences or Taster-side interaction. The Taster plan intentionally contains
@@ -71,6 +73,7 @@ role-specific. No live service is replaced with a stub and no role is activated.
 `s4_production_role_guard.h` rejects a selected future production Core or
 Taster compilation when it carries any of the mandatory forbidden definitions:
 
+- `PP_CORE_ENGINEERING_SIMULATION`
 - `PP_PHASE8B_P1_TEST`
 - `PP_WP7_ACCEPTANCE_SIMULATION`
 - `PP_SIMULATED_RACING_TEST`

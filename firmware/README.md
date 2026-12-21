@@ -470,6 +470,8 @@ slot, check full readback digest and confirm its previous boot behaviour.
 
 ### S5 activation boundary (14 December 2026)
 
+*(Historical — protected-store `pp_pair` / `nvs_flash_secure_init_partition` / `keyProtectionApproved` prerequisites below are superseded by [owner decision 7696173209](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209); retain S4 role separation, Browser/SSE capacity, signed updates, and ordinary NVS preservation.)*
+
 Source `0deb9f40011c207e70c56ba8fc75ff4989260c7c`. The [design](../docs/PP_DESIGN_SPEC.md#core-and-optional-wireless-taster)
 specifies one wireless ESP32-8048S070 (800 × 480). No supported linkable
 TASTER application exists yet. The minimum separate target needs its own
@@ -492,7 +494,7 @@ drivers. Input Module and timing remain on Core.
   and exclusive ownership. Bootstrap additionally requires idle approval.
   Neither a simulated race profile nor a successful build grants approval.
 
-**Decision required before wiring.** pairing::EspStore::begin calls
+**Decision required before wiring (historical — superseded 14 December 2026).** pairing::EspStore::begin calls
 nvs_flash_secure_init_partition for pp_pair. The pinned partitions_16mb.csv
 (SHA-256 `8675080f7869cd8c3555a7ee77b3911d422a12e341e74a7a065c813275acbf7e`
 with workflow line endings) has no such partition. Establish approved

@@ -27,4 +27,6 @@ One fresh command ID may be registered on a permitted release; the returned cont
 
 ## Remaining integration and review
 
+*(14 December 2026 note:)* `Real secure provisioning`, `ESP RNG/MAC provider` for link crypto, and `authenticated` socket assumptions below are superseded as V1 link requirements; freshness limits, conservative upper-clock-bound `GO`/light clearing, post-result barriers, and Core execution/authority fences remain required.
+
 Real secure provisioning, ESP RNG/MAC provider, authenticated socket reader/writer and reconnect scheduling/backoff, actual snapshot publisher, clock/touch/renderer integration, genuine physical neutral detection and status wording, request/result mapping and execution-time fencing remain open. No automatic retry, no real race commands, no firmware build, no physical or SMUGLAND capacity acceptance. The host test exercises conservative bounds, asymmetric-delay allowance, invalid observations, mapping refresh/expiry, snapshot expiry even with heartbeat, GO suppression, stale and new-boot behavior, Browser takeover/release, proposal changes, pending uncertainty, all matching terminal statuses, equal/queued/boundary timestamps, restored authority versus spectator state, fresh-touch recovery, replay rejection and Practice. Existing S3a-d host regressions are retained.
