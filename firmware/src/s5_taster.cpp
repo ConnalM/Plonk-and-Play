@@ -83,7 +83,7 @@ const char* resultName(Result result) {
 
 // Use ESP-IDF startup directly: Arduino initArduino() can erase the entire
 // partition on an NVS initialization error.
-extern "C" void __wrap_app_main() {
+extern "C" void app_main() {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   Address factoryMac{};
   if (esp_efuse_mac_get_default(factoryMac.data()) != ESP_OK || factoryMac != TasterFactoryMac) {
