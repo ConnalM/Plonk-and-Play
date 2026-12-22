@@ -3,6 +3,130 @@
 #if !defined(PP_S4_PRODUCTION_TASTER) || !defined(PP_DRAG_ENGINEERING) || !defined(PP_TIMED_STAGE_ENGINEERING)
 #error "S5 display requires the guarded Taster role and schema 2"
 #endif
+#if defined(PP_S5_TASTER_LOCATOR_MAINTENANCE)
+#if !defined(PP_S5_DIRECT_DIAGNOSTICS)
+#error "Locator maintenance requires the isolated S5 diagnostics build"
+#endif
+#include "pp/taster_locator_maintenance.h"
+#include <cstdio>
+#include <driver/uart.h>
+#include <esp_mac.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <nvs.h>
+#include <nvs_flash.h>
+
+namespace {
+using namespace pp::locator_maintenance;
+constexpr Address TasterFactoryMac{0x3C, 0x84, 0x27, 0xFB, 0x4D, 0x84};
+constexpr char Namespace[] = "pp-display";
+constexpr char Key[] = "core";
+constexpr uart_port_t Port = UART_NUM_0;
+
+class LocatorStore {
+public:
+  ~LocatorStore() { closeWriter(); }
+
+  Read read(Address& value) {
+    nvs_handle_t reader;
+    error = nvs_open(Namespace, NVS_READONLY, &reader);
+    if (error == ESP_ERR_NVS_NOT_FOUND) return Read::Missing;
+    if (error != ESP_OK) return Read::Error;
+    std::size_t size = value.size();
+    error = nvs_get_blob(reader, Key, value.data(), &size);
+    nvs_close(reader);
+    if (error == ESP_ERR_NVS_NOT_FOUND) return Read::Missing;
+    if (error == ESP_OK && size != value.size()) error = ESP_ERR_NVS_INVALID_LENGTH;
+    return error == ESP_OK ? Read::Found : Read::Error;
+  }
+
+  bool erase() {
+    error = nvs_open(Namespace, NVS_READWRITE, &writer_);
+    if (error != ESP_OK) return false;
+    writerOpen_ = true;
+    error = nvs_erase_key(writer_, Key);
+    return error == ESP_OK;
+  }
+
+  bool commit() {
+    error = nvs_commit(writer_);
+    closeWriter();
+    return error == ESP_OK;
+  }
+
+  esp_err_t error = ESP_OK;
+
+private:
+  void closeWriter() {
+    if (!writerOpen_) return;
+    nvs_close(writer_);
+    writerOpen_ = false;
+  }
+
+  nvs_handle_t writer_{};
+  bool writerOpen_ = false;
+};
+
+const char* resultName(Result result) {
+  switch (result) {
+    case Result::Cleared: return "CLEARED";
+    case Result::AlreadyAbsent: return "ALREADY_ABSENT";
+    case Result::ReadFailed: return "READ_FAILED";
+    case Result::UnexpectedLocator: return "UNEXPECTED_LOCATOR";
+    case Result::EraseFailed: return "ERASE_FAILED";
+    case Result::CommitFailed: return "COMMIT_FAILED";
+    case Result::VerifyFailed: return "VERIFY_FAILED";
+  }
+  return "UNKNOWN";
+}
+}  // namespace
+
+// Use ESP-IDF startup directly: Arduino initArduino() can erase the entire
+// partition on an NVS initialization error.
+extern "C" void app_main() {
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  Address factoryMac{};
+  if (esp_efuse_mac_get_default(factoryMac.data()) != ESP_OK || factoryMac != TasterFactoryMac) {
+    std::puts("[LOCATOR-MAINT] WRONG_DEVICE");
+    return;
+  }
+  uart_config_t config{};
+  config.baud_rate = 115200;
+  config.data_bits = UART_DATA_8_BITS;
+  config.parity = UART_PARITY_DISABLE;
+  config.stop_bits = UART_STOP_BITS_1;
+  config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+  config.source_clk = UART_SCLK_DEFAULT;
+  if (uart_param_config(Port, &config) != ESP_OK ||
+      uart_driver_install(Port, 256, 0, 0, nullptr, 0) != ESP_OK ||
+      uart_flush_input(Port) != ESP_OK) {
+    std::puts("[LOCATOR-MAINT] UART_FAILED");
+    return;
+  }
+  std::printf("[LOCATOR-MAINT] READY type %s followed by Enter\n", Command);
+  Trigger trigger;
+  for (;;) {
+    std::uint8_t byte;
+    const int count = uart_read_bytes(Port, &byte, 1, portMAX_DELAY);
+    if (count < 0) {
+      std::puts("[LOCATOR-MAINT] UART_READ_FAILED");
+      return;
+    }
+    if (count != 1 || !trigger.accept(static_cast<char>(byte))) continue;
+    const esp_err_t init = nvs_flash_init();
+    if (init != ESP_OK) {
+      std::printf("[LOCATOR-MAINT] INIT_FAILED %s\n", esp_err_to_name(init));
+      return;
+    }
+    LocatorStore store;
+    const Result result = forgetObsoleteCore(store);
+    const esp_err_t error = (result == Result::Cleared || result == Result::AlreadyAbsent)
+      ? ESP_OK : store.error;
+    std::printf("[LOCATOR-MAINT] %s %s\n", resultName(result), esp_err_to_name(error));
+    return;
+  }
+}
+#else
 #include "pp/direct_display_esp.h"
 #include "pp/s5_remote_card.h"
 #include "pp/system_time.h"
@@ -251,4 +375,5 @@ void loop() {
 #endif
   delay(10);
 }
+#endif  // PP_S5_TASTER_LOCATOR_MAINTENANCE
 #endif
