@@ -2271,6 +2271,9 @@ private:
   }
   static esp_err_t browserObservationRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/diag/browser-observation");
+    // Diagnostic observations are fire-and-forget; never retain a keep-alive
+    // slot needed by the Browser state/SSE paths.
+    httpd_resp_set_hdr(request, "Connection", "close");
     BrowserInterface* browser = instance();
     const uint64_t owner = client(request);
     if (!browser->diagnosticTrace_ || request->content_len <= 0 || request->content_len >= 768) {
