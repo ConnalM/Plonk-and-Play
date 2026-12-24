@@ -20,6 +20,11 @@ simulated_racing_ui = "PP_SIMULATED_RACING_TEST" in _cpp_define_names()
 html_source = root / "browser" / "normal_browser.html"
 page_inc = root / "include" / "pp" / "normal_browser_page.inc"
 html = html_source.read_text(encoding="utf-8")
+
+# Bound Browser-originated diagnostic traffic.  These observations are best
+# effort and must not retain an HTTP keep-alive slot while the race UI is
+# relying on the small Core socket pool.
+html = html.replace(",{keepalive:true}).catch(()=>{})", ").catch(()=>{})")
 # Older checked-in Browser copies contain a small set of double-encoded
 # punctuation glyphs (for example ``â€¦``).  Repair those presentation bytes
 # in the generation input so semantic transformations remain stable across
@@ -260,6 +265,15 @@ if "eventStreamLivenessTimeoutMs" not in sse_section:
     html = html[:sse_start] + sse_section + html[sse_end:]
 elif "event: heartbeat" not in html:
     raise RuntimeError("normal Browser SSE watchdog was present without heartbeat integration")
+
+# A transient SSE drop must not immediately blank a still-fresh state.  The
+# next bounded poll decides whether the controller is genuinely unavailable.
+sse_section = sse_section.replace("stream.onerror=()=>{if(eventStream!==stream)return;markOffline();console.log('[SSE] error readyState='+stream.readyState);", "stream.onerror=()=>{if(eventStream!==stream)return;console.log('[SSE] error readyState='+stream.readyState);poll('recovery');")
+html = html.replace("stream.onerror=()=>{if(eventStream!==stream)return;markOffline();console.log('[SSE] error readyState='+stream.readyState);", "stream.onerror=()=>{if(eventStream!==stream)return;console.log('[SSE] error readyState='+stream.readyState);poll('recovery');")
+
+# The idle page has no reason to open three ordinary keep-alive requests at
+# once.  Keep the same data and ordering, but bound the request fan-out.
+html = html.replace("[timedS,nextP,nextC]=await Promise.all([readTimedState(trace,observation),tracedGet('/proposal','proposal',trace),tracedGet('/context','context',trace)])", "timedS=await readTimedState(trace,observation);nextP=await tracedGet('/proposal','proposal',trace);nextC=await tracedGet('/context','context',trace)")
 
 checks = {"authoritative racer identity":"Racer ${e.mugId??'—'}","authoritative GAP kinds":"if(e.gapKind==='TIME')","authoritative GO green state":"green?'green on'","Details navigation":"V='details';render()","History navigation":"V='history';render()","duration pending presentation":"Updating race setup…","frozen lap finish wording":"All stop when winner finishes","Race Director request":"fetch('/request/take-control'","Race Director ownership":"C?.isMaster"}
 if simulated_racing_ui:
