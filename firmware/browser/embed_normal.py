@@ -21,6 +21,17 @@ html_source = root / "browser" / "normal_browser.html"
 page_inc = root / "include" / "pp" / "normal_browser_page.inc"
 html = html_source.read_text(encoding="utf-8")
 
+# Diagnostic observations are lossy telemetry. Keep at most one POST in flight
+# and replace its pending payload with the newest observation; never queue a
+# burst of fetch keepalive requests behind a constrained embedded HTTP server.
+obs_start = html.find("function diagnosticObservation(kind,extra={}){")
+obs_end = html.find("async function G(p)", obs_start)
+if obs_start < 0 or obs_end < 0:
+    raise RuntimeError("diagnostic observation integration boundary not found")
+html = (html[:obs_start] +
+        "let diagnosticObservationBusy=false,diagnosticObservationPending=null;function diagnosticObservation(kind,extra={}){const d={kind,operation:extra.operation||(diagnosticPresentationTracePending?diagnosticPresentationOperation:''),diagnosticTraceId:Number(extra.traceId||(diagnosticPresentationTracePending?diagnosticPresentationTraceId:0)||0),correlationId:Number(extra.correlationId||(diagnosticPresentationTracePending?diagnosticPresentationCorrelation:0)||0),revision:Number(extra.revision||0),eventId:Number(extra.eventId||0),detail:Number(extra.detail||0),lifecycle:extra.lifecycle||'',sessionMode:extra.sessionMode||'',phase:extra.phase||''};diagnosticObservationPending=d;if(diagnosticObservationBusy)return;diagnosticObservationBusy=true;(async()=>{while(diagnosticObservationPending){const value=diagnosticObservationPending;diagnosticObservationPending=null;try{await fetch('/diag/browser-observation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}catch(_){}}diagnosticObservationBusy=false})()}" +
+        html[obs_end:])
+
 # Bound Browser-originated diagnostic traffic.  These observations are best
 # effort and must not retain an HTTP keep-alive slot while the race UI is
 # relying on the small Core socket pool.
@@ -274,6 +285,7 @@ html = html.replace("stream.onerror=()=>{if(eventStream!==stream)return;markOffl
 # The idle page has no reason to open three ordinary keep-alive requests at
 # once.  Keep the same data and ordering, but bound the request fan-out.
 html = html.replace("[timedS,nextP,nextC]=await Promise.all([readTimedState(trace,observation),tracedGet('/proposal','proposal',trace),tracedGet('/context','context',trace)])", "timedS=await readTimedState(trace,observation);nextP=await tracedGet('/proposal','proposal',trace);nextC=await tracedGet('/context','context',trace)")
+html = html.replace("[nextP,nextC]=await Promise.all([tracedGet('/proposal','proposal',trace),tracedGet('/context','context',trace)])", "nextP=await tracedGet('/proposal','proposal',trace);nextC=await tracedGet('/context','context',trace)")
 
 checks = {"authoritative racer identity":"Racer ${e.mugId??'—'}","authoritative GAP kinds":"if(e.gapKind==='TIME')","authoritative GO green state":"green?'green on'","Details navigation":"V='details';render()","History navigation":"V='history';render()","duration pending presentation":"Updating race setup…","frozen lap finish wording":"All stop when winner finishes","Race Director request":"fetch('/request/take-control'","Race Director ownership":"C?.isMaster"}
 if simulated_racing_ui:

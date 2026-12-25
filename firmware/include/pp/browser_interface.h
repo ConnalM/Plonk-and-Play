@@ -1462,6 +1462,7 @@ private:
   }
   static esp_err_t state(httpd_req_t* request) {
     RequestTrace trace(instance(), "/state");
+    httpd_resp_set_hdr(request, "Connection", "close");
     client(request);
     const uint64_t traceEnterUs = systemTime();
 #if defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
@@ -2429,6 +2430,7 @@ private:
   }
   static esp_err_t contextRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/context");
+    httpd_resp_set_hdr(request, "Connection", "close");
     const uint64_t owner = client(request);
     const uint32_t clientTag = instance()->contextClientTag(owner);
     char json[320];
@@ -2498,6 +2500,7 @@ private:
   }
   static esp_err_t proposalRoute(httpd_req_t* request){
     RequestTrace trace(instance(), "/proposal");
+    httpd_resp_set_hdr(request,"Connection","close");
     client(request);BrowserInterface* browser=instance();char* json=static_cast<char*>(malloc(4096));size_t length=0;if(!json){httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"proposal buffer unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL;}if(!serializeProposal(browser->proposedRaceSetup(),browser->controllerEpoch_,browser->proposalRevision(),browser->readiness(),json,4096,length)){free(json);httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"proposal unavailable");trace.complete(ESP_ERR_INVALID_SIZE);return ESP_FAIL;}httpd_resp_set_type(request,"application/json");httpd_resp_set_hdr(request,"Cache-Control","no-store");const esp_err_t sent=httpd_resp_sendstr(request,json);free(json);trace.complete(sent);return sent;
   }
   static esp_err_t racersRoute(httpd_req_t* request){
@@ -3356,6 +3359,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
     return NetworkCredentialParseResult::Accepted;
   }
   static esp_err_t networkStatusRoute(httpd_req_t* request) {
+    httpd_resp_set_hdr(request, "Connection", "close");
     RequestTrace trace(instance(), "/network/status");
     BrowserInterface* browser = instance();
     NetworkStatus network{};
@@ -3823,6 +3827,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   static esp_err_t resetSettingsRoute(httpd_req_t* request) { return maintenanceRoute(request, "reset-settings"); }
   static esp_err_t eraseEverythingRoute(httpd_req_t* request) { return maintenanceRoute(request, "erase-everything"); }
   static esp_err_t health(httpd_req_t* request) {
+    httpd_resp_set_hdr(request, "Connection", "close");
     RequestTrace trace(instance(), "/health");
     httpd_resp_set_type(request, "application/json");
     char body[512]{};
