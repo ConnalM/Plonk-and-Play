@@ -16,7 +16,13 @@ def _cpp_define_names():
 # simulated-racing test environment receives the developer drawer and keyboard
 # passage controls; production builds contain neither the controls nor their
 # Browser-side handlers.
-simulated_racing_ui = "PP_SIMULATED_RACING_TEST" in _cpp_define_names()
+_build_defines = _cpp_define_names()
+_build_flags_text = env.subst("$BUILD_FLAGS")
+simulated_racing_ui = (
+    "PP_SIMULATED_RACING_TEST" in _build_defines
+    or "PP_CORE_ENGINEERING_SIMULATION" in _build_defines
+    or "-DPP_CORE_ENGINEERING_SIMULATION" in _build_flags_text
+)
 html_source = root / "browser" / "normal_browser.html"
 page_inc = root / "include" / "pp" / "normal_browser_page.inc"
 html = html_source.read_text(encoding="utf-8")
