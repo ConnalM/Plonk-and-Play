@@ -1667,6 +1667,7 @@ private:
   }
   static esp_err_t notice(httpd_req_t* request) {
     RequestTrace trace(instance(), "/noticeboard");
+    httpd_resp_set_hdr(request, "Connection", "close");
     client(request);
     char json[128];
     snprintf(json, sizeof(json), "{\"type\":\"NOTICEBOARD_CHANGED\",\"revision\":%lu,\"proposalRevision\":%lu}",
@@ -2074,6 +2075,7 @@ private:
 #if defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
   static esp_err_t browserLapDisplayed(httpd_req_t* request) {
     RequestTrace trace(instance(), "/diag/lap-displayed");
+    httpd_resp_set_hdr(request, "Connection", "close");
     if (request->content_len <= 0 || request->content_len >= 1024) {
       httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "lap display report required");
       trace.complete(ESP_ERR_INVALID_ARG);
@@ -2979,6 +2981,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   }
   static esp_err_t bootstrapDiagnostic(httpd_req_t* request) {
     RequestTrace trace(instance(), "/diag/bootstrap");
+    httpd_resp_set_hdr(request, "Connection", "close");
     char query[64]{};
     char step[32] = "unknown";
     if (httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK) {
