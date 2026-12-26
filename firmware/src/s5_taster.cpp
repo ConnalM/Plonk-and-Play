@@ -101,6 +101,7 @@ void waitForScan(uint64_t now, const char* reason, bool keepGraphicalStatus=fals
 }
 void join(Id id,uint64_t now) {
   target=id;
+  graphicalRenderer.invalidate();
   panel.showRemote("P&P auxiliary","Connecting","","");
   WiFi.begin(ssid,nullptr,0,target.data(),true);
   stage=Stage::Join;
@@ -196,7 +197,7 @@ void service(uint64_t now) {
   if (!view.hasSnapshot || view.state!=health::State::Fresh) {
     if (stage==Stage::Live || now>=until) {
       if (stage==Stage::Live) {
-        const auto frame=makeFrame(view);
+          const auto frame=makeFrame(view,pausedLast?millis()-pausedSinceMs:0);
         graphicalRenderer.draw(frame);
       }
       waitForScan(now,view.state==health::State::Synchronising?"Synchronising":"Link stale",
@@ -227,13 +228,13 @@ void service(uint64_t now) {
     diagAt=now+5000000;
   }
 #endif
-  const auto frame=makeFrame(view,pausedLast?millis()-pausedSinceMs:0);
   if (view.snapshot.lifecycle==wire::DisplayLifecycle::Paused && !pausedLast) {
     pausedLast=true;
     pausedSinceMs=millis();
   } else if (view.snapshot.lifecycle!=wire::DisplayLifecycle::Paused) {
     pausedLast=false;
   }
+  const auto frame=makeFrame(view,pausedLast?millis()-pausedSinceMs:0);
   if (frame.scene==Scene::Unsupported) {
     graphicalRenderer.invalidate();
     const auto card=remoteCard(view);
@@ -246,7 +247,7 @@ void service(uint64_t now) {
     }
   } else {
     havePreviousRemote=false;
-    graphicalRenderer.draw(makeFrame(view,pausedLast?millis()-pausedSinceMs:0));
+    graphicalRenderer.draw(frame);
   }
 }
 }

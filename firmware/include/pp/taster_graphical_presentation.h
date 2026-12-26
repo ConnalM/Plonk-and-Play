@@ -9,12 +9,67 @@ namespace pp::taster_link::presentation {
 enum class Scene : uint8_t { Unavailable, Synchronising, Stale, Unsupported,
                              Ready, Starting, Racing, Paused, Finished, Fault };
 
+// V21's approved declarative screen shape. The first device increment consumes
+// the protected factory screen; named-config storage, editor/application and
+// multi-screen sequencing are separate WP8-08 delivery steps.
+enum Field : uint16_t {
+  ClockField=1u<<0, LaneField=1u<<1, RacerField=1u<<2, LapsField=1u<<3,
+  GapAheadField=1u<<4, PositionField=1u<<5, LastLapField=1u<<6,
+  BestLapField=1u<<7, FinishTimeField=1u<<8, ReactionField=1u<<9
+};
+enum class Preset : uint8_t { ClockOnly, LapCounts, Standings, All };
+constexpr uint16_t presetFields(Preset preset) {
+  switch(preset) {
+    case Preset::ClockOnly: return ClockField;
+    case Preset::LapCounts: return LaneField|LapsField;
+    case Preset::Standings: return LaneField|RacerField|LapsField|PositionField;
+    case Preset::All: return ClockField|LaneField|RacerField|LapsField|GapAheadField|
+      PositionField|LastLapField|BestLapField;
+  }
+  return 0;
+}
+struct ScreenSpec {
+  uint16_t fields = ClockField|LaneField|RacerField|LapsField;
+  uint8_t lanesPerPage = 2; // Product shape permits 1..8; this transport carries two.
+  uint8_t dwellSeconds = 5;
+};
+struct AuxiliaryConfig {
+  char name[24]{};
+  wire::DisplayMode association = wire::DisplayMode::None; // None means Manual/any.
+  bool cycle = false;
+  uint8_t screenCount = 1;
+  ScreenSpec screens[8]{};
+};
+constexpr ScreenSpec kFactoryV21Screen{};
+inline AuxiliaryConfig factoryV21Config() {
+  AuxiliaryConfig config{};
+  std::snprintf(config.name,sizeof config.name,"Factory default");
+  config.screens[0]=kFactoryV21Screen;
+  return config;
+}
+inline bool validAuxiliaryConfig(const AuxiliaryConfig& config) {
+  constexpr uint16_t allowed=ClockField|LaneField|RacerField|LapsField|GapAheadField|
+    PositionField|LastLapField|BestLapField;
+  if (!config.name[0] || !std::memchr(config.name,'\0',sizeof config.name) ||
+      !config.screenCount || config.screenCount>8) return false;
+  for(uint8_t i=0;i<config.screenCount;++i) {
+    const auto& screen=config.screens[i];
+    if (!screen.fields || (screen.fields&~allowed) || !screen.lanesPerPage ||
+        screen.lanesPerPage>8 || screen.dwellSeconds<2 || screen.dwellSeconds>60)
+      return false;
+  }
+  return true;
+}
+
 struct Lane {
   bool present = false;
   wire::Graphic graphic = wire::Graphic::GreenMgb;
+  char label[wire::LabelSize]{};
+  char racer[wire::LabelSize]{};
   char progress[20]{};
   char last[16]{};
   char best[16]{};
+  char gapAhead[16]{};
   char position[12]{};
   char finish[16]{};
 };
@@ -29,13 +84,27 @@ struct Frame {
   bool simulated = false;
   bool showLights = false;
   bool green = false;
+  bool fullScreenStart = false;
   bool paused = false;
+  uint8_t overlay = 0; // 0 none, 1 PAUSED, 2 RESUME, 3 GO
   uint8_t redCount = 0;
   uint8_t redLit = 0;
   uint8_t pausePhase = 0;
   uint8_t laneCount = 0;
+  uint8_t firstLane = 0;
+  uint8_t pageIndex = 0;
+  uint8_t pageCount = 1;
+  uint16_t fields = 0;
   Lane lanes[2]{};
 };
+
+inline bool requiresFullRedraw(const Frame& old, const Frame& next) {
+  return old.scene!=next.scene || old.mode!=next.mode ||
+    std::strcmp(old.heading,next.heading) || old.laneCount!=next.laneCount ||
+    old.fields!=next.fields || old.pageIndex!=next.pageIndex ||
+    old.fullScreenStart!=next.fullScreenStart || old.overlay!=next.overlay ||
+    old.paused!=next.paused;
+}
 
 inline void formatClock(uint64_t us, char* out, size_t size) {
   if (!out || !size) return;
@@ -65,8 +134,15 @@ inline const wire::DisplayLane* findLane(const wire::DisplaySnapshot& s,
 // Pure read-only projection for the graphical S5 auxiliary. It accepts only
 // the already validated health view; it owns no race state and never infers
 // racer names, winners, or V21 predecessor gaps from unrelated fields.
-inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0) {
+inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
+                       ScreenSpec screen = kFactoryV21Screen,
+                       uint8_t requestedPage = 0) {
   Frame f{};
+  if (screen.lanesPerPage < 1) screen.lanesPerPage = 1;
+  if (screen.lanesPerPage > 8) screen.lanesPerPage = 8;
+  screen.fields &= (ClockField|LaneField|RacerField|LapsField|GapAheadField|
+                    PositionField|LastLapField|BestLapField);
+  f.fields = screen.fields;
   if (!view.hasSnapshot) {
     f.scene = view.state == health::State::Synchronising
                   ? Scene::Synchronising : Scene::Unavailable;
@@ -126,6 +202,13 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0) {
         f.scene = Scene::Fault; std::snprintf(f.status, sizeof f.status, "TIMING FAULT"); break;
     }
   }
+  if (f.scene==Scene::Finished) {
+    if ((s.flags&(wire::DeadHeat|wire::ResultValid|wire::ResultSealed))==
+        (wire::DeadHeat|wire::ResultValid|wire::ResultSealed))
+      std::snprintf(f.heading,sizeof f.heading,"RACE COMPLETE - TIE");
+    else
+      std::snprintf(f.heading,sizeof f.heading,"RACE COMPLETE");
+  }
 
   const bool ready = s.lifecycle == wire::DisplayLifecycle::Ready;
   if (f.mode == wire::DisplayMode::Laps) {
@@ -145,16 +228,41 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0) {
     if (fresh && !ready) formatClock(s.elapsedUs, f.clock, sizeof f.clock);
     f.laneCount = ready ? (s.proposedLanes ? s.proposedLanes : 2) : s.entryCount;
   }
-  if (f.laneCount > 2) f.laneCount = 2;
+  uint8_t availableLanes = f.laneCount > 2 ? 2 : f.laneCount;
+  f.pageCount = static_cast<uint8_t>((availableLanes + screen.lanesPerPage - 1U) /
+                                     screen.lanesPerPage);
+  if (!f.pageCount) f.pageCount=1;
+  f.pageIndex = requestedPage < f.pageCount ? requestedPage :
+                static_cast<uint8_t>(f.pageCount-1U);
+  f.firstLane = static_cast<uint8_t>(f.pageIndex*screen.lanesPerPage);
+  f.laneCount = availableLanes > f.firstLane
+      ? static_cast<uint8_t>(availableLanes-f.firstLane) : 0;
+  if (f.laneCount > screen.lanesPerPage) f.laneCount=screen.lanesPerPage;
+  if (f.laneCount > 2) f.laneCount=2;
 
   const uint32_t target = ready ? s.proposalLaps : s.activeLaps;
+  if (f.scene == Scene::Finished)
+    f.fields |= PositionField|FinishTimeField;
+  if (!(f.fields&~ClockField)) {
+    f.laneCount=0;
+    f.firstLane=0;
+    f.pageIndex=0;
+    f.pageCount=1;
+  }
   for (uint8_t i = 0; i < f.laneCount; ++i) {
     auto& row = f.lanes[i];
-    const uint8_t laneId = static_cast<uint8_t>(i + 1);
+    const uint8_t laneId = static_cast<uint8_t>(f.firstLane + i + 1);
     row.graphic = laneId == 1 ? wire::Graphic::GreenMgb : wire::Graphic::RedEtype;
     row.present = true;
     const auto* lane = ready ? nullptr : findLane(s, laneId);
     if (lane) row.graphic = s.graphics[laneId - 1];
+    if (laneId <= s.labels.size() && s.labels[laneId-1][0])
+      std::snprintf(row.label,sizeof row.label,"%s",s.labels[laneId-1].data());
+    else
+      std::snprintf(row.label,sizeof row.label,"LANE %u",static_cast<unsigned>(laneId));
+    // This transport has no active racer identity. Keep the V21 field truthful.
+    std::snprintf(row.racer,sizeof row.racer,"--");
+    std::snprintf(row.gapAhead,sizeof row.gapAhead,"--");
     const uint32_t laps = lane ? lane->laps : 0;
     if (f.mode == wire::DisplayMode::Laps) {
       std::snprintf(row.progress, sizeof row.progress, "%lu / %lu",
@@ -187,22 +295,30 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0) {
     f.showLights = true;
     f.redCount = s.redCount;
     f.redLit = s.redLit;
+    const bool resuming = s.phase == wire::Phase::ResumeCountdown ||
+                          s.restart != wire::Restart::None;
+    f.fullScreenStart = !resuming;
+    if (!resuming && (s.phase == wire::Phase::Countdown || s.phase == wire::Phase::Go)) {
+      f.laneCount = 0;
+    } else if (resuming) {
+      f.overlay = 2;
+    }
     if (s.phase == wire::Phase::Go) {
+      f.redLit=0;
       if (!s.goUs) {
         std::snprintf(f.status, sizeof f.status, "SYNCING START");
       } else if (view.coreNow.lower < s.goUs) {
         std::snprintf(f.status, sizeof f.status, "%s",
                       view.coreNow.upper >= s.goUs ? "SYNCING GO" : "GO SCHEDULED");
       } else if (s.phaseUntilUs && view.coreNow.upper < s.phaseUntilUs) {
-        f.green = true;
+        f.green = s.startSignal == 1 && (s.flags & wire::Green) != 0;
+        if (resuming) f.overlay=3;
         std::snprintf(f.status, sizeof f.status, "GO!");
       }
     }
   }
   if (f.paused) {
-    f.showLights = true;
-    f.redCount = 5;
-    f.redLit = 0;
+    f.overlay=1;
   }
   return f;
 }

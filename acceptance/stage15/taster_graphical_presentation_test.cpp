@@ -38,6 +38,24 @@ static View fresh(w::DisplayMode mode, w::DisplayLifecycle lifecycle) {
 }
 
 int main() {
+  auto config=p::factoryV21Config();
+  assert(p::validAuxiliaryConfig(config));
+  assert(!std::strcmp(config.name,"Factory default"));
+  assert(config.screens[0].fields==(p::ClockField|p::LaneField|p::RacerField|p::LapsField));
+  assert(p::presetFields(p::Preset::ClockOnly)==p::ClockField);
+  assert(p::presetFields(p::Preset::LapCounts)==(p::LaneField|p::LapsField));
+  assert(p::presetFields(p::Preset::Standings)==
+         (p::LaneField|p::RacerField|p::LapsField|p::PositionField));
+  assert(p::presetFields(p::Preset::All)==(p::ClockField|p::LaneField|p::RacerField|
+         p::LapsField|p::GapAheadField|p::PositionField|p::LastLapField|p::BestLapField));
+  config.screens[0].dwellSeconds=61;
+  assert(!p::validAuxiliaryConfig(config));
+  config=p::factoryV21Config();
+  config.cycle=true;
+  config.screenCount=2;
+  config.screens[1]=p::ScreenSpec{p::PositionField|p::LapsField,8,60};
+  assert(p::validAuxiliaryConfig(config));
+
   View empty{};
   auto frame=p::makeFrame(empty);
   assert(frame.scene==p::Scene::Unavailable && !std::strcmp(frame.status,"CORE UNAVAILABLE"));
@@ -48,17 +66,33 @@ int main() {
   auto v=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Ready);
   frame=p::makeFrame(v);
   assert(frame.scene==p::Scene::Ready && frame.laneCount==2);
+  assert(frame.fields==(p::ClockField|p::LaneField|p::RacerField|p::LapsField));
   assert(!std::strcmp(frame.lanes[0].progress,"0 / 10"));
   assert(!std::strcmp(frame.heading,"LAP RACE"));
+  assert(!std::strcmp(frame.lanes[0].racer,"--"));
+
+  p::ScreenSpec clockOnly{};
+  clockOnly.fields=p::ClockField;
+  frame=p::makeFrame(v,0,clockOnly);
+  assert(frame.laneCount==0 && frame.pageCount==1 && frame.fields==p::ClockField);
+  p::ScreenSpec oneLane{};
+  oneLane.lanesPerPage=1;
+  v=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Racing);
+  frame=p::makeFrame(v,0,oneLane,1);
+  assert(frame.pageCount==2 && frame.pageIndex==1 && frame.firstLane==1);
+  assert(frame.laneCount==1 && !std::strcmp(frame.lanes[0].label,"LANE 2"));
 
   v=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Starting);
   v.snapshot.phase=w::Phase::Countdown;
   v.snapshot.redCount=5; v.snapshot.redLit=3;
   frame=p::makeFrame(v);
-  assert(frame.scene==p::Scene::Starting && frame.showLights && frame.redLit==3);
+  assert(frame.scene==p::Scene::Starting && frame.fullScreenStart && frame.laneCount==0);
+  assert(frame.showLights && frame.redLit==3);
   assert(!std::strcmp(frame.status,"STARTING"));
 
   v=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Racing);
+  frame=p::makeFrame(v);
+  assert(!frame.showLights && !frame.fullScreenStart); // No dormant lamp band in racing.
   v.snapshot.phase=w::Phase::Go;
   v.snapshot.goUs=2000000; v.snapshot.phaseUntilUs=3000000;
   v.coreNow={1900000,2100000};
@@ -66,16 +100,37 @@ int main() {
   assert(!frame.green && !std::strcmp(frame.status,"SYNCING GO"));
   v.coreNow={2100000,2200000};
   frame=p::makeFrame(v);
+  assert(!frame.green && !std::strcmp(frame.status,"GO!")); // Lights Out.
+  v.snapshot.startSignal=1;
+  v.snapshot.flags|=w::Green;
+  frame=p::makeFrame(v);
   assert(frame.green && !std::strcmp(frame.status,"GO!"));
   v.coreNow={3100000,3200000};
   frame=p::makeFrame(v);
   assert(!frame.green);
 
+  v=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Restarting);
+  v.snapshot.phase=w::Phase::ResumeCountdown;
+  v.snapshot.restart=w::Restart::Honour;
+  frame=p::makeFrame(v);
+  assert(frame.overlay==2 && !frame.fullScreenStart && frame.laneCount==2);
+  v.snapshot.lifecycle=w::DisplayLifecycle::Racing;
+  v.snapshot.phase=w::Phase::Go;
+  v.snapshot.goUs=2000000; v.snapshot.phaseUntilUs=3000000;
+  v.snapshot.startSignal=1; v.snapshot.flags|=w::Green;
+  v.coreNow={2100000,2200000};
+  frame=p::makeFrame(v);
+  assert(frame.overlay==3 && frame.green);
+
   v=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Paused);
-  frame=p::makeFrame(v,499);
-  assert(frame.paused && frame.pausePhase==0);
+  auto paused0=p::makeFrame(v,499);
+  frame=paused0;
+  assert(frame.paused && frame.overlay==1 && frame.pausePhase==0);
   frame=p::makeFrame(v,500);
-  assert(frame.paused && frame.pausePhase==1);
+  assert(frame.paused && frame.overlay==1 && frame.pausePhase==1);
+  assert(!p::requiresFullRedraw(paused0,frame)); // Blink updates only the overlay.
+  auto resumed=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Racing);
+  assert(p::requiresFullRedraw(paused0,p::makeFrame(resumed)));
 
   v=fresh(w::DisplayMode::Timed,w::DisplayLifecycle::Ready);
   frame=p::makeFrame(v);
@@ -96,8 +151,13 @@ int main() {
   v.snapshot.flags |= w::Simulated | w::ResultSealed | w::ResultValid;
   frame=p::makeFrame(v);
   assert(frame.scene==p::Scene::Finished && frame.simulated);
+  assert(!std::strcmp(frame.heading,"RACE COMPLETE")); // Winner is not projected.
   assert(!std::strcmp(frame.lanes[0].position,"P1"));
+  assert((frame.fields&p::FinishTimeField)!=0 && (frame.fields&p::PositionField)!=0);
   assert(frame.lanes[0].finish[0]); // Render encoded finish time; do not infer a winner.
+  v.snapshot.flags|=w::DeadHeat;
+  frame=p::makeFrame(v);
+  assert(!std::strcmp(frame.heading,"RACE COMPLETE - TIE"));
 
   v.state=pp::taster_link::health::State::Stale;
   frame=p::makeFrame(v);
