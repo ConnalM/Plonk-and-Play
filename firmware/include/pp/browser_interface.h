@@ -2742,7 +2742,7 @@ private:
     RequestTrace trace(instance(),"/taster/auxiliary");
     httpd_resp_set_hdr(request,"Connection","close");
     BrowserInterface* browser=instance(); client(request);
-    if(!browser->auxiliaryConfigs_) { httpd_resp_send_err(request,HTTPD_503_SERVICE_UNAVAILABLE,"auxiliary configurations unavailable");trace.complete(ESP_ERR_INVALID_STATE);return ESP_FAIL; }
+    if(!browser->auxiliaryConfigs_) { httpd_resp_set_status(request,"503 Service Unavailable");httpd_resp_set_type(request,"text/plain");const esp_err_t sent=httpd_resp_sendstr(request,"auxiliary configurations unavailable");trace.complete(sent==ESP_OK?ESP_ERR_INVALID_STATE:sent);return sent==ESP_OK?ESP_FAIL:sent; }
     const auto state=browser->auxiliaryConfigs_->snapshot();
     constexpr size_t Capacity=16384;
     char* json=static_cast<char*>(malloc(Capacity)); size_t used=0;
