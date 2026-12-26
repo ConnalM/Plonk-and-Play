@@ -110,8 +110,9 @@ class SequenceCursor {
     if(!view.hasSnapshot || !wire::validDisplay(view.snapshot)) { reset(); return out; }
     const auto& s=view.snapshot;
     const auto count=s.auxiliaryScreenCount ? s.auxiliaryScreenCount : uint8_t(1);
-    if(revision_!=s.auxiliaryConfigRevision || count!=screenCount_) {
-      revision_=s.auxiliaryConfigRevision; screenCount_=count;
+    const auto mode=s.lifecycle==wire::DisplayLifecycle::Ready ? s.proposalMode : s.activeMode;
+    if(revision_!=s.auxiliaryConfigRevision || count!=screenCount_ || mode!=mode_) {
+      revision_=s.auxiliaryConfigRevision; screenCount_=count; mode_=mode;
       screen_=page_=0; dwellAt_=nowMs; wasRacing_=false;
     }
     const bool racing=view.state==health::State::Fresh &&
@@ -136,12 +137,13 @@ class SequenceCursor {
     out.screen={s.auxiliaryFields[screen_],s.auxiliaryLanesPerPage[screen_],s.auxiliaryDwellSeconds[screen_]};
     return out;
   }
-  void reset() { screen_=page_=screenCount_=0;revision_=0;dwellAt_=0;wasRacing_=false; }
+  void reset() { screen_=page_=screenCount_=0;revision_=0;mode_=wire::DisplayMode::None;dwellAt_=0;wasRacing_=false; }
  private:
   uint32_t revision_=0;
   uint8_t screen_=0,page_=0,screenCount_=0;
   uint64_t dwellAt_=0;
   bool wasRacing_=false;
+  wire::DisplayMode mode_=wire::DisplayMode::None;
 };
 
 inline bool requiresFullRedraw(const Frame& old, const Frame& next) {
