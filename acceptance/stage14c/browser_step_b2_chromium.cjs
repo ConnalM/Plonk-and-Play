@@ -103,7 +103,11 @@ async function mockedPage(browser, viewport, model) {
     if (pathname === '/proposal') return json(proposal(model.revision));
     if (pathname === '/context') return json(context(model));
     if (pathname === '/taster/preferences') return json(model.preferences || { lane1Label: 'LANE 1', lane2Label: 'LANE 2', lane1Graphic: 0, lane2Graphic: 1 });
-    if (pathname === '/taster/auxiliary') return json(model.auxiliary);
+    if (pathname === '/taster/auxiliary') {
+      model.auxiliaryReads = (model.auxiliaryReads || 0) + 1;
+      if (model.auxiliaryUnavailable) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"available":false}' });
+      return json(model.auxiliary);
+    }
     if (pathname === '/track/setup') {
       model.trackRequests += 1;
       if (model.delayTrack) await new Promise(resolve => setTimeout(resolve, model.delayTrack));
@@ -206,6 +210,7 @@ async function assertAuxiliaryConfigurator(browser) {
   await page.locator('#auxRename').click();
   await page.getByLabel('Saved configuration').selectOption('Factory default');
   await page.getByLabel('Saved configuration').selectOption('Sprint night');
+  await page.getByText('Loaded for editing. Applied display is unchanged.').waitFor();
   assert.equal(model.auxiliary.selected, 'Sprint night', 'Select did not update saved selection');
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#auxDelete').click();
@@ -217,6 +222,29 @@ async function assertAuxiliaryConfigurator(browser) {
     assert.ok(model.auxiliaryActions.some(item => item.action === action), `missing configurator ${action} request`);
   assert.equal(model.auxiliary.applied.screens[0].fields, 15, 'Restore did not reapply factory configuration');
   assertNoUnexpectedErrors(errors, 'auxiliary configurator browser exception');
+  await page.close();
+}
+
+async function assertAuxiliaryLoadFailure(browser) {
+  const model = { revision: 7, posts: [], writes: [], trackRequests: 0, racerRequests: 0,
+    auxiliaryUnavailable: true, auxiliaryReads: 0, auxiliaryActions: [], auxiliary: { available: false, selected: 'Factory default', applied: null, profiles: [] } };
+  const { page, errors } = await mockedPage(browser, { width: 1280, height: 900 }, model);
+  await page.locator('#settingsNav').click();
+  await page.getByRole('heading', { name: 'Taster presentation', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'OPEN SCREEN CONFIGURATOR' }).click();
+  await page.getByText('Auxiliary display configurations are unavailable.').waitFor();
+  await page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
+  await page.waitForTimeout(400);
+  assert.equal(model.auxiliaryReads, 1, 'failed configuration load retried without user action');
+  const retryResponse = page.waitForResponse(response => response.url().includes('/taster/auxiliary') && response.status() === 503);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await retryResponse;
+  await page.getByText('Auxiliary display configurations are unavailable.').waitFor();
+  await page.waitForTimeout(250);
+  assert.equal(model.auxiliaryReads, 2, 'manual Retry did not remain bounded to one request');
+  await page.getByRole('button', { name: 'Back to Integrated Display settings' }).click();
+  await page.getByRole('heading', { name: 'Taster presentation', exact: true }).waitFor();
+  assertNoUnexpectedErrors(errors, 'auxiliary load failure browser exception');
   await page.close();
 }
 
@@ -349,6 +377,7 @@ function assertNoUnexpectedErrors(errors, label) {
     await delayedPage.page.close();
     await assertSavedRacerCreation(browser);
     await assertAuxiliaryConfigurator(browser);
+    await assertAuxiliaryLoadFailure(browser);
   } finally {
     await browser.close();
   }
