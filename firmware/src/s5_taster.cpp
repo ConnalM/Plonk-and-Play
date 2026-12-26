@@ -20,6 +20,7 @@ using namespace pp::taster_link::presentation;
 constexpr char ssid[]="Plonk-and-Play";
 pp::Esp32S3BoardDisplay panel;
 Renderer graphicalRenderer(panel);
+SequenceCursor auxiliarySequence;
 TAMC_GT911 touch(19,20,17,18,800,480);
 // Store only the radio locator. Treat read errors as faults, never as
 // permission to select a replacement Core.
@@ -88,6 +89,7 @@ void flushDiagnostics(uint64_t now) {
 
 void waitForScan(uint64_t now, const char* reason, bool keepGraphicalStatus=false) {
   displayClient.stop();
+  auxiliarySequence.reset();
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   if (!strcmp(reason,"Link stale")) displayClient.noteStaleRecovery();
 #endif
@@ -197,7 +199,8 @@ void service(uint64_t now) {
   if (!view.hasSnapshot || view.state!=health::State::Fresh) {
     if (stage==Stage::Live || now>=until) {
       if (stage==Stage::Live) {
-          const auto frame=makeFrame(view,pausedLast?millis()-pausedSinceMs:0);
+          const auto selected=auxiliarySequence.update(view,now/1000ULL);
+          const auto frame=makeConfiguredFrame(view,pausedLast?millis()-pausedSinceMs:0,selected);
         graphicalRenderer.draw(frame);
       }
       waitForScan(now,view.state==health::State::Synchronising?"Synchronising":"Link stale",
@@ -234,7 +237,8 @@ void service(uint64_t now) {
   } else if (view.snapshot.lifecycle!=wire::DisplayLifecycle::Paused) {
     pausedLast=false;
   }
-  const auto frame=makeFrame(view,pausedLast?millis()-pausedSinceMs:0);
+  const auto selected=auxiliarySequence.update(view,now/1000ULL);
+  const auto frame=makeConfiguredFrame(view,pausedLast?millis()-pausedSinceMs:0,selected);
   if (frame.scene==Scene::Unsupported) {
     graphicalRenderer.invalidate();
     const auto card=remoteCard(view);

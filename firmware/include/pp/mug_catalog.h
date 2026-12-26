@@ -33,8 +33,9 @@ public:
 //   Track Configuration    2, 3, 4 (staging)
 //   History                6, 8..207, 208
 //   Track Records          7, 209
-// The catalog therefore has its own logical namespace without introducing a
-// second storage technology or giving the Browser direct filesystem access.
+//   Auxiliary display      213, 214 (A/B), 215 (staging)
+// These logical namespaces share the existing transactional SD Store; the
+// Browser never receives direct filesystem access.
 class MugCatalog final {
 public:
   static constexpr uint32_t FirstSavedId = 3;

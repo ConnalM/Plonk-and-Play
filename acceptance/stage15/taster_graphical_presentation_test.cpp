@@ -29,6 +29,7 @@ static View fresh(w::DisplayMode mode, w::DisplayLifecycle lifecycle) {
     lane.lane=static_cast<uint8_t>(i+1);
     lane.flags=w::HasLap;
     lane.laps=i+3;
+    lane.classified=lane.laps;
     lane.position=i+1;
     lane.lastLapUs=61230000+i*1000000;
     lane.bestLapUs=59870000+i*1000000;
@@ -56,6 +57,37 @@ int main() {
   config.screens[1]=p::ScreenSpec{p::PositionField|p::LapsField,8,60};
   assert(p::validAuxiliaryConfig(config));
 
+  auto sequenceView=fresh(w::DisplayMode::Timed,w::DisplayLifecycle::Racing);
+  sequenceView.snapshot.auxiliaryCycle=true;
+  sequenceView.snapshot.auxiliaryScreenCount=2;
+  sequenceView.snapshot.auxiliaryFields[0]=p::ClockField;
+  sequenceView.snapshot.auxiliaryFields[1]=p::LaneField|p::LapsField;
+  sequenceView.snapshot.auxiliaryLanesPerPage[0]=2;
+  sequenceView.snapshot.auxiliaryLanesPerPage[1]=1;
+  sequenceView.snapshot.auxiliaryDwellSeconds[0]=5;
+  sequenceView.snapshot.auxiliaryDwellSeconds[1]=4;
+  p::SequenceCursor cursor;
+  auto selected=cursor.update(sequenceView,0);
+  assert(selected.screenIndex==0 && selected.screen.fields==p::ClockField);
+  selected=cursor.update(sequenceView,4999);
+  assert(selected.screenIndex==0);
+  selected=cursor.update(sequenceView,5000);
+  assert(selected.screenIndex==1 && selected.screen.fields==(p::LaneField|p::LapsField));
+  selected=cursor.update(sequenceView,9000);
+  assert(selected.screenIndex==1 && selected.pageIndex==1);
+  selected=cursor.update(sequenceView,13000);
+  assert(selected.screenIndex==0 && selected.pageIndex==0);
+  sequenceView.snapshot.lifecycle=w::DisplayLifecycle::Paused;
+  selected=cursor.update(sequenceView,20000);
+  assert(selected.screenIndex==0);
+  sequenceView.snapshot.lifecycle=w::DisplayLifecycle::Racing;
+  selected=cursor.update(sequenceView,20001);
+  assert(selected.screenIndex==0);
+  selected=cursor.update(sequenceView,25001);
+  assert(selected.screenIndex==1); // Pause/restart event time does not consume dwell.
+  const auto clockFrame=p::makeConfiguredFrame(sequenceView,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
+  assert(clockFrame.fields==p::ClockField && clockFrame.laneCount==0);
+
   View empty{};
   auto frame=p::makeFrame(empty);
   assert(frame.scene==p::Scene::Unavailable && !std::strcmp(frame.status,"CORE UNAVAILABLE"));
@@ -70,6 +102,14 @@ int main() {
   assert(!std::strcmp(frame.lanes[0].progress,"0 / 10"));
   assert(!std::strcmp(frame.heading,"LAP RACE"));
   assert(!std::strcmp(frame.lanes[0].racer,"--"));
+
+  auto namedRace=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Racing);
+  std::strcpy(namedRace.snapshot.lanes[0].racerName.data(),"Archie");
+  namedRace.snapshot.lanes[1].gap=w::Gap::Time;
+  namedRace.snapshot.lanes[1].gapUs=1250000;
+  frame=p::makeFrame(namedRace);
+  assert(!std::strcmp(frame.lanes[0].racer,"Archie"));
+  assert(!std::strcmp(frame.lanes[1].gapAhead,"00:01.25"));
 
   p::ScreenSpec clockOnly{};
   clockOnly.fields=p::ClockField;
@@ -154,6 +194,7 @@ int main() {
   assert(!std::strcmp(frame.heading,"RACE COMPLETE")); // Winner is not projected.
   assert(!std::strcmp(frame.lanes[0].position,"P1"));
   assert((frame.fields&p::FinishTimeField)!=0 && (frame.fields&p::PositionField)!=0);
+  assert(!std::strcmp(frame.lanes[0].progress,"3 CLASS"));
   assert(frame.lanes[0].finish[0]); // Render encoded finish time; do not infer a winner.
   v.snapshot.flags|=w::DeadHeat;
   frame=p::makeFrame(v);

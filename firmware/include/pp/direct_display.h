@@ -36,17 +36,19 @@ struct Frame {
   std::array<uint8_t,Header + wire::DisplayPayloadSize> bytes{};
   size_t used = 0;
   enum class IoResult : uint8_t { None, Progress, WouldBlock, Closed, Error } io=IoResult::None;
-  void header(uint64_t seq, Session s) {
+  void header(uint64_t seq, Session s, bool extended=true) {
     auto* p=bytes.data();
-    wire::displayPut(p,0x50504432,4);
+    wire::displayPut(p,extended?0x50504433:0x50504432,4);
     wire::displayPut(p,seq,8);
     wire::displayPut(p,s.epoch,8);
     wire::displayPut(p,s.link,8);
     used=0;
   }
-  bool parse(uint64_t seq, Session& s) const {
+  bool parse(uint64_t seq, Session& s, bool& extended) const {
     const auto* p=bytes.data();
-    if (wire::displayGet(p,4)!=0x50504432 || wire::displayGet(p,8)!=seq) return false;
+    const auto magic=wire::displayGet(p,4);
+    if ((magic!=0x50504432&&magic!=0x50504433) || wire::displayGet(p,8)!=seq) return false;
+    extended=magic==0x50504433;
     s={wire::displayGet(p,8),wire::displayGet(p,8)};
     return true;
   }
@@ -87,6 +89,8 @@ class Server {
   Session session{};
   uint64_t seq=0, until=0, retry=0, acceptAt=0;
   bool sending=false;
+  bool peerExtended=true;
+  size_t responseSize=Header+wire::DisplayPayloadSize;
   Frame frame{};
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   AuxDiagnostics diag{};
@@ -137,7 +141,7 @@ class Server {
       }
     }
     if (peer<0) return;
-    const size_t size=sending?frame.bytes.size():Header;
+    const size_t size=sending?responseSize:Header;
     if (!frame.step(peer,sending,size)) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       if (frame.io==Frame::IoResult::Closed) ++diag.peerClosed;
@@ -154,7 +158,7 @@ class Server {
     }
     Session req{};
     wire::DisplaySnapshot snapshot{};
-    if (!frame.parse(seq,req)) {
+    if (!frame.parse(seq,req,peerExtended)) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.protocolReject;
 #endif
@@ -172,8 +176,10 @@ class Server {
 #endif
       sr::closeFd(peer); return;
     }
+    responseSize=Header+(peerExtended?wire::DisplayPayloadSize:wire::LegacyDisplayPayloadSize);
     if (snapshot.tasterAllowed || !(snapshot.session==session) ||
-        !wire::encodeDisplay(snapshot,frame.bytes.data()+Header,wire::DisplayPayloadSize)) {
+        !(peerExtended?wire::encodeDisplay(snapshot,frame.bytes.data()+Header,wire::DisplayPayloadSize):
+                       wire::encodeDisplayLegacy(snapshot,frame.bytes.data()+Header,wire::LegacyDisplayPayloadSize))) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       if (snapshot.tasterAllowed) ++diag.tasterDenied; else ++diag.protocolReject;
 #endif
@@ -192,6 +198,9 @@ class Client {
   Frame frame{};
   Session session{};
   uint64_t seq=1, since=0, received=0, next=0, retry=0, rtt=0;
+  uint64_t legacyProbeAt=0;
+  size_t responseSize=Header+wire::DisplayPayloadSize;
+  bool legacyMode=false;
   enum Phase { Connecting, Ready, Sending, Receiving } phase=Connecting;
   health::View current{};
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
@@ -230,10 +239,11 @@ class Client {
     return v;
   }
   void poll(sr::Network n,uint64_t now) {
-    if (!n.ready || !net.same(n)) { stop(); net=n; retry=0; }
+    if (!n.ready || !net.same(n)) { stop(); net=n; retry=0; legacyMode=false; legacyProbeAt=0; }
     if (!n.ready) return;
     if (fd<0) {
       if (now<retry) return;
+      if(legacyMode&&now>=legacyProbeAt) legacyMode=false;
       retry=now+1000000;
       fd=::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
       auto src=sr::address(n.local,0), dest=sr::address(n.core,Port);
@@ -261,7 +271,8 @@ class Client {
     }
     if (phase==Ready) {
       if (now<next) return;
-      frame.header(seq,session); since=now; phase=Sending;
+      frame.header(seq,session,!legacyMode); since=now; phase=Sending;
+      responseSize=Header+(legacyMode?wire::LegacyDisplayPayloadSize:wire::DisplayPayloadSize);
     }
     if (now-since>=Deadline) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
@@ -280,26 +291,31 @@ class Client {
       if (frame.used==Header) { frame.used=0; phase=Receiving; }
       return;
     }
-    if (!frame.step(fd,false,frame.bytes.size())) {
+    if (!frame.step(fd,false,responseSize)) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       if (frame.io==Frame::IoResult::Closed) ++diag.clientReceiveClosed;
       else if (frame.io==Frame::IoResult::Error) ++diag.clientReceiveError;
 #endif
+      if(frame.io==Frame::IoResult::Closed&&!legacyMode) { legacyMode=true;legacyProbeAt=now+10000000; }
       stop(); return;
     }
-    if (frame.used!=frame.bytes.size()) return;
+    if (frame.used!=responseSize) return;
     Session incoming{};
     wire::DisplaySnapshot s{};
-    if (!frame.parse(seq,incoming) || !incoming.valid() ||
+    bool extended=false;
+    if (!frame.parse(seq,incoming,extended) || extended==legacyMode || !incoming.valid() ||
         (session.valid() && !(incoming==session)) ||
-        !wire::decodeDisplay(incoming,frame.bytes.data()+Header,wire::DisplayPayloadSize,s) ||
+        !(extended?wire::decodeDisplay(incoming,frame.bytes.data()+Header,wire::DisplayPayloadSize,s):
+                   wire::decodeDisplayLegacy(incoming,frame.bytes.data()+Header,wire::LegacyDisplayPayloadSize,s)) ||
         s.tasterAllowed || s.coreTimeUs>UINT64_MAX-1000000 ||
         (current.hasSnapshot && s.coreTimeUs<=current.snapshot.coreTimeUs) || !++seq) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.clientDecodeReject;
 #endif
+      if(!legacyMode) { legacyMode=true;legacyProbeAt=now+10000000; }
       stop(); return;
     }
+    legacyMode=false;
     current.snapshot=s; current.hasSnapshot=true; current.state=health::State::Fresh;
     session=incoming; received=now; rtt=now-since; next=now+80000; phase=Ready;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)

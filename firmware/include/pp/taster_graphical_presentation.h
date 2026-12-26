@@ -9,9 +9,8 @@ namespace pp::taster_link::presentation {
 enum class Scene : uint8_t { Unavailable, Synchronising, Stale, Unsupported,
                              Ready, Starting, Racing, Paused, Finished, Fault };
 
-// V21's approved declarative screen shape. The first device increment consumes
-// the protected factory screen; named-config storage, editor/application and
-// multi-screen sequencing are separate WP8-08 delivery steps.
+// V21's approved declarative screen shape. The Core stores profiles and sends
+// only the currently applied configuration with each authoritative snapshot.
 enum Field : uint16_t {
   ClockField=1u<<0, LaneField=1u<<1, RacerField=1u<<2, LapsField=1u<<3,
   GapAheadField=1u<<4, PositionField=1u<<5, LastLapField=1u<<6,
@@ -94,8 +93,55 @@ struct Frame {
   uint8_t firstLane = 0;
   uint8_t pageIndex = 0;
   uint8_t pageCount = 1;
+  uint8_t screenIndex = 0;
   uint16_t fields = 0;
   Lane lanes[2]{};
+};
+
+struct SequenceSelection { ScreenSpec screen{}; uint8_t screenIndex=0; uint8_t pageIndex=0; };
+
+// Taster-local presentation cursor. It consumes only the Core's committed
+// auxiliary configuration carried with each coherent display snapshot. It
+// never changes race state and pauses dwell/page movement for event overlays.
+class SequenceCursor {
+ public:
+  SequenceSelection update(const health::View& view,uint64_t nowMs) {
+    SequenceSelection out{};
+    if(!view.hasSnapshot || !wire::validDisplay(view.snapshot)) { reset(); return out; }
+    const auto& s=view.snapshot;
+    const auto count=s.auxiliaryScreenCount ? s.auxiliaryScreenCount : uint8_t(1);
+    if(revision_!=s.auxiliaryConfigRevision || count!=screenCount_) {
+      revision_=s.auxiliaryConfigRevision; screenCount_=count;
+      screen_=page_=0; dwellAt_=nowMs; wasRacing_=false;
+    }
+    const bool racing=view.state==health::State::Fresh &&
+      s.lifecycle==wire::DisplayLifecycle::Racing && s.phase!=wire::Phase::Countdown &&
+      s.phase!=wire::Phase::ResumeCountdown && s.phase!=wire::Phase::Go;
+    if(racing && !wasRacing_) dwellAt_=nowMs;
+    if(racing) {
+      const uint8_t lanes=s.entryCount>2?2:s.entryCount;
+      const uint16_t fields=s.auxiliaryFields[screen_];
+      const bool hasLanes=(fields&~uint16_t(ClockField))!=0;
+      const uint8_t limit=s.auxiliaryLanesPerPage[screen_] ? s.auxiliaryLanesPerPage[screen_] : 1;
+      const uint8_t pageCount=hasLanes && lanes ? static_cast<uint8_t>((lanes+limit-1U)/limit) : 1;
+      const uint8_t dwell=s.auxiliaryDwellSeconds[screen_];
+      if(dwell>=2 && nowMs>=dwellAt_ && nowMs-dwellAt_>=uint64_t(dwell)*1000ULL) {
+        dwellAt_=nowMs;
+        if(page_+1<pageCount) ++page_;
+        else { page_=0; screen_=s.auxiliaryCycle && screen_+1<count ? static_cast<uint8_t>(screen_+1) : 0; }
+      }
+    }
+    wasRacing_=racing;
+    out.screenIndex=screen_; out.pageIndex=page_;
+    out.screen={s.auxiliaryFields[screen_],s.auxiliaryLanesPerPage[screen_],s.auxiliaryDwellSeconds[screen_]};
+    return out;
+  }
+  void reset() { screen_=page_=screenCount_=0;revision_=0;dwellAt_=0;wasRacing_=false; }
+ private:
+  uint32_t revision_=0;
+  uint8_t screen_=0,page_=0,screenCount_=0;
+  uint64_t dwellAt_=0;
+  bool wasRacing_=false;
 };
 
 inline bool requiresFullRedraw(const Frame& old, const Frame& next) {
@@ -132,8 +178,8 @@ inline const wire::DisplayLane* findLane(const wire::DisplaySnapshot& s,
 }
 
 // Pure read-only projection for the graphical S5 auxiliary. It accepts only
-// the already validated health view; it owns no race state and never infers
-// racer names, winners, or V21 predecessor gaps from unrelated fields.
+// the already validated health view and uses racer, classification, position,
+// and gap facts that the Core projected into that coherent snapshot.
 inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
                        ScreenSpec screen = kFactoryV21Screen,
                        uint8_t requestedPage = 0) {
@@ -234,6 +280,7 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
   if (!f.pageCount) f.pageCount=1;
   f.pageIndex = requestedPage < f.pageCount ? requestedPage :
                 static_cast<uint8_t>(f.pageCount-1U);
+  f.screenIndex=requestedPage;
   f.firstLane = static_cast<uint8_t>(f.pageIndex*screen.lanesPerPage);
   f.laneCount = availableLanes > f.firstLane
       ? static_cast<uint8_t>(availableLanes-f.firstLane) : 0;
@@ -260,11 +307,20 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
       std::snprintf(row.label,sizeof row.label,"%s",s.labels[laneId-1].data());
     else
       std::snprintf(row.label,sizeof row.label,"LANE %u",static_cast<unsigned>(laneId));
-    // This transport has no active racer identity. Keep the V21 field truthful.
-    std::snprintf(row.racer,sizeof row.racer,"--");
-    std::snprintf(row.gapAhead,sizeof row.gapAhead,"--");
+    if(lane && lane->racerName[0])
+      std::snprintf(row.racer,sizeof row.racer,"%s",lane->racerName.data());
+    else std::snprintf(row.racer,sizeof row.racer,"--");
+    if(lane && lane->gap==wire::Gap::Laps && lane->lapsBehind)
+      std::snprintf(row.gapAhead,sizeof row.gapAhead,"%lu LAPS",
+                    static_cast<unsigned long>(lane->lapsBehind));
+    else if(lane && lane->gap==wire::Gap::Time && lane->gapUs)
+      formatLapTime(lane->gapUs,row.gapAhead,sizeof row.gapAhead);
+    else std::snprintf(row.gapAhead,sizeof row.gapAhead,"--");
     const uint32_t laps = lane ? lane->laps : 0;
-    if (f.mode == wire::DisplayMode::Laps) {
+    if(f.scene==Scene::Finished && lane) {
+      std::snprintf(row.progress,sizeof row.progress,"%lu CLASS",
+                    static_cast<unsigned long>(lane->classified));
+    } else if (f.mode == wire::DisplayMode::Laps) {
       std::snprintf(row.progress, sizeof row.progress, "%lu / %lu",
                     static_cast<unsigned long>(laps), static_cast<unsigned long>(target));
     } else {
@@ -321,6 +377,13 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     f.overlay=1;
   }
   return f;
+}
+
+inline Frame makeConfiguredFrame(const health::View& view,uint32_t pausedElapsedMs,
+                                 const SequenceSelection& selection) {
+  auto frame=makeFrame(view,pausedElapsedMs,selection.screen,selection.pageIndex);
+  frame.screenIndex=selection.screenIndex;
+  return frame;
 }
 
 }  // namespace pp::taster_link::presentation

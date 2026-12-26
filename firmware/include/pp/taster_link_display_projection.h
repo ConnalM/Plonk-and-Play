@@ -3,6 +3,7 @@
 #include "taster_link_display_payload.h"
 #include "taster_surface.h"
 #include "taster_presentation_preferences.h"
+#include "auxiliary_display_config_store.h"
 
 namespace pp::taster_link::wire {
 
@@ -56,7 +57,10 @@ inline bool projectDisplay(const TasterSnapshot& sample,
                            const TasterPresentationPreferences* preferences,
                            uint64_t preferencesRevision,
                            const Context& context, uint64_t coreTimeUs,
-                           DisplaySnapshot& out, ProjectionReject* rejection=nullptr) {
+                           DisplaySnapshot& out, ProjectionReject* rejection=nullptr,
+                           const presentation::AuxiliaryConfig* auxiliary=nullptr,
+                           uint32_t auxiliaryRevision=0,
+                           const std::array<std::array<char,LabelSize>,2>* racerNames=nullptr) {
   if (rejection) *rejection=ProjectionReject::None;
   const auto& n=sample.state;
   const auto& p=sample.proposal;
@@ -118,6 +122,20 @@ inline bool projectDisplay(const TasterSnapshot& sample,
     s.preferencesRevision=preferencesRevision;
     s.flags|=PreferencesPresent;
   } else if(preferencesRevision) { if (rejection) *rejection=ProjectionReject::Preferences; return false; }
+  const auto factory=presentation::factoryV21Config();
+  const auto& config=auxiliary?*auxiliary:factory;
+  if(!presentation::validAuxiliaryConfig(config)) {
+    if(rejection) *rejection=ProjectionReject::Display;
+    return false;
+  }
+  s.auxiliaryConfigRevision=auxiliaryRevision;
+  s.auxiliaryScreenCount=config.screenCount;
+  s.auxiliaryCycle=config.cycle;
+  for(size_t i=0;i<8;++i) {
+    s.auxiliaryFields[i]=config.screens[i].fields;
+    s.auxiliaryLanesPerPage[i]=config.screens[i].lanesPerPage;
+    s.auxiliaryDwellSeconds[i]=config.screens[i].dwellSeconds;
+  }
   for(size_t i=0;i<s.entryCount;++i) {
     const auto& a=n.entries[i]; auto& b=s.lanes[i];
     b.lane=a.lane; b.gap=static_cast<Gap>(a.gapKind);
@@ -129,6 +147,8 @@ inline bool projectDisplay(const TasterSnapshot& sample,
     b.position=a.position; b.lapsBehind=a.lapsBehind;
     b.lastLapUs=a.lastLapTime; b.bestLapUs=a.bestLapTime;
     b.finishUs=a.finishDuration; b.overtimeUs=a.overtimeOffset; b.gapUs=a.gapTime;
+    if(racerNames && a.lane>=1 && a.lane<=2)
+      b.racerName=(*racerNames)[a.lane-1];
   }
   if(!validDisplay(s)) { if (rejection) *rejection=ProjectionReject::Display; return false; }
   out=s; return true;

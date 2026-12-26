@@ -38,6 +38,7 @@
 #include "pp/physical_sd_owner.h"
 #include "pp/sd_store_arduino.h"
 #include "pp/mug_catalog.h"
+#include "pp/auxiliary_display_config_store.h"
 #include "pp/race_control.h"
 #include "pp/race_engine.h"
 #include "pp/system_time.h"
@@ -126,7 +127,7 @@ class CoreRuntime {
                  nullptr,
 #endif
                  &maintenance_,
-                 &detectors_, &mugCatalog_, &raceControl_, &presentationPreferences_),
+                 &detectors_, &mugCatalog_, &raceControl_, &presentationPreferences_, &auxiliaryConfigs_),
         memoryModule_(bus_, memoryEndpoint_, memory_) {}
 
   void begin() {
@@ -143,6 +144,12 @@ class CoreRuntime {
     const bool physicalSdReady = physicalSdOwner_.begin();
     const bool sdStoreReady = sdPersistence_.begin(
         "/pp-p1", pp::Esp32SpiSdStore::StartupCleanup::PreserveSlotTemps);
+    const auto auxiliaryConfigLoad=auxiliaryConfigs_.load();
+    ESP_LOGI("CORE", "Auxiliary configs=%s saved=%u applied=%s",
+             auxiliaryConfigLoad==pp::taster_link::presentation::AuxiliaryDisplayConfigStore::LoadResult::Loaded ? "LOADED" :
+             auxiliaryConfigLoad==pp::taster_link::presentation::AuxiliaryDisplayConfigStore::LoadResult::FactoryNoCard ? "FACTORY_NO_SD" :
+             auxiliaryConfigLoad==pp::taster_link::presentation::AuxiliaryDisplayConfigStore::LoadResult::FactoryMissing ? "FACTORY_DEFAULT" : "FACTORY_RECOVERY",
+             static_cast<unsigned>(auxiliaryConfigs_.snapshot().count), auxiliaryConfigs_.snapshot().applied.name);
     const auto mugCatalogLoad = mugCatalog_.load();
     const char* mugCatalogState =
         mugCatalogLoad == pp::MugCatalog::LoadResult::Remembered ? "REMEMBERED" :
@@ -237,9 +244,29 @@ class CoreRuntime {
       context.session = session;
       context.tasterAllowed = false;
       const auto prefs = presentationPreferences_.committed();
+      const auto auxiliaryMode=static_cast<pp::taster_link::wire::DisplayMode>(
+          sample.state.lifecycle==pp::SessionLifecycle::Ready ? sample.proposal.mode : sample.state.sessionMode);
+      const auto auxiliaryConfig=auxiliaryConfigs_.effectiveForMode(auxiliaryMode);
+      std::array<std::array<char,pp::taster_link::wire::LabelSize>,2> racerNames{};
+      for(uint8_t i=0;i<sample.state.entryCount;++i) {
+        const auto& live=sample.state.entries[i];
+        if(live.lane<1 || live.lane>2) continue;
+        if(sample.state.lifecycle==pp::SessionLifecycle::Ready) {
+          for(uint8_t j=0;j<sample.proposal.activeLanes;++j)
+            if(sample.proposal.entries[j].mugId==live.mugId) {
+              pp::taster_link::wire::copyDisplayLabel(racerNames[live.lane-1],sample.proposal.entries[j].mugName); break;
+            }
+        } else if(const auto* definition=raceControl_.definition()) {
+          for(uint8_t j=0;j<definition->entryCount();++j)
+            if(definition->entry(j).mugId==live.mugId) {
+              pp::taster_link::wire::copyDisplayLabel(racerNames[live.lane-1],definition->entry(j).mugName); break;
+            }
+        }
+      }
       pp::taster_link::wire::ProjectionReject rejection{};
       const bool ok=pp::taster_link::wire::projectDisplay(sample,prefs.loaded?&prefs.value:nullptr,
-          prefs.loaded?prefs.revision:0,context,now,out,&rejection);
+          prefs.loaded?prefs.revision:0,context,now,out,&rejection,
+          &auxiliaryConfig.applied,auxiliaryConfigs_.generation(),&racerNames);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       if (!ok) display_.noteProjectionReject(static_cast<uint8_t>(rejection));
 #endif
@@ -425,6 +452,7 @@ class CoreRuntime {
   pp::diagnostic::ControllerDiagnostics controllerDiagnostics_{
       bus_, bus_.attach(pp::Role::Diagnostics), diagnosticStorage_};
   pp::Esp32SpiSdStore sdPersistence_{physicalSdOwner_};
+  pp::taster_link::presentation::AuxiliaryDisplayConfigStore auxiliaryConfigs_{sdPersistence_};
   pp::MugCatalog mugCatalog_{sdPersistence_};
   pp::Memory memory_;
   pp::TrackConfigurationMemory trackConfiguration_;

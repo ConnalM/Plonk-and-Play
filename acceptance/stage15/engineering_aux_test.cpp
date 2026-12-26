@@ -1,6 +1,7 @@
 #define PP_TIMED_STAGE_ENGINEERING 1
 #define PP_DRAG_ENGINEERING 1
 #include "engineering_rig.h"
+#include <array>
 #include "pp/wp7_run_display.h"
 #include <string>
 #include <vector>
@@ -134,11 +135,20 @@ int main() {
     sample.proposalRevision=sample.state.proposalRevision;
     Context context{{12,34},5,9,42,sample.proposalRevision,Lifecycle::Finished,true};
     w::DisplaySnapshot view{}, decoded{};
-    assert(w::projectDisplay(sample,nullptr,0,context,clockUs,view));
+    std::array<std::array<char,w::LabelSize>,2> racerNames{};
+    std::strcpy(racerNames[0].data(),"Test Racer");
+    assert(w::projectDisplay(sample,nullptr,0,context,clockUs,view,nullptr,nullptr,0,&racerNames));
     assert(!view.tasterAllowed);
     uint8_t bytes[w::DisplayPayloadSize]{};
     assert(w::encodeDisplay(view,bytes,sizeof(bytes)));
     assert(w::decodeDisplay(context.session,bytes,sizeof(bytes),decoded));
+    assert(!std::strcmp(decoded.lanes[0].racerName.data(),"Test Racer"));
+    uint8_t legacy[w::LegacyDisplayPayloadSize]{};
+    assert(w::encodeDisplayLegacy(view,legacy,sizeof(legacy)));
+    w::DisplaySnapshot legacyDecoded{};
+    assert(w::decodeDisplayLegacy(context.session,legacy,sizeof(legacy),legacyDecoded));
+    assert(!legacyDecoded.lanes[0].racerName[0]);
+    assert(legacyDecoded.auxiliaryScreenCount==1 && legacyDecoded.auxiliaryFields[0]==15);
     if (drag) {
       assert(decoded.activeMode==w::DisplayMode::Drag && decoded.red);
       assert(decoded.reactionMagnitudeUs==80000 && decoded.elapsedUs==6710000);
@@ -177,7 +187,7 @@ int main() {
     assert(renderRacingCard(client.view(clockUs+second),card));
     assert(!strcmp(card.status,"Link stale") && !card.time[0] && !card.detail[0]);
     assert(!renderRacingCard(health::View{},card) && !card.status[0]);
-    bytes[322]=1;
+    bytes[329]=0; // zero the factory screen field mask in the new config extension
     assert(!w::decodeDisplay(context.session,bytes,sizeof(bytes),decoded));
     view.tasterAllowed=true;
     assert(!w::validDisplay(view));

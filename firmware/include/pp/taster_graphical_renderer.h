@@ -202,7 +202,8 @@ class Renderer final {
     uint8_t count=0;
     constexpr uint16_t fields[]={LaneField,RacerField,LapsField,GapAheadField,
                                   PositionField,LastLapField,BestLapField,FinishTimeField};
-    const char* labels[]={"LANE","RACER","LAPS","GAP AHEAD","POSITION","LAST LAP","BEST LAP","FINISH TIME"};
+    const char* labels[]={"LANE","RACER",f.scene==Scene::Finished?"CLASS":"LAPS",
+                          "GAP AHEAD","POSITION","LAST LAP","BEST LAP","FINISH TIME"};
     for (auto field:fields) if (f.fields&field) ++count;
     if (!count) return;
     const int width=764/count;

@@ -29,6 +29,7 @@
 #include "mug_catalog.h"
 #include "fixture_command_queue.h"
 #include "taster_presentation_preferences.h"
+#include "auxiliary_display_config_store.h"
 #if defined(PP_PHASE8B_REAL_SD)
 #include "physical_sd_owner.h"
 #endif
@@ -99,11 +100,13 @@ public:
                    DetectorProvider* detectorProvider = nullptr,
                    MugCatalog* mugCatalog = nullptr,
                    MugCatalogAuthority* mugAuthority = nullptr,
-                   TasterPresentationPreferencesController* tasterPreferences = nullptr)
+                   TasterPresentationPreferencesController* tasterPreferences = nullptr,
+                   taster_link::presentation::AuxiliaryDisplayConfigStore* auxiliaryConfigs = nullptr)
       : bus_(bus), endpoint_(endpoint), noticeboard_(noticeboard),
         authority_(authority ? authority : &fallback_), history_(history), records_(records), detailSource_(detailSource),
         physicalOwner_(physicalOwner), firmwareUpdate_(firmwareUpdate), maintenance_(maintenance), detectorProvider_(detectorProvider),
-        mugCatalog_(mugCatalog), mugAuthority_(mugAuthority), tasterPreferences_(tasterPreferences) {
+        mugCatalog_(mugCatalog), mugAuthority_(mugAuthority), tasterPreferences_(tasterPreferences),
+        auxiliaryConfigs_(auxiliaryConfigs) {
     controllerEpoch_ = newControllerEpoch();
   }
   uint64_t controllerEpoch() const { return controllerEpoch_; }
@@ -749,6 +752,7 @@ private:
   MugCatalog* mugCatalog_ = nullptr;
   MugCatalogAuthority* mugAuthority_ = nullptr;
   TasterPresentationPreferencesController* tasterPreferences_ = nullptr;
+  taster_link::presentation::AuxiliaryDisplayConfigStore* auxiliaryConfigs_ = nullptr;
   VolatileAuthorityStore fallback_;
   ExternalWifiManager network_{};
   httpd_handle_t server_ = nullptr;
@@ -2648,6 +2652,139 @@ private:
     trace.complete(sent);
     return sent;
   }
+  static bool auxiliaryBody(httpd_req_t* request,char* body,size_t capacity) {
+    if(!request||!body||capacity<2||request->content_len<=0||
+       static_cast<size_t>(request->content_len)>=capacity) return false;
+    int received=0;
+    while(received<request->content_len) {
+      const int n=httpd_req_recv(request,body+received,request->content_len-received);
+      if(n<=0) return false;
+      received+=n;
+    }
+    body[received]='\0'; return true;
+  }
+  static bool auxiliaryString(const char* body,const char* key,char* out,size_t capacity) {
+    if(!body||!key||!out||!capacity) return false;
+    const char* field=strstr(body,key); const char* colon=field?strchr(field,':'):nullptr;
+    if(!colon) return false; const char* p=colon+1;
+    while(*p==' '||*p=='\t'||*p=='\r'||*p=='\n') ++p;
+    if(*p++!='"') return false;
+    size_t n=0;
+    while(*p&&*p!='"') {
+      if(*p=='\\'||static_cast<unsigned char>(*p)<0x20||n+1>=capacity) return false;
+      out[n++]=*p++;
+    }
+    if(*p!='"') return false; out[n]='\0'; return true;
+  }
+  static bool auxiliaryNumber(const char* body,const char* key,unsigned long& out) {
+    const char* field=strstr(body,key); const char* colon=field?strchr(field,':'):nullptr;
+    if(!colon) return false; char* end=nullptr; const unsigned long value=strtoul(colon+1,&end,10);
+    if(end==colon+1) return false;
+    while(*end==' '||*end=='\t'||*end=='\r'||*end=='\n') ++end;
+    if(*end!=','&&*end!='}'&&*end!=']') return false; out=value; return true;
+  }
+  static bool auxiliaryBool(const char* body,const char* key,bool& out) {
+    const char* field=strstr(body,key); const char* colon=field?strchr(field,':'):nullptr;
+    if(!colon) return false; const char* p=colon+1;
+    while(*p==' '||*p=='\t'||*p=='\r'||*p=='\n') ++p;
+    if(!strncmp(p,"true",4)) { out=true; return true; }
+    if(!strncmp(p,"false",5)) { out=false; return true; }
+    return false;
+  }
+  static bool auxiliaryConfigFromBody(const char* body,
+       taster_link::presentation::AuxiliaryConfig& config) {
+    using namespace taster_link::presentation;
+    if(!auxiliaryString(body,"\"name\"",config.name,sizeof config.name)) return false;
+    unsigned long association=0;
+    unsigned long maxAssociation=static_cast<unsigned long>(taster_link::wire::DisplayMode::Timed);
+#if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
+    maxAssociation=static_cast<unsigned long>(taster_link::wire::DisplayMode::Drag);
+#endif
+    if(!auxiliaryNumber(body,"\"association\"",association)||association>maxAssociation) return false;
+    config.association=static_cast<taster_link::wire::DisplayMode>(association);
+    if(!auxiliaryBool(body,"\"cycle\"",config.cycle)) return false;
+    const char* key=strstr(body,"\"screens\""); const char* start=key?strchr(key,'['):nullptr;
+    if(!start) return false; ++start;
+    config.screenCount=0;
+    while(*start&&*start!=']') {
+      while(*start==' '||*start=='\t'||*start=='\r'||*start=='\n'||*start==',') ++start;
+      if(*start==']') break;
+      if(*start!='{'||config.screenCount>=8) return false;
+      const char* end=strchr(start,'}'); if(!end) return false;
+      char screen[192]{}; const size_t length=static_cast<size_t>(end-start+1);
+      if(length>=sizeof screen) return false; memcpy(screen,start,length); screen[length]='\0';
+      unsigned long fields=0,limit=0,dwell=0;
+      if(!auxiliaryNumber(screen,"\"fields\"",fields)||fields>65535||
+         !auxiliaryNumber(screen,"\"limit\"",limit)||limit>255||
+         !auxiliaryNumber(screen,"\"dwell\"",dwell)||dwell>255) return false;
+      config.screens[config.screenCount++]={static_cast<uint16_t>(fields),
+        static_cast<uint8_t>(limit),static_cast<uint8_t>(dwell)};
+      start=end+1;
+    }
+    return validAuxiliaryConfig(config);
+  }
+  static bool auxiliaryConfigJson(const taster_link::presentation::AuxiliaryConfig& config,
+                                  char* out,size_t capacity,size_t& used) {
+    int n=snprintf(out+used,capacity-used,
+      "{\"name\":\"%s\",\"association\":%u,\"cycle\":%s,\"screens\":[",
+      config.name,unsigned(config.association),config.cycle?"true":"false");
+    if(n<0||static_cast<size_t>(n)>=capacity-used) return false; used+=static_cast<size_t>(n);
+    for(uint8_t i=0;i<config.screenCount;++i) {
+      const auto& screen=config.screens[i];
+      n=snprintf(out+used,capacity-used,"%s{\"fields\":%u,\"limit\":%u,\"dwell\":%u}",
+        i?",":"",unsigned(screen.fields),unsigned(screen.lanesPerPage),unsigned(screen.dwellSeconds));
+      if(n<0||static_cast<size_t>(n)>=capacity-used) return false; used+=static_cast<size_t>(n);
+    }
+    n=snprintf(out+used,capacity-used,"]}");
+    if(n<0||static_cast<size_t>(n)>=capacity-used) return false; used+=static_cast<size_t>(n); return true;
+  }
+  static esp_err_t auxiliaryConfigurationsRoute(httpd_req_t* request) {
+    RequestTrace trace(instance(),"/taster/auxiliary");
+    BrowserInterface* browser=instance(); client(request);
+    if(!browser->auxiliaryConfigs_) { httpd_resp_set_status(request,"503 Service Unavailable");trace.complete(ESP_ERR_INVALID_STATE);return ESP_FAIL; }
+    const auto state=browser->auxiliaryConfigs_->snapshot();
+    constexpr size_t Capacity=16384;
+    char* json=static_cast<char*>(malloc(Capacity)); size_t used=0;
+    if(!json) { httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"configuration response unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL; }
+    int n=snprintf(json,Capacity,"{\"available\":true,\"selected\":\"%s\",\"applied\":",state.selected);
+    bool ok=n>=0&&static_cast<size_t>(n)<Capacity; if(ok) used=static_cast<size_t>(n);
+    if(ok) ok=auxiliaryConfigJson(state.applied,json,Capacity,used);
+    if(ok) { n=snprintf(json+used,Capacity-used,",\"profiles\":["); ok=n>=0&&static_cast<size_t>(n)<Capacity; if(ok) used+=static_cast<size_t>(n); }
+    for(uint8_t i=0;ok&&i<state.count;++i) {
+      if(i) { if(used+1>=Capacity) { ok=false; break; } json[used++]=','; }
+      ok=auxiliaryConfigJson(state.saved[i],json,Capacity,used);
+    }
+    if(ok) { n=snprintf(json+used,Capacity-used,"]}");ok=n>=0&&static_cast<size_t>(n)<Capacity;if(ok)used+=static_cast<size_t>(n); }
+    if(!ok) { free(json); httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"configuration response too large");trace.complete(ESP_ERR_INVALID_SIZE);return ESP_FAIL; }
+    httpd_resp_set_type(request,"application/json");httpd_resp_set_hdr(request,"Cache-Control","no-store");
+    const esp_err_t sent=httpd_resp_send(request,json,used);free(json);trace.complete(sent);return sent;
+  }
+  static esp_err_t auxiliaryConfigurationUpdateRoute(httpd_req_t* request) {
+    RequestTrace trace(instance(),"/request/taster/auxiliary");
+    BrowserInterface* browser=instance(); const uint64_t owner=client(request);
+    if(!browser->authorizesStart(owner)) { httpd_resp_send_err(request,HTTPD_403_FORBIDDEN,"controlling Race Director required");trace.complete(ESP_ERR_INVALID_STATE);return ESP_FAIL; }
+    char body[2048]{};
+    if(!auxiliaryBody(request,body,sizeof body)) { httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"valid auxiliary configuration required");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL; }
+    char action[24]{}; bool accepted=false; bool saveAs=false;
+    if(!auxiliaryString(body,"\"action\"",action,sizeof action)) { httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"auxiliary action required");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL; }
+    auto* store=browser->auxiliaryConfigs_;
+    if(!strcmp(action,"apply")||!strcmp(action,"save")) {
+      taster_link::presentation::AuxiliaryConfig config{};
+      accepted=auxiliaryConfigFromBody(body,config);
+      if(accepted&& !strcmp(action,"apply")) accepted=store&&store->apply(config);
+      else if(accepted) { (void)auxiliaryBool(body,"\"saveAs\"",saveAs); accepted=store&&store->save(config,saveAs); }
+    } else {
+      char name[24]{};
+      if(!strcmp(action,"rename")) { char oldName[24]{}; accepted=auxiliaryString(body,"\"oldName\"",oldName,sizeof oldName)&&auxiliaryString(body,"\"newName\"",name,sizeof name)&&store&&store->rename(oldName,name); }
+      else if(!strcmp(action,"delete")) accepted=auxiliaryString(body,"\"name\"",name,sizeof name)&&store&&store->erase(name);
+      else if(!strcmp(action,"select")) accepted=auxiliaryString(body,"\"name\"",name,sizeof name)&&store&&store->select(name);
+      else if(!strcmp(action,"restore")) { bool confirmed=false; accepted=auxiliaryBool(body,"\"confirmed\"",confirmed)&&confirmed&&store&&store->restoreFactory(); }
+    }
+    const char* status=accepted?"200 OK":"400 Bad Request";
+    httpd_resp_set_status(request,status);httpd_resp_set_type(request,"application/json");
+    const esp_err_t sent=httpd_resp_sendstr(request,accepted?"{\"accepted\":true}":"{\"accepted\":false,\"result\":\"REJECTED_OR_STORAGE_UNAVAILABLE\"}");
+    trace.complete(sent);return sent;
+  }
   static bool mugNameFromBody(httpd_req_t* request, char* out, size_t cap) {
     if (!request || !out || cap < 2 || request->content_len <= 0 || request->content_len >= 256) return false;
     char body[256]{}; int received=0;
@@ -3858,6 +3995,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
       {"/network/forget", HTTP_POST, networkForgetRoute, nullptr},
       {"/proposal", HTTP_GET, proposalRoute, nullptr},
       {"/taster/preferences", HTTP_GET, tasterPreferencesRoute, nullptr},
+      {"/taster/auxiliary", HTTP_GET, auxiliaryConfigurationsRoute, nullptr},
       {"/racers", HTTP_GET, racersRoute, nullptr},
       {"/request/mug/create", HTTP_POST, mugCreateRoute, nullptr},
       {"/practice-summary", HTTP_GET, practiceSummaryRoute, nullptr},
@@ -3881,6 +4019,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
       {"/request/setup", HTTP_POST, setupRoute, nullptr},
       {"/request/taster/preferences", HTTP_POST, tasterPreferencesUpdateRoute, nullptr},
       {"/request/taster/preferences/restore-factory", HTTP_POST, tasterPreferencesRestoreRoute, nullptr},
+      {"/request/taster/auxiliary", HTTP_POST, auxiliaryConfigurationUpdateRoute, nullptr},
       {"/request/pause", HTTP_POST, pauseRoute, nullptr},
       {"/request/resume", HTTP_POST, resumeRoute, nullptr},
       {"/request/end-session", HTTP_POST, endSessionRoute, nullptr},
