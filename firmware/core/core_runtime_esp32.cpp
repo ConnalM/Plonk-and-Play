@@ -266,7 +266,7 @@ class CoreRuntime {
       pp::taster_link::wire::ProjectionReject rejection{};
       const bool ok=pp::taster_link::wire::projectDisplay(sample,prefs.loaded?&prefs.value:nullptr,
           prefs.loaded?prefs.revision:0,context,now,out,&rejection,
-          &auxiliaryConfig.applied,auxiliaryConfigs_.generation(),&racerNames);
+          &auxiliaryConfig,auxiliaryConfigs_.generation(),&racerNames);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       if (!ok) display_.noteProjectionReject(static_cast<uint8_t>(rejection));
 #endif
