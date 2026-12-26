@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
+#include <algorithm>
 #include <cstring>
 #include "board_display_esp32s3.h"
 #include "taster_graphical_presentation.h"
@@ -51,7 +52,7 @@ class Renderer final {
     } else if (frame.fullScreenStart) {
       drawStart(gfx,frame);
     } else {
-      if (dirty.has(Wp7UiComponent::ActiveTop)) drawClock(gfx,frame);
+      if (dirty.has(Wp7UiComponent::ActiveTop)) drawClock(gfx,frame,false);
       if (dirty.has(Wp7UiComponent::Lane1Static)||dirty.has(Wp7UiComponent::Lane1Metrics)||
           dirty.has(Wp7UiComponent::Lane1Target)) {
         const int bottom=frame.pageCount>1?400:430;
@@ -67,7 +68,7 @@ class Renderer final {
              rowHeight>8?rowHeight-8:rowHeight);
       }
       if (dirty.has(Wp7UiComponent::BottomMessage)) drawFooter(gfx,frame);
-      if (frame.overlay && frame.pausePhase!=previous_.pausePhase) drawOverlay(gfx,frame);
+      if (frame.overlay) drawOverlay(gfx,frame);
     }
     previous_ = frame;
     havePrevious_ = true;
@@ -125,7 +126,7 @@ class Renderer final {
   }
   static void text(Arduino_RGB_Display* gfx, const char* value, int centerX,
                    int top, const Wp7AaFont* font, uint16_t color,
-                   uint16_t background) {
+                   uint16_t background, int clipLeft=0, int clipRight=799) {
     if (!gfx || !value || !font) return;
     int width = 0;
     int minY = 0, maxY = 0;
@@ -159,8 +160,9 @@ class Renderer final {
         for (uint8_t col = 0; col < gw; ++col, ++index) {
           const uint8_t packed = pgm_read_byte(&font->bitmap[offset + (index >> 1)]);
           const uint8_t alpha = (index & 1U) ? (packed & 15U) : (packed >> 4);
-          if (alpha) gfx->writePixel(x + xo + col, baseline + yo + row,
-                                     blend(background,color,alpha));
+          const int pixelX=x+xo+col;
+          if (alpha && pixelX>=clipLeft && pixelX<=clipRight)
+            gfx->writePixel(pixelX, baseline + yo + row,blend(background,color,alpha));
         }
       }
       x += pgm_read_byte(&g->xAdvance);
@@ -227,45 +229,55 @@ class Renderer final {
         }
       }
       if (changed) {
-        if (previous) gfx->fillRect(left+2,y+24,width-4,height-28,kPanel);
-        text(gfx,labels[n],center,y+16,&Wp7BarlowSemiCondensedSemiBold24,kMuted,kPanel);
+        if (previous) {
+          const int clearLeft=left+(fields[n]==LaneField&&column==0?9:2);
+          gfx->fillRect(clearLeft,y+36,width-(clearLeft-left)-2,height-40,kPanel);
+        }
+        const int clipLeft=left+(fields[n]==LaneField&&column==0?9:2);
+        const int clipRight=left+width-3;
+        text(gfx,labels[n],center,y+16,&Wp7BarlowSemiCondensedSemiBold24,kMuted,kPanel,clipLeft,clipRight);
       }
       if (!changed) { ++column; continue; }
       if (fields[n]==LaneField) {
+        if(previous&&row.graphic!=previous->graphic&&column==0)
+          gfx->fillRect(18,y,7,height,row.graphic==wire::Graphic::RedEtype?kLaneRed:kLaneGreen);
         const auto& asset=row.graphic==wire::Graphic::RedEtype?kWp7Etype:kWp7Mgb;
-        const int carWidth=width>180?112:width>100?64:0;
+        const int carWidth=std::min(width-16,width>180?112:width>100?64:80);
         if (carWidth) car(gfx,asset,center-carWidth/2,y+32,carWidth,height>145?54:40);
-        text(gfx,row.label,center,y+height-25,&Wp7BarlowSemiCondensedBold28,kText,kPanel);
+        text(gfx,row.label,center,y+height-25,&Wp7BarlowSemiCondensedBold28,kText,kPanel,left+9,left+width-3);
       } else if (fields[n]==RacerField) {
-        text(gfx,row.racer,center,y+height/2,&Wp7BarlowSemiCondensedBold40,kText,kPanel);
+        text(gfx,row.racer,center,y+height/2,width<160?&Wp7BarlowSemiCondensedBold28:&Wp7BarlowSemiCondensedBold40,kText,kPanel,left+2,left+width-3);
       } else if (fields[n]==LapsField) {
-        text(gfx,row.progress,center,y+height/2,&Wp7BarlowSemiCondensedBold40,kYellow,kPanel);
+        text(gfx,row.progress,center,y+height/2,width<160?&Wp7BarlowSemiCondensedBold28:&Wp7BarlowSemiCondensedBold40,kYellow,kPanel,left+2,left+width-3);
       } else if (fields[n]==GapAheadField) {
-        text(gfx,row.gapAhead,center,y+height/2,&Wp7BarlowSemiCondensedBold28,kYellow,kPanel);
+        text(gfx,row.gapAhead,center,y+height/2,&Wp7BarlowSemiCondensedBold28,kYellow,kPanel,left+2,left+width-3);
       } else if (fields[n]==PositionField) {
         text(gfx,row.position[0]?row.position:"--",center,y+height/2,
-             &Wp7BarlowSemiCondensedBold40,kYellow,kPanel);
+             width<160?&Wp7BarlowSemiCondensedBold28:&Wp7BarlowSemiCondensedBold40,kYellow,kPanel,left+2,left+width-3);
       } else if (fields[n]==LastLapField) {
-        text(gfx,row.last,center,y+height/2,&Wp7BarlowSemiCondensedBold28,kText,kPanel);
+        text(gfx,row.last,center,y+height/2,&Wp7BarlowSemiCondensedBold28,kText,kPanel,left+2,left+width-3);
       } else if (fields[n]==BestLapField) {
-        text(gfx,row.best,center,y+height/2,&Wp7BarlowSemiCondensedBold28,kText,kPanel);
+        text(gfx,row.best,center,y+height/2,&Wp7BarlowSemiCondensedBold28,kText,kPanel,left+2,left+width-3);
       } else if (fields[n]==FinishTimeField) {
         text(gfx,row.finish[0]?row.finish:"--",center,y+height/2,
-             &Wp7BarlowSemiCondensedBold28,kText,kPanel);
+             &Wp7BarlowSemiCondensedBold28,kText,kPanel,left+2,left+width-3);
       }
       ++column;
     }
   }
   static void drawHeader(Arduino_RGB_Display* gfx,const Frame& f) {
     text(gfx,"P&P",72,15,&Wp7BarlowSemiCondensedBold40,kYellow,kBackground);
-    text(gfx,f.heading,205,21,&Wp7BarlowSemiCondensedBold28,kText,kBackground);
+    text(gfx,f.heading,440,21,&Wp7BarlowSemiCondensedBold28,kText,kBackground,110,785);
   }
-  static void drawClock(Arduino_RGB_Display* gfx,const Frame& f) {
+  static void drawClock(Arduino_RGB_Display* gfx,const Frame& f,bool full=true) {
     if (f.fields==ClockField) {
-      gfx->fillRect(0,84,800,346,kBackground);
+      if(full) gfx->fillRect(0,84,800,346,kBackground);
+      else gfx->fillRect(200,178,400,150,kBackground);
       if (f.clock[0]) {
         text(gfx,f.clockLabel,400,175,&Wp7BarlowSemiCondensedSemiBold30,kMuted,kBackground);
         text(gfx,f.clock,400,270,&Wp7BarlowSemiCondensedBold40,kYellow,kBackground);
+      } else {
+        text(gfx,f.status,400,250,&Wp7BarlowSemiCondensedBold40,kYellow,kBackground);
       }
       return;
     }
@@ -284,7 +296,9 @@ class Renderer final {
                           &Wp7BarlowSemiCondensedSemiBold24,kYellow,0x0A62);
   }
   static void drawStart(Arduino_RGB_Display* gfx,const Frame& f) {
-    gfx->fillScreen(kBackground);
+    gfx->fillRect(0,0,800,155,kBackground);
+    gfx->fillRect(0,170,800,210,kBackground);
+    gfx->fillRect(0,420,800,60,kBackground);
     const uint16_t ink=f.green?kGreen:kYellow;
     text(gfx,f.status,400,95,&Wp7BarlowSemiCondensedBold40,ink,kBackground);
     for(int i=0;i<5;++i) drawLight(gfx,f,i,100+i*150,255,58);
@@ -307,7 +321,7 @@ class Renderer final {
     if (f.fullScreenStart) { drawStart(gfx,f); return; }
     gfx->fillScreen(kBackground);
     drawHeader(gfx,f);
-    drawClock(gfx,f);
+    drawClock(gfx,f,true);
     const int top=92;
     const int bottom=f.pageCount>1?400:430;
     const int rowHeight=f.laneCount?((bottom-top)/f.laneCount):0;

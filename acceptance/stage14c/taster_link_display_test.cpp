@@ -33,7 +33,10 @@ static w::Read feed(w::StreamDecoder& d,const w::Packet& p,size_t a,size_t b,w::
   return r;
 }
 int main() {
-  static_assert(w::DisplayPayloadSize==322 && w::MaxFrame==386);
+  static_assert(w::LegacyDisplayPayloadSize==322);
+  static_assert(w::DisplayPayloadSize==410 && w::MaxFrame==474);
+  static_assert(w::HeaderSize+w::LegacyDisplayPayloadSize+w::TagSize==386);
+  static_assert(w::HeaderSize+w::DisplayPayloadSize+w::TagSize==474);
   const Session session{12,34};
   Context c{session,5,9,42,7,Lifecycle::Racing,true};
   TasterSnapshot sample{};
@@ -82,9 +85,11 @@ int main() {
          ctx.proposalRevision==c.proposalRevision && ctx.lifecycle==c.lifecycle &&
          ctx.tasterAllowed==c.tasterAllowed);
   const auto frame=w::displayState(s,1);
+  uint8_t legacyPayload[w::LegacyDisplayPayloadSize]{};
+  assert(w::encodeDisplayLegacy(s,legacyPayload,sizeof legacyPayload));
   TestMac mac; w::Packet packet;
   assert(w::seal(frame,w::Direction::ToTaster,mac,packet));
-  assert(packet.length==386);
+  assert(packet.length==474);
   assert(packet.bytes[5]==6 && packet.bytes[6]==1 && packet.bytes[7]==66);
   for(size_t split=1;split<packet.length;++split) {
     w::StreamDecoder d(session,w::Direction::ToTaster,mac);

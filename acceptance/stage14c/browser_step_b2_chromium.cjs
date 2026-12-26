@@ -70,12 +70,40 @@ async function mockedPage(browser, viewport, model) {
         model.preferences = { lane1Label: 'LANE 1', lane2Label: 'LANE 2', lane1Graphic: 0, lane2Graphic: 1 };
         return json({ accepted: true });
       }
+      if (pathname === '/request/taster/auxiliary') {
+        const submitted = JSON.parse(request.postData() || '{}');
+        model.auxiliaryActions.push(submitted);
+        if (submitted.action === 'apply') model.auxiliary.applied = submitted.config;
+        if (submitted.action === 'save') {
+          const name = submitted.config.name;
+          const index = model.auxiliary.profiles.findIndex(profile => profile.name === name);
+          if (index < 0) model.auxiliary.profiles.push(submitted.config);
+          else model.auxiliary.profiles[index] = submitted.config;
+          if (submitted.saveAs) model.auxiliary.selected = name;
+        }
+        if (submitted.action === 'select') model.auxiliary.selected = submitted.name;
+        if (submitted.action === 'rename') {
+          const profile = model.auxiliary.profiles.find(item => item.name === submitted.oldName);
+          if (profile) profile.name = submitted.newName;
+          model.auxiliary.selected = submitted.newName;
+        }
+        if (submitted.action === 'delete') {
+          model.auxiliary.profiles = model.auxiliary.profiles.filter(item => item.name !== submitted.name);
+          model.auxiliary.selected = 'Factory default';
+        }
+        if (submitted.action === 'restore') {
+          model.auxiliary.selected = 'Factory default';
+          model.auxiliary.applied = { name: 'Factory default', association: 0, cycle: false, screens: [{ fields: 15, limit: 2, dwell: 5 }] };
+        }
+        return json({ accepted: true });
+      }
       return route.fulfill({ status: 204 });
     }
     if (pathname === '/state') return json(state());
     if (pathname === '/proposal') return json(proposal(model.revision));
     if (pathname === '/context') return json(context(model));
     if (pathname === '/taster/preferences') return json(model.preferences || { lane1Label: 'LANE 1', lane2Label: 'LANE 2', lane1Graphic: 0, lane2Graphic: 1 });
+    if (pathname === '/taster/auxiliary') return json(model.auxiliary);
     if (pathname === '/track/setup') {
       model.trackRequests += 1;
       if (model.delayTrack) await new Promise(resolve => setTimeout(resolve, model.delayTrack));
@@ -154,6 +182,41 @@ async function assertTasterPresentation(browser, viewport) {
   await page.screenshot({ path: path.join(evidence, 'taster-presentation-' + viewport.name + '.png'), fullPage: true });
   await assertReadable(page);
   assertNoUnexpectedErrors(errors, 'C1 Browser exception or console error');
+  await page.close();
+}
+
+async function assertAuxiliaryConfigurator(browser) {
+  const config = { name: 'Track night', association: 0, cycle: false, screens: [{ fields: 15, limit: 2, dwell: 5 }] };
+  const model = { revision: 7, posts: [], writes: [], trackRequests: 0, racerRequests: 0,
+    auxiliaryActions: [], auxiliary: { available: true, selected: config.name, applied: structuredClone(config), profiles: [structuredClone(config)] } };
+  const { page, errors } = await mockedPage(browser, { width: 1280, height: 900 }, model);
+  await page.locator('#settingsNav').click();
+  await page.getByRole('heading', { name: 'Taster presentation', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'OPEN SCREEN CONFIGURATOR' }).click();
+  await page.getByRole('heading', { name: 'Auxiliary Screen Configurator', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Clock only', exact: true }).click();
+  await page.locator('#auxApply').click();
+  await page.getByText('Applied to the auxiliary display.').waitFor();
+  assert.equal(model.auxiliary.applied.screens[0].fields, 1, 'Apply did not deliver Clock only');
+  page.once('dialog', dialog => dialog.accept('Race night'));
+  await page.locator('#auxSaveAs').click();
+  await page.getByLabel('Saved configuration').selectOption('Race night');
+  assert.ok(model.auxiliaryActions.some(item => item.action === 'save' && item.saveAs === true));
+  page.once('dialog', dialog => dialog.accept('Sprint night'));
+  await page.locator('#auxRename').click();
+  await page.getByLabel('Saved configuration').selectOption('Factory default');
+  await page.getByLabel('Saved configuration').selectOption('Sprint night');
+  assert.equal(model.auxiliary.selected, 'Sprint night', 'Select did not update saved selection');
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#auxDelete').click();
+  await page.getByLabel('Saved configuration').selectOption('Factory default');
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#auxRestore').click();
+  await page.getByText('Factory defaults applied; named configurations retained.').waitFor();
+  for (const action of ['apply', 'save', 'rename', 'select', 'delete', 'restore'])
+    assert.ok(model.auxiliaryActions.some(item => item.action === action), `missing configurator ${action} request`);
+  assert.equal(model.auxiliary.applied.screens[0].fields, 15, 'Restore did not reapply factory configuration');
+  assertNoUnexpectedErrors(errors, 'auxiliary configurator browser exception');
   await page.close();
 }
 
@@ -285,6 +348,7 @@ function assertNoUnexpectedErrors(errors, label) {
     assertNoUnexpectedErrors(delayedPage.errors, 'in-flight navigation browser exception');
     await delayedPage.page.close();
     await assertSavedRacerCreation(browser);
+    await assertAuxiliaryConfigurator(browser);
   } finally {
     await browser.close();
   }

@@ -7,6 +7,78 @@
 
 using namespace pp::taster_link;
 using namespace pp::taster_link::direct;
+static wire::DisplaySnapshot mixedSnapshot(Session session,uint64_t coreTime) {
+  wire::DisplaySnapshot out{};
+  out.session=session; out.coreTimeUs=coreTime;
+  out.lifecycle=wire::DisplayLifecycle::Racing;
+  out.activeMode=out.proposalMode=wire::DisplayMode::Laps;
+  out.proposalLaps=out.activeLaps=10;
+  out.flags=wire::Simulated;
+  return out;
+}
+static void ppd2ClientToPpd3Server() {
+  sr::Network net{true,1,htonl(INADDR_LOOPBACK),htonl(INADDR_LOOPBACK),{}};
+  Server server; uint64_t now=1;
+  auto sample=[](Session session,uint64_t time,wire::DisplaySnapshot& out) {
+    out=mixedSnapshot(session,time); return true;
+  };
+  server.poll(net,now,71,sample);
+  int fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+  assert(fd>=0); auto address=sr::address(net.core,Port);
+  assert(!connect(fd,reinterpret_cast<sockaddr*>(&address),sizeof address));
+  assert(sr::nonblocking(fd));
+  for(int i=0;i<4;++i) { now+=100000; server.poll(net,now,71,sample); }
+  Frame request; request.header(1,{},false);
+  assert(send(fd,request.bytes.data(),Header,0)==static_cast<int>(Header));
+  uint8_t response[Header+wire::LegacyDisplayPayloadSize]{}; size_t used=0;
+  for(int i=0;i<20&&used<sizeof response;++i) {
+    now+=10000; server.poll(net,now,71,sample);
+    const int n=recv(fd,response+used,sizeof response-used,0);
+    if(n>0) used+=static_cast<size_t>(n);
+    else assert(n<0&&sr::wouldBlock(errno));
+  }
+  assert(used==sizeof response);
+  std::memcpy(request.bytes.data(),response,Header);
+  Session received{}; bool extended=true;
+  assert(request.parse(1,received,extended)&&!extended&&(received==Session{71,1}));
+  wire::DisplaySnapshot decoded{};
+  assert(wire::decodeDisplayLegacy(received,response+Header,wire::LegacyDisplayPayloadSize,decoded));
+  assert(decoded.coreTimeUs>0);
+  sr::closeFd(fd); server.stop();
+}
+static void ppd3ClientToLegacyPpd2Server() {
+  sr::Network net{true,1,htonl(INADDR_LOOPBACK+1),htonl(INADDR_LOOPBACK),{}};
+  int listener=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP); int one=1;
+  auto address=sr::address(net.core,Port);
+  assert(listener>=0&&sr::nonblocking(listener));
+  assert(!setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&one,sizeof one));
+  assert(!bind(listener,reinterpret_cast<sockaddr*>(&address),sizeof address));
+  assert(!listen(listener,1));
+  Client client; client.poll(net,1);
+  int fd=accept(listener,nullptr,nullptr);
+  assert(fd>=0&&sr::nonblocking(fd));
+  client.poll(net,100);
+  uint8_t request[Header]{}; assert(recv(fd,request,sizeof request,0)==static_cast<int>(sizeof request));
+  const uint8_t* requestMagic=request;
+  assert(wire::displayGet(requestMagic,4)==0x50504433);
+  sr::closeFd(fd); client.poll(net,200); // Legacy server closes the unsupported PPD3 probe.
+  client.poll(net,1000200);
+  fd=accept(listener,nullptr,nullptr);
+  assert(fd>=0&&sr::nonblocking(fd));
+  client.poll(net,1000300);
+  assert(recv(fd,request,sizeof request,0)==static_cast<int>(sizeof request));
+  const uint8_t* magic=request;
+  assert(wire::displayGet(magic,4)==0x50504432);
+  const Session session{42,1}; auto snapshot=mixedSnapshot(session,1000);
+  Frame response; response.header(1,session,false);
+  assert(wire::encodeDisplayLegacy(snapshot,response.bytes.data()+Header,wire::LegacyDisplayPayloadSize));
+  const size_t responseSize=Header+wire::LegacyDisplayPayloadSize;
+  assert(send(fd,response.bytes.data(),responseSize,0)==static_cast<int>(responseSize));
+  client.poll(net,1000400); client.poll(net,1000500);
+  assert(client.view(1000500).hasSnapshot);
+  assert(client.view(1000500).snapshot.coreTimeUs==1000);
+  client.stop(); sr::closeFd(fd); sr::closeFd(listener);
+}
 // Untrusted peer on a different loopback address. Never wait for a socket.
 void badReply(bool timeout) {
   sr::Network net{true,1,htonl(INADDR_LOOPBACK),htonl(INADDR_LOOPBACK+1),{}};
@@ -38,6 +110,8 @@ void badReply(bool timeout) {
   sr::closeFd(fd); sr::closeFd(listener);
 }
 int main() {
+  ppd2ClientToPpd3Server();
+  ppd3ClientToLegacyPpd2Server();
   badReply(true);
   badReply(false);
   Id a{2,1}, b{4,2};

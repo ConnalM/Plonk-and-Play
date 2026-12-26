@@ -52,6 +52,12 @@ struct Frame {
     s={wire::displayGet(p,8),wire::displayGet(p,8)};
     return true;
   }
+  // Source-compatible parser for callers that only need the session. The
+  // transport path uses the overload above so it can preserve peer version.
+  bool parse(uint64_t seq, Session& s) const {
+    bool extended=false;
+    return parse(seq,s,extended);
+  }
   bool step(int fd, bool writing, size_t size) {
     auto* p=bytes.data()+used;
 #ifdef MSG_NOSIGNAL
@@ -185,7 +191,7 @@ class Server {
 #endif
       sr::closeFd(peer); return;
     }
-    frame.header(seq,session); sending=true; until=now+Deadline;
+    frame.header(seq,session,peerExtended); sending=true; until=now+Deadline;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
     ++diag.responseSent;
 #endif

@@ -65,7 +65,7 @@ struct Lane {
   wire::Graphic graphic = wire::Graphic::GreenMgb;
   char label[wire::LabelSize]{};
   char racer[wire::LabelSize]{};
-  char progress[20]{};
+  char progress[32]{};
   char last[16]{};
   char best[16]{};
   char gapAhead[16]{};
