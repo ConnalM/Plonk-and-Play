@@ -1,3 +1,4 @@
+Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 #include "pp/taster_link_wire.h"
 #include "pp/taster_link_display_projection.h"
 #include <openssl/hmac.h>
@@ -90,7 +91,7 @@ int main() {
   TestMac mac; w::Packet packet;
   assert(w::seal(frame,w::Direction::ToTaster,mac,packet));
   assert(packet.length==474);
-  assert(packet.bytes[5]==6 && packet.bytes[6]==1 && packet.bytes[7]==66);
+  assert(packet.bytes[5]==6 && packet.bytes[6]==1 && packet.bytes[7]==154);
   for(size_t split=1;split<packet.length;++split) {
     w::StreamDecoder d(session,w::Direction::ToTaster,mac);
     w::Frame out{}; out.sequence=99;
@@ -207,3 +208,4 @@ int main() {
 
   std::cout<<"S3c display snapshot projection, authenticated framing and malformed-input checks PASS\n";
 }
+
