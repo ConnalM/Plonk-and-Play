@@ -69,14 +69,25 @@ static void ppd3ClientToLegacyPpd2Server() {
   assert(recv(fd,request,sizeof request,0)==static_cast<int>(sizeof request));
   const uint8_t* magic=request;
   assert(wire::displayGet(magic,4)==0x50504432);
-  const Session session{42,1}; auto snapshot=mixedSnapshot(session,1000);
-  Frame response; response.header(1,session,false);
-  assert(wire::encodeDisplayLegacy(snapshot,response.bytes.data()+Header,wire::LegacyDisplayPayloadSize));
+  const Session session{42,1};
   const size_t responseSize=Header+wire::LegacyDisplayPayloadSize;
-  assert(send(fd,response.bytes.data(),responseSize,0)==static_cast<int>(responseSize));
-  client.poll(net,1000400); client.poll(net,1000500);
-  assert(client.view(1000500).hasSnapshot);
-  assert(client.view(1000500).snapshot.coreTimeUs==1000);
+  for(uint64_t seq=1;seq<=2;++seq) {
+    const uint64_t sentAt=seq==1?1000300:1080600;
+    if(seq==2) {
+      client.poll(net,sentAt);
+      assert(recv(fd,request,sizeof request,0)==static_cast<int>(sizeof request));
+      const uint8_t* nextMagic=request;
+      assert(wire::displayGet(nextMagic,4)==0x50504432);
+      assert(wire::displayGet(nextMagic,8)==seq);
+    }
+    auto snapshot=mixedSnapshot(session,seq*1000);
+    Frame response; response.header(seq,session,false);
+    assert(wire::encodeDisplayLegacy(snapshot,response.bytes.data()+Header,wire::LegacyDisplayPayloadSize));
+    assert(send(fd,response.bytes.data(),responseSize,0)==static_cast<int>(responseSize));
+    client.poll(net,sentAt+100); client.poll(net,sentAt+200);
+    assert(client.view(sentAt+200).hasSnapshot);
+    assert(client.view(sentAt+200).snapshot.coreTimeUs==seq*1000);
+  }
   client.stop(); sr::closeFd(fd); sr::closeFd(listener);
 }
 // Untrusted peer on a different loopback address. Never wait for a socket.
