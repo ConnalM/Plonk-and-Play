@@ -11,12 +11,15 @@
 #include <nvs.h>
 #define PP_S5_TASTER_PANEL 1
 #include "pp/board_display_esp32s3.h"
+#include "pp/taster_graphical_renderer.h"
 
 namespace {
 using namespace pp::taster_link;
 using namespace pp::taster_link::direct;
+using namespace pp::taster_link::presentation;
 constexpr char ssid[]="Plonk-and-Play";
 pp::Esp32S3BoardDisplay panel;
+Renderer graphicalRenderer(panel);
 TAMC_GT911 touch(19,20,17,18,800,480);
 // Store only the radio locator. Treat read errors as faults, never as
 // permission to select a replacement Core.
@@ -44,7 +47,11 @@ Id saved{}, target{};
 enum class Stage { Halt, Wait, Scan, Select, Join, Live };
 Stage stage=Stage::Halt;
 uint64_t until=0;
-bool touchReady=false, repaint=true;
+bool touchReady=false;
+bool pausedLast=false;
+uint32_t pausedSinceMs=0;
+RacingCard previousRemote{};
+bool havePreviousRemote=false;
 int pending=-1;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
 uint64_t diagAt=0;
@@ -79,7 +86,7 @@ void flushDiagnostics(uint64_t now) {
 }
 #endif
 
-void waitForScan(uint64_t now, const char* reason) {
+void waitForScan(uint64_t now, const char* reason, bool keepGraphicalStatus=false) {
   displayClient.stop();
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   if (!strcmp(reason,"Link stale")) displayClient.noteStaleRecovery();
@@ -87,7 +94,10 @@ void waitForScan(uint64_t now, const char* reason) {
   WiFi.disconnect(false,false);
   stage=Stage::Wait;
   until=now+2000000;
-  panel.showRemote("P&P auxiliary",reason,"","");
+  if (!keepGraphicalStatus) {
+    graphicalRenderer.invalidate();
+    panel.showRemote("P&P auxiliary",reason,"","");
+  }
 }
 void join(Id id,uint64_t now) {
   target=id;
@@ -184,7 +194,14 @@ void service(uint64_t now) {
   displayClient.poll(network(false),now);
   const auto view=displayClient.view(pp::systemTime());
   if (!view.hasSnapshot || view.state!=health::State::Fresh) {
-    if (stage==Stage::Live || now>=until) waitForScan(now,"Link stale");
+    if (stage==Stage::Live || now>=until) {
+      if (stage==Stage::Live) {
+        const auto frame=makeFrame(view);
+        graphicalRenderer.draw(frame);
+      }
+      waitForScan(now,view.state==health::State::Synchronising?"Synchronising":"Link stale",
+                  stage==Stage::Live);
+    }
     return;
   }
   if (stage!=Stage::Live) {
@@ -197,7 +214,6 @@ void service(uint64_t now) {
       saved=target;
     }
     stage=Stage::Live;
-    repaint=true;
   }
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   if (now>=diagAt) {
@@ -211,12 +227,26 @@ void service(uint64_t now) {
     diagAt=now+5000000;
   }
 #endif
-  const auto card=remoteCard(view);
-  static RacingCard previous{};
-  if (repaint || strcmp(card.title,previous.title) || strcmp(card.status,previous.status) ||
-      strcmp(card.time,previous.time) || strcmp(card.detail,previous.detail)) {
-    panel.showRemote(card.title,card.status,card.time,card.detail);
-    previous=card; repaint=false;
+  const auto frame=makeFrame(view,pausedLast?millis()-pausedSinceMs:0);
+  if (view.snapshot.lifecycle==wire::DisplayLifecycle::Paused && !pausedLast) {
+    pausedLast=true;
+    pausedSinceMs=millis();
+  } else if (view.snapshot.lifecycle!=wire::DisplayLifecycle::Paused) {
+    pausedLast=false;
+  }
+  if (frame.scene==Scene::Unsupported) {
+    graphicalRenderer.invalidate();
+    const auto card=remoteCard(view);
+    if (!havePreviousRemote || strcmp(card.title,previousRemote.title) ||
+        strcmp(card.status,previousRemote.status) || strcmp(card.time,previousRemote.time) ||
+        strcmp(card.detail,previousRemote.detail)) {
+      panel.showRemote(card.title,card.status,card.time,card.detail);
+      previousRemote=card;
+      havePreviousRemote=true;
+    }
+  } else {
+    havePreviousRemote=false;
+    graphicalRenderer.draw(makeFrame(view,pausedLast?millis()-pausedSinceMs:0));
   }
 }
 }

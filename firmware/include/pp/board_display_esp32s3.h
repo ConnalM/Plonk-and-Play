@@ -310,6 +310,9 @@ public:
   }
 
 #if defined(PP_S5_TASTER_PANEL)
+  // The graphical Taster reuses this panel's single Arduino_GFX framebuffer.
+  // No second scanout buffer is allocated by the S5 presentation path.
+  Arduino_RGB_Display* graphicalCanvas() { return initialized_ ? display_ : nullptr; }
   template<class List>
   void showChoices(const List& list) {
     if (!initialized_) return;
