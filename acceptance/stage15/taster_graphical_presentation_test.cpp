@@ -85,6 +85,12 @@ int main() {
   assert(selected.screenIndex==0);
   selected=cursor.update(sequenceView,25001);
   assert(selected.screenIndex==1); // Pause/restart event time does not consume dwell.
+  const auto configRevision=sequenceView.snapshot.auxiliaryConfigRevision;
+  sequenceView.snapshot.activeMode=w::DisplayMode::Practice;
+  selected=cursor.update(sequenceView,26000);
+  assert(selected.screenIndex==0 && sequenceView.snapshot.auxiliaryConfigRevision==configRevision);
+  selected=cursor.update(sequenceView,30999);
+  assert(selected.screenIndex==0); // Mode-associated config change restarts its dwell clock.
   const auto clockFrame=p::makeConfiguredFrame(sequenceView,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
   assert(clockFrame.fields==p::ClockField && clockFrame.laneCount==0);
 
