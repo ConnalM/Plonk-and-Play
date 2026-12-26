@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 #include "pp/taster_link_wire.h"
 #include "pp/taster_link_display_projection.h"
 #include <openssl/hmac.h>
@@ -208,4 +207,3 @@ int main() {
 
   std::cout<<"S3c display snapshot projection, authenticated framing and malformed-input checks PASS\n";
 }
-
