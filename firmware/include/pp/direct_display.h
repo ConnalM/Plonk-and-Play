@@ -321,7 +321,7 @@ class Client {
       if(!legacyMode) { legacyMode=true;legacyProbeAt=now+10000000; }
       stop(); return;
     }
-    legacyMode=false;
+    legacyMode=!extended;
     current.snapshot=s; current.hasSnapshot=true; current.state=health::State::Fresh;
     session=incoming; received=now; rtt=now-since; next=now+80000; phase=Ready;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
