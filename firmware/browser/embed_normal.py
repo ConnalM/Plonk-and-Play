@@ -25,7 +25,7 @@ simulated_racing_ui = (
 )
 html_source = root / "browser" / "normal_browser.html"
 page_inc = root / "include" / "pp" / "normal_browser_page.inc"
-html = html_source.read_text(encoding="utf-8", newline="\n")
+html = html_source.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 # Diagnostic observations are lossy telemetry. Keep at most one POST in flight
 # and replace its pending payload with the newest observation; never queue a
@@ -303,7 +303,7 @@ if "Racer ${e.raceEntryId}" in html or "<b>Racer ${e.raceEntryId}</b>" in html:
     raise RuntimeError("normal Browser generated-page verification failed: raceEntryId still presented as Racer")
 if simulated_racing_ui and "async function devPass(lane){if(!devArmed" not in html:
     raise RuntimeError("normal Browser generated-page verification failed: Developer passage does not use fixture boundary")
-page_inc.write_text('static const char kNormalBrowserHtml[] = R"PPHTML(' + html + ')PPHTML";\n', encoding="utf-8")
+page_inc.write_bytes(('static const char kNormalBrowserHtml[] = R"PPHTML(' + html + ')PPHTML";\n').encode("utf-8"))
 
 # Older integrated targets use a generated BrowserInterface copy to select the
 # embedded normal Browser.  The independent Core now carries that reviewed
