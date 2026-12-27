@@ -25,7 +25,7 @@ simulated_racing_ui = (
 )
 html_source = root / "browser" / "normal_browser.html"
 page_inc = root / "include" / "pp" / "normal_browser_page.inc"
-html = html_source.read_text(encoding="utf-8")
+html = html_source.read_text(encoding="utf-8", newline="\n")
 
 # Diagnostic observations are lossy telemetry. Keep at most one POST in flight
 # and replace its pending payload with the newest observation; never queue a
