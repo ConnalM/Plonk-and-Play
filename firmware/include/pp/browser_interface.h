@@ -1466,6 +1466,7 @@ private:
   }
   static esp_err_t state(httpd_req_t* request) {
     RequestTrace trace(instance(), "/state");
+    httpd_resp_set_hdr(request, "Connection", "close");
     client(request);
     const uint64_t traceEnterUs = systemTime();
 #if defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
@@ -1670,6 +1671,7 @@ private:
   }
   static esp_err_t notice(httpd_req_t* request) {
     RequestTrace trace(instance(), "/noticeboard");
+    httpd_resp_set_hdr(request, "Connection", "close");
     client(request);
     char json[128];
     snprintf(json, sizeof(json), "{\"type\":\"NOTICEBOARD_CHANGED\",\"revision\":%lu,\"proposalRevision\":%lu}",
@@ -2077,6 +2079,7 @@ private:
 #if defined(PP_STAGE14C_DEMO) || defined(PP_STAGE14C_ACCEPTANCE)
   static esp_err_t browserLapDisplayed(httpd_req_t* request) {
     RequestTrace trace(instance(), "/diag/lap-displayed");
+    httpd_resp_set_hdr(request, "Connection", "close");
     if (request->content_len <= 0 || request->content_len >= 1024) {
       httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "lap display report required");
       trace.complete(ESP_ERR_INVALID_ARG);
@@ -2275,6 +2278,7 @@ private:
   }
   static esp_err_t browserObservationRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/diag/browser-observation");
+    httpd_resp_set_hdr(request, "Connection", "close");
     BrowserInterface* browser = instance();
     const uint64_t owner = client(request);
     if (!browser->diagnosticTrace_ || request->content_len <= 0 || request->content_len >= 768) {
@@ -2430,6 +2434,7 @@ private:
   }
   static esp_err_t contextRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/context");
+    httpd_resp_set_hdr(request, "Connection", "close");
     const uint64_t owner = client(request);
     const uint32_t clientTag = instance()->contextClientTag(owner);
     char json[320];
@@ -2499,6 +2504,7 @@ private:
   }
   static esp_err_t proposalRoute(httpd_req_t* request){
     RequestTrace trace(instance(), "/proposal");
+    httpd_resp_set_hdr(request, "Connection", "close");
     client(request);BrowserInterface* browser=instance();char* json=static_cast<char*>(malloc(4096));size_t length=0;if(!json){httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"proposal buffer unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL;}if(!serializeProposal(browser->proposedRaceSetup(),browser->controllerEpoch_,browser->proposalRevision(),browser->readiness(),json,4096,length)){free(json);httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"proposal unavailable");trace.complete(ESP_ERR_INVALID_SIZE);return ESP_FAIL;}httpd_resp_set_type(request,"application/json");httpd_resp_set_hdr(request,"Cache-Control","no-store");const esp_err_t sent=httpd_resp_sendstr(request,json);free(json);trace.complete(sent);return sent;
   }
   static esp_err_t racersRoute(httpd_req_t* request){
@@ -3116,6 +3122,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   }
   static esp_err_t bootstrapDiagnostic(httpd_req_t* request) {
     RequestTrace trace(instance(), "/diag/bootstrap");
+    httpd_resp_set_hdr(request, "Connection", "close");
     char query[64]{};
     char step[32] = "unknown";
     if (httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK) {
@@ -3497,6 +3504,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   }
   static esp_err_t networkStatusRoute(httpd_req_t* request) {
     RequestTrace trace(instance(), "/network/status");
+    httpd_resp_set_hdr(request, "Connection", "close");
     BrowserInterface* browser = instance();
     NetworkStatus network{};
     WifiScanState::Rows rows{};
@@ -3964,6 +3972,7 @@ window.reconcileModeFromState=()=>{};window.poll=authorityPoll;window.dispatchSt
   static esp_err_t eraseEverythingRoute(httpd_req_t* request) { return maintenanceRoute(request, "erase-everything"); }
   static esp_err_t health(httpd_req_t* request) {
     RequestTrace trace(instance(), "/health");
+    httpd_resp_set_hdr(request, "Connection", "close");
     httpd_resp_set_type(request, "application/json");
     char body[512]{};
     snprintf(body, sizeof(body),

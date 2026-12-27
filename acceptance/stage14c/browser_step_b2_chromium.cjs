@@ -9,6 +9,23 @@ const html = fs.readFileSync(path.join(root, 'firmware', 'browser', 'normal_brow
 const generated = fs.readFileSync(path.join(root, 'firmware', 'include', 'pp', 'normal_browser_page.inc'), 'utf8');
 const firmwareHtml = generated.match(/R"PPHTML\(([\s\S]*)\)PPHTML";\s*$/)[1];
 const evidence = path.join(__dirname, 'evidence', 'browser-step-b2');
+const browserInterfaceSource = fs.readFileSync(path.join(root, 'firmware', 'include', 'pp', 'browser_interface.h'), 'utf8');
+const embedSource = fs.readFileSync(path.join(root, 'firmware', 'browser', 'embed_normal.py'), 'utf8');
+function sourceHandler(name) {
+  const start = browserInterfaceSource.indexOf(`static esp_err_t ${name}(`);
+  assert.ok(start >= 0, `missing HTTP handler ${name}`);
+  const end = browserInterfaceSource.indexOf('\n  static esp_err_t ', start + 1);
+  return browserInterfaceSource.slice(start, end < 0 ? undefined : end);
+}
+for (const name of ['state', 'notice', 'browserLapDisplayed', 'browserObservationRoute',
+  'contextRoute', 'proposalRoute', 'bootstrapDiagnostic', 'networkStatusRoute', 'health']) {
+  assert.match(sourceHandler(name), /httpd_resp_set_hdr\(request,\s*"Connection",\s*"close"\)/,
+    `short-lived HTTP response missing for ${name}`);
+}
+assert.match(generated, /diagnosticObservationBusy/, 'diagnostic requests are not coalesced');
+assert.equal((generated.match(/Promise\.all/g) || []).length, 0, 'idle polling contains parallel request bursts');
+assert.match(generated, /ENABLE SIMULATED RACE/, 'engineering fixture sidebar was not embedded');
+assert.match(embedSource, /PP_CORE_ENGINEERING_SIMULATION/, 'Core engineering build gate is missing');
 fs.mkdirSync(evidence, { recursive: true });
 
 const state = () => ({ lifecycle: 'READY', sessionMode: 'NONE', finishDisplay: { active: false }, entries: [], resultSealed: false });
@@ -192,12 +209,22 @@ async function assertTasterPresentation(browser, viewport) {
 async function assertAuxiliaryConfigurator(browser) {
   const config = { name: 'Track night', association: 0, cycle: false, screens: [{ fields: 15, limit: 2, dwell: 5 }] };
   const model = { revision: 7, posts: [], writes: [], trackRequests: 0, racerRequests: 0,
-    auxiliaryActions: [], auxiliary: { available: true, selected: config.name, applied: structuredClone(config), profiles: [structuredClone(config)] } };
+    useFirmwareHtml: true, auxiliaryActions: [], auxiliary: { available: true, selected: config.name, applied: structuredClone(config), profiles: [structuredClone(config)] } };
   const { page, errors } = await mockedPage(browser, { width: 1280, height: 900 }, model);
   await page.locator('#settingsNav').click();
   await page.getByRole('heading', { name: 'Taster presentation', exact: true }).waitFor();
   await page.getByRole('button', { name: 'OPEN SCREEN CONFIGURATOR' }).click();
   await page.getByRole('heading', { name: 'Auxiliary Screen Configurator', exact: true }).waitFor();
+  await page.getByText('Draft preview', { exact: false }).waitFor();
+  await page.getByText('Applied display', { exact: false }).waitFor();
+  await page.locator('#auxLimit').selectOption('1');
+  await page.getByRole('button', { name: /Lanes 1–1/ }).waitFor();
+  await page.getByRole('button', { name: /Lanes 2–2/ }).waitFor();
+  await page.locator('#auxDraftNext').click();
+  await page.getByText('lane page 2 / 2', { exact: false }).waitFor();
+  await page.locator('#auxPlaySequence').click();
+  await page.getByRole('button', { name: 'Stop sequence', exact: true }).waitFor();
+  await page.locator('#auxPlaySequence').click();
   await page.getByRole('button', { name: 'Clock only', exact: true }).click();
   await page.locator('#auxApply').click();
   await page.getByText('Applied to the auxiliary display.').waitFor();
@@ -221,7 +248,17 @@ async function assertAuxiliaryConfigurator(browser) {
   for (const action of ['apply', 'save', 'rename', 'select', 'delete', 'restore'])
     assert.ok(model.auxiliaryActions.some(item => item.action === action), `missing configurator ${action} request`);
   assert.equal(model.auxiliary.applied.screens[0].fields, 15, 'Restore did not reapply factory configuration');
-  assertNoUnexpectedErrors(errors, 'auxiliary configurator browser exception');
+  await page.locator('#devTab').click();
+  await page.locator('#devDrawer:not(.hide)').waitFor();
+  assert.match(await page.locator('#devDrawer').innerText(), /ENABLE SIMULATED RACE/);
+  await page.locator('#devArm').click();
+  await page.getByText('Simulated session armed.', { exact: false }).waitFor();
+  await page.locator('#devL1').click();
+  await page.getByText('Lane 1 passage accepted', { exact: false }).waitFor();
+  await page.locator('#devL2').click();
+  await page.getByText('Lane 2 passage accepted', { exact: false }).waitFor();
+  assert.ok(model.posts.some(item => item.pathname === '/fixture'), 'engineering sidebar did not request fixture operations');
+  assertNoUnexpectedErrors(errors, 'auxiliary configurator / engineering sidebar browser exception');
   await page.close();
 }
 
