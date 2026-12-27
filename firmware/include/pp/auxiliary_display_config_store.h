@@ -215,7 +215,8 @@ class AuxiliaryDisplayConfigStore {
     state.count=0;
     copyName(state.selected,"Factory default");
     state.applied=factoryV21Config();
-    for(auto& config:state.saved) config=AuxiliaryConfig{};
+    const AuxiliaryConfig empty{};
+    for(auto& config:state.saved) config=empty;
   }
   std::unique_ptr<State> makeCandidate() const {
     std::unique_ptr<State> candidate(new(std::nothrow) State{});
