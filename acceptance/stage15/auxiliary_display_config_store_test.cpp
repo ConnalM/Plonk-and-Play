@@ -118,7 +118,7 @@ int main() {
   AuxiliaryDisplayConfigStore::State copied{};
   assert(maximumAfterRestart.copySnapshot(copied));
   assert(copied.count==AuxiliaryDisplayConfigStore::MaxSaved);
-  assert(maximumAfterRestart.effectiveForMode(wire::DisplayMode::None).screens[0].fields==copied.applied.screens[0].fields);
+  assert(maximumAfterRestart.effectiveForMode(taster_link::wire::DisplayMode::None).screens[0].fields==copied.applied.screens[0].fields);
 
   storage.present=false;
   AuxiliaryDisplayConfigStore noCard(storage);
