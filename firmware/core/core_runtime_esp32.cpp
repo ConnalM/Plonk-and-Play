@@ -145,11 +145,14 @@ class CoreRuntime {
     const bool sdStoreReady = sdPersistence_.begin(
         "/pp-p1", pp::Esp32SpiSdStore::StartupCleanup::PreserveSlotTemps);
     const auto auxiliaryConfigLoad=auxiliaryConfigs_.load();
+    uint8_t auxiliarySavedCount=0;
+    char auxiliaryAppliedName[24]{};
+    auxiliaryConfigs_.summary(auxiliarySavedCount,auxiliaryAppliedName,sizeof auxiliaryAppliedName);
     ESP_LOGI("CORE", "Auxiliary configs=%s saved=%u applied=%s",
              auxiliaryConfigLoad==pp::taster_link::presentation::AuxiliaryDisplayConfigStore::LoadResult::Loaded ? "LOADED" :
              auxiliaryConfigLoad==pp::taster_link::presentation::AuxiliaryDisplayConfigStore::LoadResult::FactoryNoCard ? "FACTORY_NO_SD" :
              auxiliaryConfigLoad==pp::taster_link::presentation::AuxiliaryDisplayConfigStore::LoadResult::FactoryMissing ? "FACTORY_DEFAULT" : "FACTORY_RECOVERY",
-             static_cast<unsigned>(auxiliaryConfigs_.snapshot().count), auxiliaryConfigs_.snapshot().applied.name);
+             static_cast<unsigned>(auxiliarySavedCount), auxiliaryAppliedName);
     const auto mugCatalogLoad = mugCatalog_.load();
     const char* mugCatalogState =
         mugCatalogLoad == pp::MugCatalog::LoadResult::Remembered ? "REMEMBERED" :
