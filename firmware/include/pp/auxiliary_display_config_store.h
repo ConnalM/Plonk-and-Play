@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cstring>
 #include <mutex>
+#include <memory>
+#include <new>
 
 namespace pp::taster_link::presentation {
 
@@ -37,18 +39,28 @@ class AuxiliaryDisplayConfigStore {
 
   LoadResult load() {
     std::lock_guard<std::mutex> writerLock(writerMutex_);
-    { std::lock_guard<std::mutex> stateLock(stateMutex_); state_ = State{}; loaded_=false; generation_=0; activeSlot_=SlotB; }
+    {
+      std::lock_guard<std::mutex> stateLock(stateMutex_);
+      resetState(state_);
+      loaded_=false; generation_=0; activeSlot_=SlotB;
+    }
     if (!store_.available()) return LoadResult::FactoryNoCard;
-    uint8_t bytes[RecordBytes]{}; State candidate{};
+
+    // These records are larger than the Core's 8 KB loopTask stack budget.
+    // Keep the scratch buffers on the heap and fail closed if allocation fails.
+    std::unique_ptr<uint8_t[]> bytes(new(std::nothrow) uint8_t[RecordBytes]{});
+    std::unique_ptr<State> candidate(new(std::nothrow) State{});
+    if (!bytes || !candidate) return LoadResult::IoError;
+
     uint32_t generation=0; bool found=false, invalid=false;
-    const auto a=read(SlotA,bytes,candidate,generation);
-    if(a==Store::ReadResult::Readable) { std::lock_guard<std::mutex> stateLock(stateMutex_); state_=candidate; generation_=generation; activeSlot_=SlotA; found=true; }
+    const auto a=read(SlotA,bytes.get(),*candidate,generation);
+    if(a==Store::ReadResult::Readable) { std::lock_guard<std::mutex> stateLock(stateMutex_); state_=*candidate; generation_=generation; activeSlot_=SlotA; found=true; }
     else if(a==Store::ReadResult::Failed) invalid=true;
     else if(a==Store::ReadResult::Busy) return LoadResult::IoError;
-    const auto b=read(SlotB,bytes,candidate,generation);
+    const auto b=read(SlotB,bytes.get(),*candidate,generation);
     if(b==Store::ReadResult::Readable) {
       std::lock_guard<std::mutex> stateLock(stateMutex_);
-      if(!found || generation>generation_) { state_=candidate; generation_=generation; activeSlot_=SlotB; found=true; }
+      if(!found || generation>generation_) { state_=*candidate; generation_=generation; activeSlot_=SlotB; found=true; }
     } else if(b==Store::ReadResult::Failed) invalid=true;
     else if(b==Store::ReadResult::Busy) return LoadResult::IoError;
     if(found) { std::lock_guard<std::mutex> stateLock(stateMutex_); loaded_=true; return LoadResult::Loaded; }
@@ -57,88 +69,106 @@ class AuxiliaryDisplayConfigStore {
   }
 
   State snapshot() const { std::lock_guard<std::mutex> stateLock(stateMutex_); return state_; }
+  void summary(uint8_t& savedCount, char* appliedName, size_t capacity) const {
+    std::lock_guard<std::mutex> stateLock(stateMutex_);
+    savedCount=state_.count;
+    if (appliedName && capacity) {
+      const size_t length=strnlen(state_.applied.name,sizeof(state_.applied.name));
+      const size_t copied=length<capacity-1?length:capacity-1;
+      memcpy(appliedName,state_.applied.name,copied);
+      appliedName[copied]='\\0';
+    }
+  }
+  bool copySnapshot(State& out) const {
+    std::lock_guard<std::mutex> stateLock(stateMutex_);
+    out=state_;
+    return true;
+  }
   bool loaded() const { std::lock_guard<std::mutex> stateLock(stateMutex_); return loaded_; }
   uint32_t generation() const { std::lock_guard<std::mutex> stateLock(stateMutex_); return generation_; }
   AuxiliaryConfig effectiveForMode(wire::DisplayMode mode) const {
-    const State current=snapshot();
+    std::lock_guard<std::mutex> stateLock(stateMutex_);
     if(mode!=wire::DisplayMode::None)
-      for(uint8_t i=0;i<current.count;++i)
-        if(current.saved[i].association==mode) return current.saved[i];
-    return current.applied;
+      for(uint8_t i=0;i<state_.count;++i)
+        if(state_.saved[i].association==mode) return state_.saved[i];
+    return state_.applied;
   }
 
   bool apply(const AuxiliaryConfig& config) {
     if (!validAuxiliaryConfig(config) || !validName(config.name)) return false;
     std::lock_guard<std::mutex> writerLock(writerMutex_);
-    State candidate = snapshot(); candidate.applied = config;
-    return commit(candidate);
+    auto candidate=makeCandidate(); if(!candidate) return false;
+    candidate->applied=config;
+    return commit(*candidate);
   }
 
   bool save(const AuxiliaryConfig& config, bool saveAs) {
     if (!validAuxiliaryConfig(config) || !validAssociation(config.association)) return false;
     std::lock_guard<std::mutex> writerLock(writerMutex_);
-    State candidate = snapshot();
-    int index = find(candidate, config.name);
-    if (saveAs && (index >= 0 || factoryName(config.name))) return false;
-    if (!saveAs && (factoryName(config.name) || index < 0)) return false;
-    if (saveAs) {
-      if (candidate.count >= MaxSaved) return false;
-      index = candidate.count++;
+    auto candidate=makeCandidate(); if(!candidate) return false;
+    int index=find(*candidate,config.name);
+    if(saveAs&&(index>=0||factoryName(config.name))) return false;
+    if(!saveAs&&(factoryName(config.name)||index<0)) return false;
+    if(saveAs) {
+      if(candidate->count>=MaxSaved) return false;
+      index=candidate->count++;
     }
     if(config.association!=wire::DisplayMode::None) {
-      for(uint8_t i=0;i<candidate.count;++i)
-        if(i!=index && candidate.saved[i].association==config.association)
-          candidate.saved[i].association=wire::DisplayMode::None;
+      for(uint8_t i=0;i<candidate->count;++i)
+        if(i!=index&&candidate->saved[i].association==config.association)
+          candidate->saved[i].association=wire::DisplayMode::None;
     }
-    candidate.saved[index] = config;
-    copyName(candidate.selected, config.name);
-    return commit(candidate);
+    candidate->saved[index]=config;
+    copyName(candidate->selected,config.name);
+    return commit(*candidate);
   }
 
   bool select(const char* name) {
-    if (!name) return false;
+    if(!name) return false;
     std::lock_guard<std::mutex> writerLock(writerMutex_);
-    State candidate = snapshot();
-    if (!strcmp(name, "Factory default")) {
+    auto candidate=makeCandidate(); if(!candidate) return false;
+    if(!strcmp(name,"Factory default")) {
       // Selection loads the factory profile into the editor. Applying remains
       // an explicit, separate operation just as it is for saved profiles.
-      copyName(candidate.selected, name);
+      copyName(candidate->selected,name);
     } else {
-      const int index = find(candidate, name); if (index < 0) return false;
-      copyName(candidate.selected, candidate.saved[index].name);
+      const int index=find(*candidate,name); if(index<0) return false;
+      copyName(candidate->selected,candidate->saved[index].name);
     }
-    return commit(candidate);
+    return commit(*candidate);
   }
 
-  bool rename(const char* oldName, const char* newName) {
-    if (!oldName || !validName(newName) || factoryName(oldName) || factoryName(newName)) return false;
+  bool rename(const char* oldName,const char* newName) {
+    if(!oldName||!validName(newName)||factoryName(oldName)||factoryName(newName)) return false;
     std::lock_guard<std::mutex> writerLock(writerMutex_);
-    State candidate = snapshot(); const int index = find(candidate, oldName);
-    if (index < 0 || find(candidate, newName) >= 0) return false;
-    copyName(candidate.saved[index].name, newName);
-    if (!strcmp(candidate.selected, oldName)) copyName(candidate.selected, newName);
-    if (!strcmp(candidate.applied.name, oldName)) copyName(candidate.applied.name, newName);
-    return commit(candidate);
+    auto candidate=makeCandidate(); if(!candidate) return false;
+    const int index=find(*candidate,oldName);
+    if(index<0||find(*candidate,newName)>=0) return false;
+    copyName(candidate->saved[index].name,newName);
+    if(!strcmp(candidate->selected,oldName)) copyName(candidate->selected,newName);
+    if(!strcmp(candidate->applied.name,oldName)) copyName(candidate->applied.name,newName);
+    return commit(*candidate);
   }
 
   bool erase(const char* name) {
-    if (!name || factoryName(name)) return false;
+    if(!name||factoryName(name)) return false;
     std::lock_guard<std::mutex> writerLock(writerMutex_);
-    State candidate = snapshot(); const int index = find(candidate, name);
-    if (index < 0) return false;
-    for (uint8_t i=static_cast<uint8_t>(index); i+1<candidate.count; ++i)
-      candidate.saved[i]=candidate.saved[i+1];
-    candidate.saved[--candidate.count] = AuxiliaryConfig{};
-    if (!strcmp(candidate.selected, name)) copyName(candidate.selected, "Factory default");
-    return commit(candidate);
+    auto candidate=makeCandidate(); if(!candidate) return false;
+    const int index=find(*candidate,name);
+    if(index<0) return false;
+    for(uint8_t i=static_cast<uint8_t>(index);i+1<candidate->count;++i)
+      candidate->saved[i]=candidate->saved[i+1];
+    candidate->saved[--candidate->count]=AuxiliaryConfig{};
+    if(!strcmp(candidate->selected,name)) copyName(candidate->selected,"Factory default");
+    return commit(*candidate);
   }
 
   bool restoreFactory() {
     std::lock_guard<std::mutex> writerLock(writerMutex_);
-    State candidate=snapshot();
-    copyName(candidate.selected, "Factory default");
-    candidate.applied=factoryV21Config();
-    return commit(candidate);
+    auto candidate=makeCandidate(); if(!candidate) return false;
+    copyName(candidate->selected,"Factory default");
+    candidate->applied=factoryV21Config();
+    return commit(*candidate);
   }
 
   static bool validName(const char* name) {
@@ -180,6 +210,17 @@ class AuxiliaryDisplayConfigStore {
   static constexpr uint16_t Version=1;
   static void copyName(char* to, const char* from) {
     memset(to,0,24); if (from) strncpy(to,from,23);
+  }
+  static void resetState(State& state) {
+    state.count=0;
+    copyName(state.selected,"Factory default");
+    state.applied=factoryV21Config();
+    memset(state.saved,0,sizeof(state.saved));
+  }
+  std::unique_ptr<State> makeCandidate() const {
+    std::unique_ptr<State> candidate(new(std::nothrow) State{});
+    if(candidate) (void)copySnapshot(*candidate);
+    return candidate;
   }
   static int find(const State& s,const char* name) {
     for (uint8_t i=0;i<s.count;++i) if (sameName(s.saved[i].name,name)) return i;
@@ -255,12 +296,14 @@ class AuxiliaryDisplayConfigStore {
   }
   bool commit(const State& candidate) {
     if(!store_.available()) return false;
-    uint8_t bytes[RecordBytes]{},verify[RecordBytes]{};
+    std::unique_ptr<uint8_t[]> bytes(new(std::nothrow) uint8_t[RecordBytes]{});
+    std::unique_ptr<uint8_t[]> verify(new(std::nothrow) uint8_t[RecordBytes]{});
+    if(!bytes||!verify) return false;
     const uint32_t next=generation_+1;
-    if(!encode(candidate,next,bytes) || !store_.writeUnreferenced(StagingSlot,bytes,RecordBytes) ||
-       store_.read(StagingSlot,verify,RecordBytes)!=true || memcmp(bytes,verify,RecordBytes)) return false;
+    if(!encode(candidate,next,bytes.get()) || !store_.writeUnreferenced(StagingSlot,bytes.get(),RecordBytes) ||
+       store_.read(StagingSlot,verify.get(),RecordBytes)!=true || memcmp(bytes.get(),verify.get(),RecordBytes)) return false;
     const unsigned target=activeSlot_==SlotA?SlotB:SlotA;
-    if(!store_.writeMetadata(target,bytes,RecordBytes) || !store_.read(target,verify,RecordBytes) || memcmp(bytes,verify,RecordBytes)) return false;
+    if(!store_.writeMetadata(target,bytes.get(),RecordBytes) || !store_.read(target,verify.get(),RecordBytes) || memcmp(bytes.get(),verify.get(),RecordBytes)) return false;
     { std::lock_guard<std::mutex> stateLock(stateMutex_); state_=candidate; generation_=next; activeSlot_=target; loaded_=true; }
     (void)store_.reclaim(StagingSlot); return true;
   }
