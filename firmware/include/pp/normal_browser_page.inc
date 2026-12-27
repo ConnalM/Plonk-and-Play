@@ -562,17 +562,20 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
   const base=window.render, esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fields=[['Clock',1],['Lane',2],['Racer',4],['Laps',8],['Gap ahead',16],['Position',32],['Last lap',64],['Best lap',128]];
   const factory={name:'Factory default',association:0,cycle:false,screens:[{fields:15,limit:2,dwell:5}]};
-  let open=false,loading=false,loadFailed=false,saving=false,data=null,draft=null,screenIndex=0,draftPage=0,appliedPreviewAt=0,message='',playing=false,playTimer=0,playIndex=0;
+  let open=false,loading=false,loadFailed=false,saving=false,data=null,draft=null,screenIndex=0,draftPage=0,appliedPreviewAt=0,message='',playing=false,playTimer=0,playIndex=0,renderedDirector=false;
   const clone=x=>JSON.parse(JSON.stringify(x));
   const director=()=>C?.isMaster===true;
   async function read(){if(loading)return;loading=true;try{data=await G('/taster/auxiliary');loadFailed=false;if(!draft){draft=clone(data.profiles.find(x=>x.name===data.selected)||factory);screenIndex=0}}catch(_){data=null;loadFailed=true;message='Auxiliary display configurations are unavailable.'}finally{loading=false;page()}}
   async function post(body){if(!director()){message='Only the controlling Race Director can change the auxiliary display.';page();return false}saving=true;page();try{const r=await fetch('/request/taster/auxiliary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const result=await r.json();if(!r.ok||!result.accepted){message=result.result||'P&P rejected this configuration.';return false}message='Configuration updated.';return true}catch(_){message='The Core did not confirm the configuration update.';return false}finally{saving=false}}
   function rowCount(){
     const actual=Array.isArray(S?.entries)?S.entries.length:0;
-    return Math.max(1,Math.min(2,actual||Number(S?.entryCount)||Number(P?.proposedLanes)||2));
+    const proposed=Array.isArray(P?.entries)?P.entries.length:0;
+    return Math.max(1,Math.min(2,actual||proposed||Number(S?.entryCount)||Number(P?.proposedLanes)||2));
   }
   function pageCount(screen){
-    if(!screen||!(Number(screen.fields)&~1))return 1;
+    if(!screen)return 1;
+    if(S?.lifecycle==='FINISHED')return Math.max(1,Math.ceil(rowCount()/Math.max(1,Number(screen.limit)||1)));
+    if(!(Number(screen.fields)&~1))return 1;
     return Math.max(1,Math.ceil(rowCount()/Math.max(1,Number(screen.limit)||1)));
   }
   function pageItems(config){
@@ -580,10 +583,11 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
     const selected=config.cycle?config.screens:config.screens.slice(0,1);
     return selected.flatMap((screen,i)=>Array.from({length:pageCount(screen)},(_,p)=>({screen:i,page:p,dwell:Math.max(2,Number(screen.dwell)||2)})));
   }
+  function auxiliaryMode(){const mode=String(S?.sessionMode||'').toUpperCase();return mode&&mode!=='NONE'?mode:String(P?.mode||'LAP_RACE').toUpperCase()}
   function auxiliaryClock(){
     if(!S)return '00:00';
-    if(S.sessionMode==='ENDURANCE'){
-      const us=S.lifecycle==='READY'?Number(S.durationMinutes||0)*60000000:Number(S.remainingDuration||0);
+    if(auxiliaryMode()==='ENDURANCE'){
+      const us=S.lifecycle==='READY'?Number(S.durationMinutes||P?.durationMinutes||0)*60000000:Number(S.remainingDuration||0);
       return clock(us);
     }
     if(S.lifecycle==='READY')return '00:00';
@@ -591,10 +595,10 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
     if(start&&now>=start)return clock(now-start);
     return clock(Number(S.run?.elapsedUs||0));
   }
-  function fieldValue(bit,e){
+  function fieldValue(bit,e,mode){
     if(bit===2)return String(e.lane??'�');
-    if(bit===4)return e.raceEntryId?('Racer '+e.raceEntryId):'�';
-    if(bit===8)return S?.sessionMode==='LAP_RACE'?String(e.laps||0)+' / '+String(S?.lapTarget||0):String(e.laps||0);
+    if(bit===4){const id=Number(e.mugId||0),catalog=typeof b2RacersData!=='undefined'?b2RacersData?.racers:[];const match=Array.isArray(catalog)?catalog.find(x=>Number(x.id||x.mugId)===id):null;return e.name||e.racerName||match?.name||(id?'MUG '+id:'�')}
+    if(bit===8)return mode.includes('LAP')?String(e.laps||0)+' / '+String(S?.lapTarget||P?.lapTarget||0):String(e.laps||0);
     if(bit===16)return e.gapKind==='TIME'&&Number(e.gapTimeUs)>0?'+'+sec(e.gapTimeUs):Number(e.lapsBehind)>0?'+'+e.lapsBehind+' L':'�';
     if(bit===32)return e.position||'�';
     if(bit===64)return sec(e.lastLapTime);
@@ -605,40 +609,104 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
     const svg=$('#'+id);
     if(!svg||!config?.screens?.length)return;
     const screen=config.screens[Math.min(index,config.screens.length-1)]||config.screens[0];
-    const enabled=bit=>!!(Number(screen.fields)&bit);
-    const pages=pageCount(screen),pg=Math.max(0,Math.min(Number(pageIndex)||0,pages-1));
+    const lifecycle=String(S?.lifecycle||'READY').toUpperCase();
+    const mode=auxiliaryMode();
+    const practice=mode.includes('PRACTICE');
+    const finished=lifecycle==='FINISHED';
+    const start=S?.startPresentation||{};
+    const startPhase=String(start.phase||'NONE').toUpperCase();
+    const pageCountNow=pageCount(screen),pg=Math.max(0,Math.min(Number(pageIndex)||0,pageCountNow-1));
+    const proposed=Array.isArray(P?.entries)?P.entries:[];
     const actual=Array.isArray(S?.entries)?S.entries:[];
-    const entries=actual.length?actual:Array.from({length:rowCount()},(_,i)=>({lane:i+1}));
-    const per=Math.max(1,Number(screen.limit)||1),rows=(Number(screen.fields)&~1)?entries.slice(pg*per,pg*per+per):[];
+    let entries=lifecycle==='READY'?(proposed.length?proposed:actual):actual;
+    if(!entries.length)entries=Array.from({length:rowCount()},(_,i)=>({lane:i+1}));
+    const per=Math.max(1,Number(screen.limit)||1);
+    const rows=entries.slice(pg*per,pg*per+per);
     const clockText=auxiliaryClock();
-    const clockLabel=S?.sessionMode==='ENDURANCE'?(S.lifecycle==='READY'?'TARGET TIME':S.durationExpired?'OVERTIME':'TIME LEFT'):'ELAPSED';
+    const clockLabel=mode==='ENDURANCE'?(lifecycle==='READY'?'TARGET TIME':S?.durationExpired?'OVERTIME':'TIME LEFT'):'ELAPSED';
+    const onlyClock=!!(Number(screen.fields)&1)&&!(Number(screen.fields)&~1);
+    let columns=fields.filter(([,bit])=>bit!==1&&(Number(screen.fields)&bit));
+    if(practice)columns=columns.filter(([,bit])=>bit!==16&&bit!==32);
+    if(finished)columns=fields.filter(([,bit])=>[2,4,8,64,128].includes(bit)||( !practice&&bit===32));
     let out='<rect width="800" height="480" fill="#000c19"/>';
-    const onlyClock=enabled(1)&&!(Number(screen.fields)&~1);
-    if(onlyClock){
+    const run=S?.run;
+    if(!finished&&mode==='TIMED_STAGE'&&run){
+      const status=run.dnf?'DNF':run.warning?'FALSE START':run.sealed?'FINISHED':run.launched?'RUNNING':lifecycle==='STARTING'?'START SEQUENCE':'READY';
+      const racer=entries.find(e=>Number(e.lane)===1);
+      const time=run.dnf?'DNF':sec(run.sealed?run.adjustedUs:run.elapsedUs);
+      out+='<text x="400" y="44" text-anchor="middle" fill="#ffcf20" font-size="30" font-weight="800">'+esc(status)+'</text>';
+      out+='<text x="400" y="105" text-anchor="middle" fill="#f1f5fa" font-size="34" font-weight="700">'+esc(racer?fieldValue(4,racer,mode):'�')+'</text>';
+      out+='<text x="400" y="155" text-anchor="middle" fill="#a8bacd" font-size="22">TIMED STAGE � '+esc(lifecycle)+'</text>';
+      out+='<text x="400" y="290" text-anchor="middle" fill="#ffcf20" font-size="88" font-weight="800">'+esc(time)+'</text>';
+      out+='<text x="400" y="380" text-anchor="middle" fill="#a8bacd" font-size="30">BEST � '+esc(sec(S?.sessionFastestLap))+'</text>';
+      svg.innerHTML=out;return;
+    }
+    if(!finished&&mode==='DRAG'&&run){
+      const labels=['PRE-STAGE','STAGE','AMBER 1','AMBER 2','AMBER 3','GREEN','RED'];
+      const status=run.dnf?'DNF':run.red?(run.sealed?'RED LIGHT':'RED LIGHT � RUN'):run.sealed?'RESULT':run.launched?'RUNNING':run.light===5?'GO':'START SEQUENCE';
+      out+='<text x="400" y="34" text-anchor="middle" fill="#ffcf20" font-size="28" font-weight="800">'+esc(status)+'</text>';
+      labels.forEach((label,i)=>{
+        const on=i===1&&run.staging===1?'#fff5ad':i>=2&&i<=4&&run.light>=2&&run.light<=4&&(run.light===4||i===run.light-1)?'#ffb000':i===5&&run.light===5&&!run.red?'#45d477':i===6&&(run.red||run.light===6)?'#ff4850':'#28313b';
+        const y=78+i*50;
+        out+='<text x="135" y="'+(y+7)+'" fill="#a8bacd" font-size="20" font-weight="700">'+label+'</text><circle cx="270" cy="'+y+'" r="19" fill="'+on+'"/>';
+      });
+      out+='<text x="560" y="190" text-anchor="middle" fill="#a8bacd" font-size="24">ELAPSED TIME</text><text x="560" y="270" text-anchor="middle" fill="#ffcf20" font-size="72" font-weight="800">'+esc(sec(run.elapsedUs))+'</text><text x="560" y="355" text-anchor="middle" fill="#f1f5fa" font-size="24">REACTION '+esc((Number(run.reactionUs)>=0?'+':'')+sec(Math.abs(Number(run.reactionUs)||0)))+'</text>';
+      svg.innerHTML=out;return;
+    }
+    if(onlyClock&&!finished){
       out+='<text x="400" y="155" text-anchor="middle" fill="#a8bacd" font-size="20" font-weight="700">'+esc(clockLabel)+'</text>';
       out+='<text x="400" y="265" text-anchor="middle" fill="#f1f5fa" font-size="108" font-weight="800">'+esc(clockText)+'</text>';
     }else{
-      if(enabled(1)){
+      if(finished)out+='<text x="400" y="34" text-anchor="middle" fill="#ffcf20" font-size="28" font-weight="800">'+(practice?'PRACTICE SUMMARY':'RACE COMPLETE')+'</text>';
+      if(Number(screen.fields)&1&&!finished){
         out+='<text x="36" y="37" fill="#a8bacd" font-size="14" font-weight="700">'+esc(clockLabel)+'</text>';
         out+='<text x="400" y="63" text-anchor="middle" fill="#ffcf20" font-size="42" font-weight="800">'+esc(clockText)+'</text>';
-      }else{
-        out+='<text x="400" y="58" text-anchor="middle" fill="#ffcf20" font-size="28" font-weight="800">'+esc(S?.lifecycle||'READY')+'</text>';
+      }else if(!finished&&!columns.length){
+        out+='<text x="400" y="58" text-anchor="middle" fill="#ffcf20" font-size="28" font-weight="800">'+esc(mode.replaceAll('_',' '))+'</text>';
       }
-      const cols=fields.filter(([_,bit])=>bit!==1&&enabled(bit));
-      const top=enabled(1)?112:96;
-      rows.forEach((entry,i)=>{
-        const y=top+i*158;
-        out+='<rect x="28" y="'+y+'" width="744" height="132" rx="10" fill="#101f32" stroke="#30455d" stroke-width="3"/>';
-        const width=700/Math.max(1,cols.length);
-        cols.forEach(([label,bit],j)=>{
-          const x=48+j*width;
-          out+='<text x="'+x+'" y="'+(y+42)+'" fill="#a8bacd" font-size="13" font-weight="700">'+esc(label.toUpperCase())+'</text>';
-          out+='<text x="'+x+'" y="'+(y+88)+'" fill="#f1f5fa" font-size="20" font-weight="700">'+esc(fieldValue(bit,entry))+'</text>';
+      const top=finished?88:(Number(screen.fields)&1)?112:96;
+      const height=finished?350:354;
+      if(columns.length){
+        const width=744/columns.length;
+        const labels=columns.map(([label])=>label.toUpperCase());
+        const values=columns.map(([,bit])=>rows.map(e=>fieldValue(bit,e,mode)));
+        out+='<rect x="28" y="'+(top-26)+'" width="744" height="26" rx="4" fill="#101f32"/>';
+        columns.forEach(([,bit],j)=>{
+          const x=28+j*width+width/2,label=labels[j],maxValue=Math.max(label.length,...values[j].map(v=>String(v).length));
+          const headSize=Math.max(9,Math.min(16,width/(maxValue*.62)));
+          out+='<text x="'+x+'" y="'+(top-8)+'" text-anchor="middle" fill="#a8bacd" font-size="'+headSize+'" font-weight="700">'+esc(label)+'</text>';
         });
-      });
-      if(!rows.length)out+='<text x="400" y="245" text-anchor="middle" fill="#a8bacd" font-size="22">No lane data</text>';
+        const rowHeight=Math.min(126,height/Math.max(1,rows.length));
+        rows.forEach((entry,i)=>{
+          const y=top+i*rowHeight;
+          out+='<rect x="28" y="'+y+'" width="744" height="'+(rowHeight-5)+'" rx="8" fill="'+(i%2?'#17283a':'#23364a')+'"/>';
+          columns.forEach(([,bit],j)=>{
+            const value=fieldValue(bit,entry,mode),x=28+j*width+width/2;
+            const size=Math.max(10,Math.min(24,(width-8)/(Math.max(1,String(value).length)*.62),rowHeight*.34));
+            out+='<text x="'+x+'" y="'+(y+rowHeight*.62)+'" text-anchor="middle" fill="#f1f5fa" font-size="'+size+'" font-weight="700">'+esc(value)+'</text>';
+          });
+        });
+      }else if(!finished){
+        out+='<text x="400" y="245" text-anchor="middle" fill="#a8bacd" font-size="22">No applicable fields</text>';
+      }
+      if(start.active&&['COUNTDOWN','RESUME_COUNTDOWN','GO'].includes(startPhase)){
+        const resuming=startPhase==='RESUME_COUNTDOWN';
+        if(!resuming){
+          const green=startPhase==='GO'&&!!start.green;
+          out+='<rect x="0" y="0" width="800" height="480" fill="#000c19"/>';
+          out+='<text x="400" y="110" text-anchor="middle" fill="'+(green?'#36df70':'#ffcf20')+'" font-size="54" font-weight="800">'+(green?'GO!':'START')+'</text>';
+          for(let n=0;n<5;n++)out+='<circle cx="'+(100+n*150)+'" cy="260" r="58" fill="'+(green?'#36df70':n<Number(start.redLightsLit||0)?'#ef3434':'#35404a')+'"/>';
+        }else{
+          const paused=lifecycle==='PAUSED',go=startPhase==='GO';
+          out+='<rect x="225" y="180" width="350" height="115" rx="13" fill="#091521" fill-opacity=".76" stroke="'+(paused?'#ffcf20':go?'#36df70':'#a8bacd')+'" stroke-width="2"/>';
+          out+='<text x="400" y="212" text-anchor="middle" fill="'+(go?'#36df70':'#ffcf20')+'" font-size="30" font-weight="800">'+(paused?'PAUSED':go?'GO!':'RESUME')+'</text>';
+          for(let n=0;n<5;n++)out+='<circle cx="'+(280+n*60)+'" cy="258" r="22" fill="'+(go&&start.green?'#36df70':n<Number(start.redLightsLit||0)?'#ef3434':'#35404a')+'"/>';
+        }
+      }else if(lifecycle==='PAUSED'){
+        out+='<rect x="225" y="180" width="350" height="115" rx="13" fill="#091521" fill-opacity=".76" stroke="#ffcf20" stroke-width="2"/><text x="400" y="250" text-anchor="middle" fill="#ffcf20" font-size="34" font-weight="800">PAUSED</text>';
+      }
     }
-    out+='<text x="400" y="462" text-anchor="middle" fill="#a8bacd" font-size="14">800 � 480 � '+esc(config.name)+' � screen '+(index+1)+' � page '+(pg+1)+' / '+pages+'</text>';
+    out+='<text x="400" y="466" text-anchor="middle" fill="#a8bacd" font-size="14">800 � 480 � '+esc(config.name)+' � screen '+(index+1)+' � page '+(pg+1)+' / '+pageCountNow+'</text>';
     svg.innerHTML=out;
   }
   function appliedCursor(config){
@@ -652,19 +720,19 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
     return {screen:items[index].screen,page:items[index].page,total:items.length,index};
   }
   function refreshPreviews(){
-    const q=pageItems(draft),item=playing&&q.length?q[playIndex%q.length]:{screen:screenIndex,page:draftPage};
+    const q=pageItems(draft);draftPage=Math.min(draftPage,pageCount(draft.screens[screenIndex])-1);const item=playing&&q.length?q[playIndex%q.length]:{screen:screenIndex,page:draftPage};
     preview(draft,item.screen,'auxDraftPreview',item.page);
     const applied=appliedCursor(data.applied);
     preview(data.applied,applied.screen,'auxAppliedPreview',applied.page);
     const draftInfo=$('#auxDraftPageInfo');
     if(draftInfo)draftInfo.textContent='Draft preview � screen '+(item.screen+1)+' � lane page '+(item.page+1)+' / '+pageCount(draft.screens[item.screen]);
     const appliedInfo=$('#auxAppliedPageInfo');
-    if(appliedInfo)appliedInfo.textContent='Applied display � screen '+(applied.screen+1)+' � page '+(applied.page+1)+' / '+pageCount(data.applied.screens[applied.screen]||data.applied.screens[0])+' � '+applied.index+' / '+applied.total;
+    if(appliedInfo)appliedInfo.textContent='Applied display � screen '+(applied.screen+1)+' � page '+(applied.page+1)+' / '+pageCount(data.applied.screens[applied.screen]||data.applied.screens[0])+' � '+(applied.index+1)+' / '+applied.total;
   }
   function augmentUi(){
     const buttonDisabled=director()&&!saving?'':'disabled';
     const previousApply=$('#auxApply');if(previousApply)previousApply.remove();
-    const previousPlay=$('#auxPreviewPlay');if(previousPlay)previousPlay.hidden=true;
+    const previousPlay=$('#auxPreviewPlay');if(previousPlay)previousPlay.remove();
     const screenButtons=A.querySelectorAll('[data-aux-screen]');
     screenButtons.forEach(button=>{
       const i=Number(button.dataset.auxScreen),screen=draft.screens[i];
@@ -675,8 +743,6 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
     const draftSvg=$('#auxDraftPreview');
     if(draftSvg)draftSvg.insertAdjacentHTML('afterend','<div class="actions"><button class="btn" id="auxDraftPrev" type="button">Previous page</button><span id="auxDraftPageInfo"></span><button class="btn" id="auxDraftNext" type="button">Next page</button></div>');
     const hasMultiplePages=pageCount(draft.screens[screenIndex])>1;
-    const appliedSvg=$('#auxAppliedPreview');
-    if(appliedSvg)appliedSvg.insertAdjacentHTML('afterend','<p class="muted" id="auxAppliedPageInfo"></p>');
     const items=pageItems(draft),total=items.reduce((sum,x)=>sum+x.dwell,0);
     const section=document.createElement('section');section.className='card';
     section.innerHTML='<h2>Complete sequence</h2><div class="actions" id="auxTimeline">'+items.map((x,i)=>{
@@ -685,32 +751,35 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
       return '<button class="btn" type="button" data-aux-sequence="'+i+'">Screen '+(x.screen+1)+' � '+lanes+' � '+x.dwell+' s</button>';
     }).join('')+'</div><div class="actions"><strong>Total cycle: '+total+' s</strong><button class="btn" id="auxPlaySequence" type="button">'+(playing?'Stop sequence':'Play sequence')+'</button><button class="btn primary" id="auxApply" type="button" '+buttonDisabled+'>Apply to Integrated Display</button></div>';
     A.appendChild(section);
+    const appliedCard=document.createElement('section');appliedCard.className='card';
+    appliedCard.innerHTML='<h2>Applied Integrated Display � live parent data</h2><svg id="auxAppliedPreview" viewBox="0 0 800 480" aria-label="Applied Taster display"></svg><p class="muted" id="auxAppliedPageInfo"></p><small>Follows current race state; applying a draft does not interrupt timing or control.</small>';
+    A.appendChild(appliedCard);
     A.querySelectorAll('[data-aux-sequence]').forEach(button=>button.onclick=()=>{
       const x=items[Number(button.dataset.auxSequence)];if(!x)return;screenIndex=x.screen;draftPage=x.page;page();
     });
     $('#auxDraftPrev').onclick=()=>{draftPage=(draftPage+pageCount(draft.screens[screenIndex])-1)%pageCount(draft.screens[screenIndex]);refreshPreviews()};
     $('#auxDraftPrev').disabled=!hasMultiplePages;$('#auxDraftNext').disabled=!hasMultiplePages;
     $('#auxDraftNext').onclick=()=>{draftPage=(draftPage+1)%pageCount(draft.screens[screenIndex]);refreshPreviews()};
-    $('#auxPlaySequence').onclick=$('#auxPreviewPlay').onclick=()=>{
+    $('#auxPlaySequence').onclick=()=>{
       if(playing){stopPreview();page();return}
       playing=true;playIndex=0;const first=pageItems(draft)[0];if(first){screenIndex=first.screen;draftPage=first.page}schedulePreview();page();
     };
     if($('#auxPreviewPlay'))$('#auxPreviewPlay').textContent=playing?'Stop sequence':'Play sequence';
     if($('#auxApply'))$('#auxApply').textContent='Apply to Integrated Display';
   }
-  function leave(){stopPreview();open=false;draft=null;loadFailed=false;window.render()}function page(){if(!open||V!=='settings')return;if(!data){A.innerHTML='<section class="card"><h1>Auxiliary Screen Configurator</h1><p>'+esc(loadFailed?message:'Loading saved configurations�')+'</p>'+(loadFailed?'<div class="actions"><button class="btn" id="auxBack">Back to Integrated Display settings</button><button class="btn primary" id="auxRetry">Retry</button></div>':'')+'</section>';if(loadFailed){$('#auxBack').onclick=leave;$('#auxRetry').onclick=()=>{loadFailed=false;message='';read()}}else if(!loading)read();return}if(!draft)draft=clone(factory);if(!draft.screens.length)draft.screens=[clone(factory.screens[0])];screenIndex=Math.min(screenIndex,draft.screens.length-1);const s=draft.screens[screenIndex],enabled=director()&&!saving,disabled=enabled?'':'disabled';
-    A.innerHTML=`<section class="hero"><div class="eye">SMUGLAND � SETTINGS � INTEGRATED DISPLAY</div><h1>Auxiliary Screen Configurator</h1><p class="muted">Apply changes to the auxiliary display without changing race timing or control.</p><div class="actions"><button class="btn" id="auxBack">Back to Integrated Display settings</button></div></section><section class="card"><h2>Configuration</h2><div class="actions"><select id="auxProfile" aria-label="Saved configuration">${['Factory default',...data.profiles.map(x=>x.name)].map(name=>`<option ${name===data.selected?'selected':''}>${esc(name)}</option>`).join('')}</select><button class="btn" id="auxSave" ${disabled} ${data.selected==='Factory default'?'disabled':''}>Save</button><button class="btn" id="auxSaveAs" ${disabled}>Save As</button><button class="btn" id="auxRename" ${disabled} ${data.selected==='Factory default'?'disabled':''}>Rename</button><button class="btn" id="auxDelete" ${disabled} ${data.selected==='Factory default'?'disabled':''}>Delete</button><label>Race type <select id="auxAssociation" ${disabled} ${data.selected==='Factory default'?'disabled':''}>${[['Manual',0],['Laps',1],['Practice',2],['Endurance',3],['Timed Stage',4],['Drag',5]].map(([name,value])=>`<option value="${value}" ${Number(draft.association)===value?'selected':''}>${name}</option>`).join('')}</select></label><button class="btn" id="auxRestore" ${disabled}>Restore auxiliary display defaults</button></div><p class="muted">Factory default is protected. Save and Apply are independent.</p></section><div class="grid"><section class="card"><h2>Display sequence</h2><label><input type="checkbox" id="auxCycle" ${draft.cycle?'checked':''} ${disabled}> Cycle between screens</label><div class="actions">${(draft.cycle?draft.screens:draft.screens.slice(0,1)).map((screen,i)=>`<button class="btn ${i===screenIndex?'primary':''}" data-aux-screen="${i}">Screen ${i+1} � ${screen.dwell}s � ${Math.max(1,Math.ceil(2/screen.limit))} page(s)</button>`).join('')}${draft.cycle?'<button class="btn" id="auxAdd" '+disabled+'>+ Add screen</button>':''}</div><div class="actions"><button class="btn" id="auxUp" ${disabled} ${screenIndex===0?'disabled':''}>Move up</button><button class="btn" id="auxDown" ${disabled} ${screenIndex===draft.screens.length-1?'disabled':''}>Move down</button><button class="btn" id="auxRemove" ${disabled} ${draft.screens.length<2?'disabled':''}>Delete screen</button></div><h2>Screen ${screenIndex+1} contents</h2><div class="actions">${[['Clock only',1],['Lap counts',10],['Standings',46],['All',255]].map(([name,mask])=>`<button class="btn" data-aux-preset="${mask}" ${disabled}>${name}</button>`).join('')}</div><div class="configFields">${fields.map(([name,bit])=>`<label class="checkline"><input type="checkbox" data-aux-field="${bit}" ${s.fields&bit?'checked':''} ${disabled}> ${name}</label>`).join('')}</div><div class="actions"><label>Lanes per page <select id="auxLimit" ${disabled}>${[1,2,3,4,5,6,7,8].map(n=>`<option ${s.limit===n?'selected':''}>${n}</option>`).join('')}</select></label><label>Seconds per page <input id="auxDwell" type="number" min="2" max="60" value="${s.dwell}" ${disabled}></label></div><div class="actions"><button class="btn" id="auxPreviewPlay">${playing?'Stop sequence preview':'Preview sequence'}</button><button class="btn primary" id="auxApply" ${disabled}>Apply</button></div><p id="auxMessage" class="muted">${esc(message|| (director()?'Draft changes apply immediately to the physical auxiliary display.':'Only the controlling Race Director can edit this display.'))}</p></section><section class="card"><h2>Draft preview � 800 � 480</h2><svg id="auxDraftPreview" viewBox="0 0 800 480" aria-label="Draft 800 by 480 auxiliary display preview"></svg><h2>Applied preview</h2><svg id="auxAppliedPreview" viewBox="0 0 800 480" aria-label="Applied auxiliary display preview"></svg></section></div>`;
-    augmentUi();refreshPreviews();
+  function leave(){stopPreview();open=false;draft=null;loadFailed=false;window.render()}function page(){if(!open||V!=='settings')return;if(!data){A.innerHTML='<section class="card"><h1>Auxiliary Screen Configurator</h1><p>'+esc(loadFailed?message:'Loading saved configurations�')+'</p>'+(loadFailed?'<div class="actions"><button class="btn" id="auxBack">Back to Integrated Display settings</button><button class="btn primary" id="auxRetry">Retry</button></div>':'')+'</section>';if(loadFailed){$('#auxBack').onclick=leave;$('#auxRetry').onclick=()=>{loadFailed=false;message='';read()}}else if(!loading)read();return}if(!draft)draft=clone(factory);if(!draft.screens.length)draft.screens=[clone(factory.screens[0])];screenIndex=Math.min(screenIndex,draft.screens.length-1);const s=draft.screens[screenIndex],enabled=director()&&!saving,disabled=enabled?'':'disabled',ordering=draft.cycle?'<div class="actions"><button class="btn" id="auxUp" '+disabled+' '+(screenIndex===0?'disabled':'')+'>Move up</button><button class="btn" id="auxDown" '+disabled+' '+(screenIndex===draft.screens.length-1?'disabled':'')+'>Move down</button><button class="btn" id="auxRemove" '+disabled+' '+(draft.screens.length<2?'disabled':'')+'>Delete screen</button></div>':'';
+    A.innerHTML=`<section class="hero"><div class="eye">SMUGLAND � SETTINGS � INTEGRATED DISPLAY</div><h1>Auxiliary Screen Configurator</h1><p class="muted">Apply changes to the auxiliary display without changing race timing or control.</p><div class="actions"><button class="btn" id="auxBack">Back to Integrated Display settings</button></div></section><section class="card"><h2>Configuration</h2><div class="actions"><select id="auxProfile" aria-label="Saved configuration">${['Factory default',...data.profiles.map(x=>x.name)].map(name=>`<option ${name===data.selected?'selected':''}>${esc(name)}</option>`).join('')}</select><button class="btn" id="auxSave" ${disabled} ${data.selected==='Factory default'?'disabled':''}>Save</button><button class="btn" id="auxSaveAs" ${disabled}>Save As</button><button class="btn" id="auxRename" ${disabled} ${data.selected==='Factory default'?'disabled':''}>Rename</button><button class="btn" id="auxDelete" ${disabled} ${data.selected==='Factory default'?'disabled':''}>Delete</button><label>Race type <select id="auxAssociation" ${disabled} ${data.selected==='Factory default'?'disabled':''}>${[['Manual',0],['Laps',1],['Practice',2],['Endurance',3],['Timed Stage',4],['Drag',5]].map(([name,value])=>`<option value="${value}" ${Number(draft.association)===value?'selected':''}>${name}</option>`).join('')}</select></label><button class="btn" id="auxRestore" ${disabled}>Restore auxiliary display defaults</button></div><p class="muted">Factory default is protected. Save and Apply are independent.</p></section><div class="grid"><section class="card"><h2>Display sequence</h2><label><input type="checkbox" id="auxCycle" ${draft.cycle?'checked':''} ${disabled}> Cycle between screens</label><div class="actions">${(draft.cycle?draft.screens:draft.screens.slice(0,1)).map((screen,i)=>`<button class="btn ${i===screenIndex?'primary':''}" data-aux-screen="${i}">Screen ${i+1} � ${screen.dwell}s � ${Math.max(1,Math.ceil(2/screen.limit))} page(s)</button>`).join('')}${draft.cycle?'<button class="btn" id="auxAdd" '+disabled+'>+ Add screen</button>':''}</div>${ordering}<h2>Screen ${screenIndex+1} contents</h2><div class="actions">${[['Clock only',1],['Lap counts',10],['Standings',46],['All',255]].map(([name,mask])=>`<button class="btn" data-aux-preset="${mask}" ${disabled}>${name}</button>`).join('')}</div><div class="configFields">${fields.map(([name,bit])=>`<label class="checkline"><input type="checkbox" data-aux-field="${bit}" ${s.fields&bit?'checked':''} ${disabled}> ${name}</label>`).join('')}</div>${ordering}<div class="actions"><label>Lanes per page <select id="auxLimit" ${(disabled||!(Number(s.fields)&~1))?'disabled':''}>${[1,2,3,4,5,6,7,8].map(n=>`<option ${s.limit===n?'selected':''}>${n}</option>`).join('')}</select></label><label>Seconds per page <input id="auxDwell" type="number" min="2" max="60" value="${s.dwell}" ${disabled}></label></div><div class="actions"><button class="btn" id="auxPreviewPlay">${playing?'Stop sequence preview':'Preview sequence'}</button><button class="btn primary" id="auxApply" ${disabled}>Apply</button></div><p id="auxMessage" class="muted">${esc(message|| (director()?'Draft changes are not applied until you choose Apply to Integrated Display.':'Only the controlling Race Director can edit this display.'))}</p></section><section class="card"><h2>Draft preview � 800 � 480</h2><svg id="auxDraftPreview" viewBox="0 0 800 480" aria-label="Draft 800 by 480 auxiliary display preview"></svg></section></div>`;
+    renderedDirector=director();augmentUi();refreshPreviews();
     $('#auxBack').onclick=leave;$('#auxProfile').onchange=async e=>{const name=e.target.value;const profile=name==='Factory default'?factory:data.profiles.find(x=>x.name===name);if(!profile)return;if(await post({action:'select',name})){data.selected=name;draft=clone(profile);screenIndex=0;draftPage=0;message='Loaded for editing. Applied display is unchanged.'}page()};
-    $('#auxCycle').onchange=e=>{draft.cycle=e.target.checked;if(!draft.cycle)screenIndex=0;page()};$('#auxAdd')?.addEventListener('click',()=>{draft.screens.push({fields:10,limit:2,dwell:10});screenIndex=draft.screens.length-1;page()});
+    $('#auxCycle').onchange=e=>{draft.cycle=e.target.checked;if(!draft.cycle){screenIndex=0;draftPage=0}page()};$('#auxAdd')?.addEventListener('click',()=>{draft.screens.push({fields:10,limit:2,dwell:10});screenIndex=draft.screens.length-1;page()});
     A.querySelectorAll('[data-aux-screen]').forEach(b=>b.onclick=()=>{screenIndex=Number(b.dataset.auxScreen);draftPage=0;page()});A.querySelectorAll('[data-aux-preset]').forEach(b=>b.onclick=()=>{draft.screens[screenIndex].fields=Number(b.dataset.auxPreset);page()});
     A.querySelectorAll('[data-aux-field]').forEach(box=>box.onchange=()=>{const bit=Number(box.dataset.auxField);s.fields=box.checked?s.fields|bit:s.fields&~bit;if(!s.fields)s.fields=1;page()});
     $('#auxLimit').onchange=e=>{s.limit=Number(e.target.value);page()};$('#auxDwell').onchange=e=>{s.dwell=Math.max(2,Math.min(60,Math.trunc(Number(e.target.value)||2)));page()};$('#auxAssociation').onchange=e=>{draft.association=Number(e.target.value)};
-    $('#auxUp').onclick=()=>{if(screenIndex){[draft.screens[screenIndex-1],draft.screens[screenIndex]]=[draft.screens[screenIndex],draft.screens[screenIndex-1]];screenIndex--;page()}};$('#auxDown').onclick=()=>{if(screenIndex+1<draft.screens.length){[draft.screens[screenIndex+1],draft.screens[screenIndex]]=[draft.screens[screenIndex],draft.screens[screenIndex+1]];screenIndex++;page()}};$('#auxRemove').onclick=()=>{if(draft.screens.length>1){draft.screens.splice(screenIndex,1);screenIndex=0;page()}};
+    $('#auxUp')?.addEventListener('click',()=>{if(screenIndex){[draft.screens[screenIndex-1],draft.screens[screenIndex]]=[draft.screens[screenIndex],draft.screens[screenIndex-1]];screenIndex--;draftPage=0;page()}});$('#auxDown')?.addEventListener('click',()=>{if(screenIndex+1<draft.screens.length){[draft.screens[screenIndex+1],draft.screens[screenIndex]]=[draft.screens[screenIndex],draft.screens[screenIndex+1]];screenIndex++;draftPage=0;page()}});$('#auxRemove')?.addEventListener('click',()=>{if(draft.screens.length>1){draft.screens.splice(screenIndex,1);screenIndex=0;draftPage=0;page()}});
     const current=()=>({name:draft.name,association:Number(draft.association||0),cycle:!!draft.cycle,screens:draft.screens});
     $('#auxApply').onclick=async()=>{if(await post({action:'apply',config:current()})){data.applied=clone(current());appliedPreviewAt=Date.now();message='Applied to the auxiliary display.'}page()};
-    $('#auxSave').onclick=async()=>{draft.name=data.selected;if(await post({action:'save',saveAs:false,config:current()})){message='Saved. Apply remains separate.';await read()}page()};
-    $('#auxSaveAs').onclick=async()=>{const name=prompt('Configuration name',data.selected==='Factory default'?'My display':data.selected+' copy');if(name===null)return;const previousName=draft.name;draft.name=name.trim();if(await post({action:'save',saveAs:true,config:current()})){data.selected=draft.name;message='Saved as '+draft.name+'. Apply remains separate.';await read()}else draft.name=previousName;page()};
+    $('#auxSave').onclick=async()=>{draft.name=data.selected;const config=current(),conflict=data.profiles.find(x=>x.name!==data.selected&&Number(x.association)===Number(config.association)&&Number(config.association)>0);if(conflict&&!confirm('Replace the race-type association currently used by '+conflict.name+'?'))return;if(await post({action:'save',saveAs:false,config})){message='Saved. Apply remains separate.';await read()}page()};
+    $('#auxSaveAs').onclick=async()=>{const name=prompt('Configuration name',data.selected==='Factory default'?'My display':data.selected+' copy');if(name===null)return;const previousName=draft.name,previousAssociation=draft.association;draft.name=name.trim();draft.association=0;if(await post({action:'save',saveAs:true,config:current()})){data.selected=draft.name;message='Saved as '+draft.name+'. Apply remains separate.';await read()}else{draft.name=previousName;draft.association=previousAssociation}page()};
     $('#auxRename').onclick=async()=>{const name=prompt('New configuration name',data.selected);if(!name)return;if(await post({action:'rename',oldName:data.selected,newName:name.trim()})){data.selected=name.trim();draft.name=data.selected;message='Configuration renamed.';await read()}page()};
     $('#auxDelete').onclick=async()=>{if(!confirm('Delete '+data.selected+'? The applied configuration remains active.'))return;if(await post({action:'delete',name:data.selected})){message='Configuration deleted.';data=null;draft=null;await read()}page()};
     $('#auxRestore').onclick=async()=>{if(!confirm('Apply the protected factory auxiliary display defaults? Saved named configurations are kept.'))return;if(await post({action:'restore',confirmed:true})){data.applied=clone(factory);data.selected='Factory default';draft=clone(factory);screenIndex=0;draftPage=0;appliedPreviewAt=Date.now();message='Factory defaults applied; named configurations retained.'}page()};
@@ -725,8 +794,7 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
   }
   function stopPreview(){playing=false;if(playTimer){clearTimeout(playTimer);playTimer=0}}
   const observer=new MutationObserver(()=>{if(V!=='settings'||open||!A)return;if($('#auxConfiguratorLaunch'))return;const card=document.createElement('section');card.className='card';card.innerHTML='<h2>Auxiliary display</h2><p class="muted">Configure the SMUG-controlled 800 � 480 Integrated Display.</p><button class="btn primary" id="auxConfiguratorLaunch">OPEN SCREEN CONFIGURATOR</button>';A.appendChild(card);$('#auxConfiguratorLaunch').onclick=()=>{open=true;data=null;draft=null;loadFailed=false;message='';page();read()}});
-  if(A)observer.observe(A,{childList:true,subtree:false});const previous=window.render;window.render=function(){if(open&&V==='settings'){header();page();return}return previous()};
+  if(A)observer.observe(A,{childList:true,subtree:false});const previous=window.render;window.render=function(){if(open&&V==='settings'){header();if(!data||!draft||renderedDirector!==director())page();else refreshPreviews();return}return previous()};setInterval(()=>{if(open&&V==='settings'&&data&&draft)refreshPreviews()},250);
 })();
 </script>
-
 )PPHTML";

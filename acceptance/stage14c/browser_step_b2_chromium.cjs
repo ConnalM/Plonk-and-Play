@@ -11,6 +11,12 @@ const firmwareHtml = generated.match(/R"PPHTML\(([\s\S]*)\)PPHTML";\s*$/)[1];
 const evidence = path.join(__dirname, 'evidence', 'browser-step-b2');
 const browserInterfaceSource = fs.readFileSync(path.join(root, 'firmware', 'include', 'pp', 'browser_interface.h'), 'utf8');
 const embedSource = fs.readFileSync(path.join(root, 'firmware', 'browser', 'embed_normal.py'), 'utf8');
+const browserHtmlSource = fs.readFileSync(path.join(root, 'firmware', 'browser', 'normal_browser.html'), 'utf8');
+assert.equal((browserHtmlSource.match(/\uFFFD/g) || []).length, 0, 'Browser source contains UTF-8 replacement characters');
+assert.doesNotMatch(browserHtmlSource, /â€”|â€¦/, 'Browser source contains mojibake punctuation');
+const previewSource = browserHtmlSource.slice(browserHtmlSource.indexOf('function fieldValue'), browserHtmlSource.indexOf('function appliedCursor'));
+assert.doesNotMatch(previewSource, /raceEntryId/, 'auxiliary preview exposes an internal race entry id');
+assert.match(browserHtmlSource, /Draft changes are not applied until you choose Apply to Integrated Display/);
 function sourceHandler(name) {
   const start = browserInterfaceSource.indexOf(`static esp_err_t ${name}(`);
   assert.ok(start >= 0, `missing HTTP handler ${name}`);
@@ -22,6 +28,8 @@ for (const name of ['state', 'notice', 'browserLapDisplayed', 'browserObservatio
   assert.match(sourceHandler(name), /httpd_resp_set_hdr\(request,\s*"Connection",\s*"close"\)/,
     `short-lived HTTP response missing for ${name}`);
 }
+assert.equal((generated.match(/\uFFFD/g) || []).length, 0, 'generated Browser HTML contains UTF-8 replacement characters');
+assert.equal((embedSource.match(/\uFFFD/g) || []).length, 0, 'embed script contains UTF-8 replacement characters');
 assert.match(generated, /diagnosticObservationBusy/, 'diagnostic requests are not coalesced');
 assert.equal((generated.match(/Promise\.all/g) || []).length, 0, 'idle polling contains parallel request bursts');
 assert.match(generated, /ENABLE SIMULATED RACE/, 'engineering fixture sidebar was not embedded');
@@ -215,23 +223,33 @@ async function assertAuxiliaryConfigurator(browser) {
   await page.getByRole('heading', { name: 'Taster presentation', exact: true }).waitFor();
   await page.getByRole('button', { name: 'OPEN SCREEN CONFIGURATOR' }).click();
   await page.getByRole('heading', { name: 'Auxiliary Screen Configurator', exact: true }).waitFor();
-  await page.getByText('Draft preview', { exact: false }).waitFor();
-  await page.getByText('Applied display', { exact: false }).waitFor();
+  await page.locator('#auxDraftPageInfo').waitFor();
+  await page.locator('#auxAppliedPageInfo').waitFor();
+  assert.equal(await page.locator('#auxUp').count(), 0, 'screen reorder controls must be hidden when cycling is off');
+  assert.equal(await page.locator('#auxTimeline').evaluate(el => !!(el.compareDocumentPosition(document.querySelector('#auxAppliedPreview')) & Node.DOCUMENT_POSITION_FOLLOWING)), true, 'Applied preview must follow the full sequence controls');
+  assert.match(await page.locator('#auxMessage').innerText(), /not applied until you choose Apply/);
   await page.locator('#auxLimit').selectOption('1');
   await page.getByRole('button', { name: /Lanes 1–1/ }).waitFor();
   await page.getByRole('button', { name: /Lanes 2–2/ }).waitFor();
   await page.locator('#auxDraftNext').click();
   await page.getByText('lane page 2 / 2', { exact: false }).waitFor();
+  await page.locator('#auxDwell').fill('11');
+  await page.evaluate(() => window.render());
+  assert.equal(await page.locator('#auxDwell').inputValue(), '11', 'state polling rebuilt the configurator while editing');
+  await page.getByRole('button', { name: 'Clock only', exact: true }).click();
+  assert.equal(await page.locator('#auxLimit').isDisabled(), true, 'Clock only should disable lane pagination');
   await page.locator('#auxPlaySequence').click();
   await page.getByRole('button', { name: 'Stop sequence', exact: true }).waitFor();
   await page.locator('#auxPlaySequence').click();
-  await page.getByRole('button', { name: 'Clock only', exact: true }).click();
   await page.locator('#auxApply').click();
   await page.getByText('Applied to the auxiliary display.').waitFor();
   assert.equal(model.auxiliary.applied.screens[0].fields, 1, 'Apply did not deliver Clock only');
+  await page.locator('#auxAssociation').selectOption('1');
   page.once('dialog', dialog => dialog.accept('Race night'));
   await page.locator('#auxSaveAs').click();
+  assert.equal(model.auxiliary.applied.screens[0].fields, 1, 'Save As applied an unsaved draft');
   await page.getByLabel('Saved configuration').selectOption('Race night');
+  assert.equal(model.auxiliary.profiles.find(item => item.name === 'Race night').association, 0, 'Save As did not reset association to Manual');
   assert.ok(model.auxiliaryActions.some(item => item.action === 'save' && item.saveAs === true));
   page.once('dialog', dialog => dialog.accept('Sprint night'));
   await page.locator('#auxRename').click();
