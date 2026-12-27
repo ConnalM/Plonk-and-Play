@@ -94,6 +94,32 @@ int main() {
   assert(afterRestart.snapshot().applied.screens[0].fields==beforeFailedApply);
   storage.failWrite=false;
 
+  FakeStore maximumStorage;
+  AuxiliaryDisplayConfigStore maximum(maximumStorage);
+  assert(maximum.load()==AuxiliaryDisplayConfigStore::LoadResult::FactoryMissing);
+  char profileName[24]{};
+  for(unsigned i=0;i<AuxiliaryDisplayConfigStore::MaxSaved;++i) {
+    std::snprintf(profileName,sizeof profileName,"Profile %02u",i);
+    auto profile=named(profileName,static_cast<uint16_t>(ClockField|LaneField),static_cast<uint8_t>(5+i%10));
+    assert(maximum.save(profile,true));
+  }
+  assert(maximum.snapshot().count==AuxiliaryDisplayConfigStore::MaxSaved);
+  auto overflowProfile=named("One too many",ClockField);
+  assert(!maximum.save(overflowProfile,true));
+  AuxiliaryDisplayConfigStore maximumAfterRestart(maximumStorage);
+  assert(maximumAfterRestart.load()==AuxiliaryDisplayConfigStore::LoadResult::Loaded);
+  assert(maximumAfterRestart.snapshot().count==AuxiliaryDisplayConfigStore::MaxSaved);
+  std::snprintf(profileName,sizeof profileName,"Profile %02u",AuxiliaryDisplayConfigStore::MaxSaved-1);
+  assert(!strcmp(maximumAfterRestart.snapshot().selected,profileName));
+  uint8_t summarizedCount=0; char summarizedApplied[24]{};
+  maximumAfterRestart.summary(summarizedCount,summarizedApplied,sizeof summarizedApplied);
+  assert(summarizedCount==AuxiliaryDisplayConfigStore::MaxSaved);
+  assert(!strcmp(summarizedApplied,maximumAfterRestart.snapshot().applied.name));
+  AuxiliaryDisplayConfigStore::State copied{};
+  assert(maximumAfterRestart.copySnapshot(copied));
+  assert(copied.count==AuxiliaryDisplayConfigStore::MaxSaved);
+  assert(maximumAfterRestart.effectiveForMode(wire::DisplayMode::None).screens[0].fields==copied.applied.screens[0].fields);
+
   storage.present=false;
   AuxiliaryDisplayConfigStore noCard(storage);
   assert(noCard.load()==AuxiliaryDisplayConfigStore::LoadResult::FactoryNoCard);
