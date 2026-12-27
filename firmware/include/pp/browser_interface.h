@@ -9,10 +9,10 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <atomic>
+#include <memory>
 #include <new>
 #include "noticeboard.h"
 #ifdef PP_RUN_HISTORY_READER
-#include <memory>
 #include "run_history_view.h"
 #endif
 #include "system_time.h"
