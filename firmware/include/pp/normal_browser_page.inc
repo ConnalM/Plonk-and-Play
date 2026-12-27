@@ -782,6 +782,7 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
       const lanes=Number(screen.fields)&~1?'Lanes '+first+'–'+last:'Clock only';
       return '<button class="btn" type="button" data-aux-sequence="'+i+'">Screen '+(item.screen+1)+' · '+lanes+' · '+item.dwell+' s</button>';
     }).join('');
+    if(timeline)timeline.querySelectorAll('[data-aux-sequence]').forEach(button=>button.onclick=()=>{const item=items[Number(button.dataset.auxSequence)];if(!item)return;screenIndex=item.screen;draftPage=item.page;page()});
     const totalNode=$('#auxCycleTotal');
     if(totalNode)totalNode.textContent='Total cycle: '+total+' s';
   }
