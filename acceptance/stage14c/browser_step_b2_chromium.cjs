@@ -248,6 +248,8 @@ async function assertAuxiliaryConfigurator(browser) {
   assert.equal(await page.locator('#auxCycleTotal').innerText(), 'Total cycle: 16 s', 'total cycle stayed stale after dwell edit');
   assert.match(await page.locator('[data-aux-screen="1"]').innerText(), /Clock.*1 lane page\(s\).*11 s/, 'screen card details were lost after dwell edit');
   assert.match(await page.locator('#auxTimeline').innerText(), /Screen 2.*Clock only.*11 s/, 'complete sequence stayed stale after dwell edit');
+  await page.locator('[data-aux-sequence="1"]').click();
+  assert.equal(await page.locator('#auxDwell').inputValue(), '11', 'refreshed complete sequence controls lost navigation');
   await page.locator('#auxUp').click();
   assert.equal(await page.locator('#auxUp').isDisabled(), true, 'Move up did not reorder the added screen');
   await page.locator('#auxDown').click();
