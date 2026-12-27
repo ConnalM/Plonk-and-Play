@@ -233,16 +233,21 @@ async function assertAuxiliaryConfigurator(browser) {
   await page.getByRole('button', { name: /Lanes 2–2/ }).waitFor();
   await page.locator('#auxDraftNext').click();
   await page.getByText('lane page 2 / 2', { exact: false }).waitFor();
-  await page.locator('#auxDwell').fill('11');
-  await page.getByRole('button', { name: 'Clock only', exact: true }).click();
-  assert.equal(await page.locator('#auxLimit').isDisabled(), true, 'blur after dwell edit dropped the Clock only click');
-  assert.equal(await page.locator('#auxDwell').inputValue(), '11', 'dwell edit was not retained');
   await page.evaluate(() => window.render());
-  assert.equal(await page.locator('#auxDwell').inputValue(), '11', 'state polling rebuilt the configurator while editing');
   await page.locator('#auxCycle').check();
   await page.locator('#auxAdd').click();
   for (const id of ['#auxUp', '#auxDown', '#auxRemove'])
     assert.equal(await page.locator(id).count(), 1, id + ' must appear once for a cycling sequence');
+  assert.equal(await page.locator('#auxCycleTotal').innerText(), 'Total cycle: 15 s');
+  assert.equal(await page.locator('.configFields').evaluate(el => getComputedStyle(el).display), 'grid', 'V21 field choices must use the designed grid');
+  assert.equal(await page.locator('.configFields').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 2, 'V21 field choices must render in two columns');
+  await page.locator('#auxDwell').fill('11');
+  await page.getByRole('button', { name: 'Clock only', exact: true }).click();
+  assert.equal(await page.locator('#auxLimit').isDisabled(), true, 'blur after dwell edit dropped the Clock only click');
+  assert.equal(await page.locator('#auxDwell').inputValue(), '11', 'dwell edit was not retained');
+  assert.equal(await page.locator('#auxCycleTotal').innerText(), 'Total cycle: 16 s', 'total cycle stayed stale after dwell edit');
+  assert.match(await page.locator('[data-aux-screen="1"]').innerText(), /Clock.*1 lane page\(s\).*11 s/, 'screen card details were lost after dwell edit');
+  assert.match(await page.locator('#auxTimeline').innerText(), /Screen 2.*Clock only.*11 s/, 'complete sequence stayed stale after dwell edit');
   await page.locator('#auxUp').click();
   assert.equal(await page.locator('#auxUp').isDisabled(), true, 'Move up did not reorder the added screen');
   await page.locator('#auxDown').click();
