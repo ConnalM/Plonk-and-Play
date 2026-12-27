@@ -664,7 +664,7 @@ function note(t){let n=$('#notice');n.textContent=t;n.classList.remove('hide');s
       const screen=draft.screens[x.screen],first=x.page*screen.limit+1,last=Math.min(rowCount(),(x.page+1)*screen.limit);
       const lanes=Number(screen.fields)&~1?'Lanes '+first+'–'+last:'Clock only';
       return '<button class="btn" type="button" data-aux-sequence="'+i+'">Screen '+(x.screen+1)+' · '+lanes+' · '+x.dwell+' s</button>';
-    }).join('')+'</div><div class="actions"><strong><strong id="auxCycleTotal">Total cycle: '+total+' s</strong><button class="btn" id="auxPlaySequence" type="button">'+(playing?'Stop sequence':'Play sequence')+'</button><button class="btn primary" id="auxApply" type="button" '+buttonDisabled+'>Apply to Integrated Display</button></div>';
+    }).join('')+'</div><div class="actions"><strong id="auxCycleTotal">Total cycle: '+total+' s</strong><button class="btn" id="auxPlaySequence" type="button">'+(playing?'Stop sequence':'Play sequence')+'</button><button class="btn primary" id="auxApply" type="button" '+buttonDisabled+'>Apply to Integrated Display</button></div>';
     A.appendChild(section);
     const appliedCard=document.createElement('section');appliedCard.className='card';
     appliedCard.innerHTML='<h2>Applied Integrated Display · live parent data</h2><svg id="auxAppliedPreview" viewBox="0 0 800 480" aria-label="Applied Taster display"></svg><p class="muted" id="auxAppliedPageInfo"></p><small>Follows current race state; applying a draft does not interrupt timing or control.</small>';
