@@ -234,8 +234,20 @@ async function assertAuxiliaryConfigurator(browser) {
   await page.locator('#auxDraftNext').click();
   await page.getByText('lane page 2 / 2', { exact: false }).waitFor();
   await page.locator('#auxDwell').fill('11');
+  await page.getByRole('button', { name: 'Clock only', exact: true }).click();
+  assert.equal(await page.locator('#auxLimit').isDisabled(), true, 'blur after dwell edit dropped the Clock only click');
+  assert.equal(await page.locator('#auxDwell').inputValue(), '11', 'dwell edit was not retained');
   await page.evaluate(() => window.render());
   assert.equal(await page.locator('#auxDwell').inputValue(), '11', 'state polling rebuilt the configurator while editing');
+  await page.locator('#auxCycle').check();
+  await page.locator('#auxAdd').click();
+  for (const id of ['#auxUp', '#auxDown', '#auxRemove'])
+    assert.equal(await page.locator(id).count(), 1, id + ' must appear once for a cycling sequence');
+  await page.locator('#auxUp').click();
+  assert.equal(await page.locator('#auxUp').isDisabled(), true, 'Move up did not reorder the added screen');
+  await page.locator('#auxDown').click();
+  assert.equal(await page.locator('#auxUp').isDisabled(), false, 'Move down did not restore sequence order');
+  await page.locator('#auxCycle').uncheck();
   await page.getByRole('button', { name: 'Clock only', exact: true }).click();
   assert.equal(await page.locator('#auxLimit').isDisabled(), true, 'Clock only should disable lane pagination');
   await page.locator('#auxPlaySequence').click();
