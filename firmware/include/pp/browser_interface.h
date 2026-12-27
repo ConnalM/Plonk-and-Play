@@ -2742,18 +2742,21 @@ private:
     RequestTrace trace(instance(),"/taster/auxiliary");
     httpd_resp_set_hdr(request,"Connection","close");
     BrowserInterface* browser=instance(); client(request);
-    if(!browser->auxiliaryConfigs_) { httpd_resp_set_status(request,"503 Service Unavailable");httpd_resp_set_type(request,"text/plain");const esp_err_t sent=httpd_resp_sendstr(request,"auxiliary configurations unavailable");trace.complete(sent==ESP_OK?ESP_ERR_INVALID_STATE:sent);return sent==ESP_OK?ESP_FAIL:sent; }
-    const auto state=browser->auxiliaryConfigs_->snapshot();
+    auto* store=browser->auxiliaryConfigs_;
+    if(!store) { httpd_resp_set_status(request,"503 Service Unavailable");httpd_resp_set_type(request,"text/plain");const esp_err_t sent=httpd_resp_sendstr(request,"auxiliary configurations unavailable");trace.complete(sent==ESP_OK?ESP_ERR_INVALID_STATE:sent);return sent==ESP_OK?ESP_FAIL:sent; }
+    using State=taster_link::presentation::AuxiliaryDisplayConfigStore::State;
+    std::unique_ptr<State> state(new(std::nothrow) State{});
+    if(!state || !store->copySnapshot(*state)) { httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"configuration snapshot unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL; }
     constexpr size_t Capacity=16384;
     char* json=static_cast<char*>(malloc(Capacity)); size_t used=0;
     if(!json) { httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"configuration response unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL; }
-    int n=snprintf(json,Capacity,"{\"available\":true,\"selected\":\"%s\",\"applied\":",state.selected);
+    int n=snprintf(json,Capacity,"{\"available\":true,\"selected\":\"%s\",\"applied\":",state->selected);
     bool ok=n>=0&&static_cast<size_t>(n)<Capacity; if(ok) used=static_cast<size_t>(n);
-    if(ok) ok=auxiliaryConfigJson(state.applied,json,Capacity,used);
+    if(ok) ok=auxiliaryConfigJson(state->applied,json,Capacity,used);
     if(ok) { n=snprintf(json+used,Capacity-used,",\"profiles\":["); ok=n>=0&&static_cast<size_t>(n)<Capacity; if(ok) used+=static_cast<size_t>(n); }
-    for(uint8_t i=0;ok&&i<state.count;++i) {
+    for(uint8_t i=0;ok&&i<state->count;++i) {
       if(i) { if(used+1>=Capacity) { ok=false; break; } json[used++]=','; }
-      ok=auxiliaryConfigJson(state.saved[i],json,Capacity,used);
+      ok=auxiliaryConfigJson(state->saved[i],json,Capacity,used);
     }
     if(ok) { n=snprintf(json+used,Capacity-used,"]}");ok=n>=0&&static_cast<size_t>(n)<Capacity;if(ok)used+=static_cast<size_t>(n); }
     if(!ok) { free(json); httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"configuration response too large");trace.complete(ESP_ERR_INVALID_SIZE);return ESP_FAIL; }
@@ -2765,22 +2768,23 @@ private:
     httpd_resp_set_hdr(request,"Connection","close");
     BrowserInterface* browser=instance(); const uint64_t owner=client(request);
     if(!browser->authorizesStart(owner)) { httpd_resp_send_err(request,HTTPD_403_FORBIDDEN,"controlling Race Director required");trace.complete(ESP_ERR_INVALID_STATE);return ESP_FAIL; }
-    char body[2048]{};
-    if(!auxiliaryBody(request,body,sizeof body)) { httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"valid auxiliary configuration required");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL; }
+    std::unique_ptr<char[]> body(new(std::nothrow) char[2048]{});
+    if(!body) { httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"configuration request unavailable");trace.complete(ESP_ERR_NO_MEM);return ESP_FAIL; }
+    if(!auxiliaryBody(request,body.get(),2048)) { httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"valid auxiliary configuration required");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL; }
     char action[24]{}; bool accepted=false; bool saveAs=false;
-    if(!auxiliaryString(body,"\"action\"",action,sizeof action)) { httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"auxiliary action required");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL; }
+    if(!auxiliaryString(body.get(),"\"action\"",action,sizeof action)) { httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"auxiliary action required");trace.complete(ESP_ERR_INVALID_ARG);return ESP_FAIL; }
     auto* store=browser->auxiliaryConfigs_;
     if(!strcmp(action,"apply")||!strcmp(action,"save")) {
       taster_link::presentation::AuxiliaryConfig config{};
-      accepted=auxiliaryConfigFromBody(body,config);
+      accepted=auxiliaryConfigFromBody(body.get(),config);
       if(accepted&& !strcmp(action,"apply")) accepted=store&&store->apply(config);
-      else if(accepted) { (void)auxiliaryBool(body,"\"saveAs\"",saveAs); accepted=store&&store->save(config,saveAs); }
+      else if(accepted) { (void)auxiliaryBool(body.get(),"\"saveAs\"",saveAs); accepted=store&&store->save(config,saveAs); }
     } else {
       char name[24]{};
-      if(!strcmp(action,"rename")) { char oldName[24]{}; accepted=auxiliaryString(body,"\"oldName\"",oldName,sizeof oldName)&&auxiliaryString(body,"\"newName\"",name,sizeof name)&&store&&store->rename(oldName,name); }
-      else if(!strcmp(action,"delete")) accepted=auxiliaryString(body,"\"name\"",name,sizeof name)&&store&&store->erase(name);
-      else if(!strcmp(action,"select")) accepted=auxiliaryString(body,"\"name\"",name,sizeof name)&&store&&store->select(name);
-      else if(!strcmp(action,"restore")) { bool confirmed=false; accepted=auxiliaryBool(body,"\"confirmed\"",confirmed)&&confirmed&&store&&store->restoreFactory(); }
+      if(!strcmp(action,"rename")) { char oldName[24]{}; accepted=auxiliaryString(body.get(),"\"oldName\"",oldName,sizeof oldName)&&auxiliaryString(body.get(),"\"newName\"",name,sizeof name)&&store&&store->rename(oldName,name); }
+      else if(!strcmp(action,"delete")) accepted=auxiliaryString(body.get(),"\"name\"",name,sizeof name)&&store&&store->erase(name);
+      else if(!strcmp(action,"select")) accepted=auxiliaryString(body.get(),"\"name\"",name,sizeof name)&&store&&store->select(name);
+      else if(!strcmp(action,"restore")) { bool confirmed=false; accepted=auxiliaryBool(body.get(),"\"confirmed\"",confirmed)&&confirmed&&store&&store->restoreFactory(); }
     }
     const char* status=accepted?"200 OK":"400 Bad Request";
     httpd_resp_set_status(request,status);httpd_resp_set_type(request,"application/json");
