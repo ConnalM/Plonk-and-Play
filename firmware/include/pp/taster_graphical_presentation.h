@@ -261,7 +261,8 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
   const bool ready = s.lifecycle == wire::DisplayLifecycle::Ready;
   if (f.mode == wire::DisplayMode::Laps) {
     std::snprintf(f.clockLabel, sizeof f.clockLabel, "ELAPSED");
-    if (fresh && !ready) formatClock(s.elapsedUs, f.clock, sizeof f.clock);
+    if (ready) formatClock(0, f.clock, sizeof f.clock);
+    else if (fresh) formatClock(s.elapsedUs, f.clock, sizeof f.clock);
     f.laneCount = ready ? (s.proposedLanes ? s.proposedLanes : 2) : s.entryCount;
   } else if (f.mode == wire::DisplayMode::Timed) {
     std::snprintf(f.clockLabel, sizeof f.clockLabel, "%s",
@@ -273,7 +274,8 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     f.laneCount = ready ? (s.proposedLanes ? s.proposedLanes : 2) : s.entryCount;
   } else {
     std::snprintf(f.clockLabel, sizeof f.clockLabel, "ELAPSED");
-    if (fresh && !ready) formatClock(s.elapsedUs, f.clock, sizeof f.clock);
+    if (ready) formatClock(0, f.clock, sizeof f.clock);
+    else if (fresh) formatClock(s.elapsedUs, f.clock, sizeof f.clock);
     f.laneCount = ready ? (s.proposedLanes ? s.proposedLanes : 2) : s.entryCount;
   }
   uint8_t availableLanes = f.laneCount > 2 ? 2 : f.laneCount;

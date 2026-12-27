@@ -94,6 +94,21 @@ int main() {
   const auto clockFrame=p::makeConfiguredFrame(sequenceView,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
   assert(clockFrame.fields==p::ClockField && clockFrame.laneCount==0);
 
+  auto readyLaps=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Ready);
+  auto readyLapClock=p::makeConfiguredFrame(readyLaps,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
+  assert(readyLapClock.laneCount==0 && !std::strcmp(readyLapClock.clockLabel,"ELAPSED"));
+  assert(!std::strcmp(readyLapClock.clock,"00:00"));
+  auto readyPractice=fresh(w::DisplayMode::Practice,w::DisplayLifecycle::Ready);
+  auto readyPracticeClock=p::makeConfiguredFrame(readyPractice,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
+  assert(!std::strcmp(readyPracticeClock.clock,"00:00"));
+  auto readyEndurance=fresh(w::DisplayMode::Timed,w::DisplayLifecycle::Ready);
+  auto readyEnduranceClock=p::makeConfiguredFrame(readyEndurance,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
+  assert(!std::strcmp(readyEnduranceClock.clockLabel,"TARGET TIME"));
+  assert(!std::strcmp(readyEnduranceClock.clock,"05:00"));
+  auto activePractice=fresh(w::DisplayMode::Practice,w::DisplayLifecycle::Racing);
+  auto activePracticeClock=p::makeConfiguredFrame(activePractice,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
+  assert(!std::strcmp(activePracticeClock.clock,"02:05"));
+
   View empty{};
   auto frame=p::makeFrame(empty);
   assert(frame.scene==p::Scene::Unavailable && !std::strcmp(frame.status,"CORE UNAVAILABLE"));
