@@ -76,7 +76,7 @@ class AuxiliaryDisplayConfigStore {
       const size_t length=strnlen(state_.applied.name,sizeof(state_.applied.name));
       const size_t copied=length<capacity-1?length:capacity-1;
       memcpy(appliedName,state_.applied.name,copied);
-      appliedName[copied]='\\0';
+      appliedName[copied]='\0';
     }
   }
   bool copySnapshot(State& out) const {
@@ -215,7 +215,7 @@ class AuxiliaryDisplayConfigStore {
     state.count=0;
     copyName(state.selected,"Factory default");
     state.applied=factoryV21Config();
-    memset(state.saved,0,sizeof(state.saved));
+    for(auto& config:state.saved) config=AuxiliaryConfig{};
   }
   std::unique_ptr<State> makeCandidate() const {
     std::unique_ptr<State> candidate(new(std::nothrow) State{});
