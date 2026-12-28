@@ -180,8 +180,8 @@ int main() {
   w::DisplaySnapshot legacyDecoded{};
   assert(w::decodeDisplayPayload(c.session,readyLegacy,sizeof readyLegacy,legacyDecoded,false));
   assert(w::emptyLane(legacyDecoded.lanes[0]) && w::emptyLane(legacyDecoded.lanes[1]));
-  sample.proposal.entries[0].mugName[0]='\\0';
-  sample.proposal.entries[1].mugName[0]='\\0';
+  sample.proposal.entries[0].mugName[0]=0;
+  sample.proposal.entries[1].mugName[0]=0;
   assert(w::projectDisplay(sample,nullptr,0,c,1000002,s));
   assert(w::emptyLane(s.lanes[0]) && w::emptyLane(s.lanes[1]));
   sample.proposal.activeLanes=1;
