@@ -95,9 +95,16 @@ int main() {
   assert(clockFrame.fields==p::ClockField && clockFrame.laneCount==0);
 
   auto readyLaps=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Ready);
+  readyLaps.snapshot.lanes[0].lane=1;
+  std::strcpy(readyLaps.snapshot.lanes[0].racerName.data(),"MUG A");
+  readyLaps.snapshot.lanes[1].lane=2;
+  std::strcpy(readyLaps.snapshot.lanes[1].racerName.data(),"MUG B");
   auto readyLapClock=p::makeConfiguredFrame(readyLaps,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
   assert(readyLapClock.laneCount==0 && !std::strcmp(readyLapClock.clockLabel,"ELAPSED"));
   assert(!std::strcmp(readyLapClock.clock,"00:00"));
+  auto readyRoster=p::makeFrame(readyLaps);
+  assert(!std::strcmp(readyRoster.lanes[0].racer,"MUG A") &&
+         !std::strcmp(readyRoster.lanes[1].racer,"MUG B"));
   auto readyPractice=fresh(w::DisplayMode::Practice,w::DisplayLifecycle::Ready);
   auto readyPracticeClock=p::makeConfiguredFrame(readyPractice,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
   assert(!std::strcmp(readyPracticeClock.clock,"00:00"));
