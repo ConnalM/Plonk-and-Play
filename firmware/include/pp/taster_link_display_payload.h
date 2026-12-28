@@ -151,6 +151,12 @@ inline bool emptyLane(const DisplayLane& l) {
     !l.penalty && !l.position && !l.lapsBehind && !l.lastLapUs && !l.bestLapUs &&
     !l.finishUs && !l.overtimeUs && !l.gapUs && !l.racerName[0];
 }
+inline bool readyProposalLane(const DisplayLane& l,uint8_t expectedLane) {
+  return l.lane==expectedLane && !l.flags && l.gap==Gap::None && !l.laps &&
+    !l.classified && !l.penalty && !l.position && !l.lapsBehind &&
+    !l.lastLapUs && !l.bestLapUs && !l.finishUs && !l.overtimeUs && !l.gapUs &&
+    validDisplayLabel(l.racerName);
+}
 inline bool validDisplay(const DisplaySnapshot& s) {
 #if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
   constexpr auto lastMode=DisplayMode::Drag;
@@ -186,7 +192,12 @@ inline bool validDisplay(const DisplaySnapshot& s) {
   for(size_t i=0;i<2;++i) {
     if(!enumAtMost(s.graphics[i],Graphic::RedEtype) || !validDisplayLabel(s.labels[i])) return false;
     const auto& l=s.lanes[i];
-    if(i>=s.entryCount) { if(!emptyLane(l)) return false; continue; }
+    if(i>=s.entryCount) {
+      if(s.lifecycle==DisplayLifecycle::Ready && i<s.proposedLanes) {
+        if(!readyProposalLane(l,static_cast<uint8_t>(i+1))) return false;
+      } else if(!emptyLane(l)) return false;
+      continue;
+    }
     if(l.lane<1 || l.lane>2 || (i && l.lane==s.lanes[0].lane) ||
        (l.flags&~LaneFlagMask) || !enumAtMost(l.gap,Gap::Time) ||
        !validDisplayLabel(l.racerName)) return false;
