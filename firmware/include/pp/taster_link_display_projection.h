@@ -155,11 +155,11 @@ inline bool projectDisplay(const TasterSnapshot& sample,
       const auto& proposed=p.entries[i];
       const uint8_t lane=proposed.startFinish.lane>=1 && proposed.startFinish.lane<=2
         ? proposed.startFinish.lane : static_cast<uint8_t>(i+1);
+      const char* name=proposed.mugName;
+      if(!name[0]) continue; // Unnamed proposals remain canonical empty slots.
       auto& displayLane=s.lanes[lane-1];
       if(displayLane.lane) { if(rejection) *rejection=ProjectionReject::Display; return false; }
       displayLane.lane=lane;
-      const char* name=proposed.mugName;
-      if(!name[0] && racerNames) name=(*racerNames)[lane-1].data();
       if(!copyDisplayLabel(displayLane.racerName,name)) {
         if(rejection) *rejection=ProjectionReject::Label;
         return false;
