@@ -157,6 +157,16 @@ int main() {
   n.sessionMode=SessionMode::None; n.startPhase=StartPresentationPhase::None;
   assert(w::projectDisplay(sample,nullptr,0,c,1000000,s));
   assert(!(s.flags&w::PreferencesPresent) && w::emptyLane(s.lanes[0]) && w::emptyLane(s.lanes[1]));
+  sample.proposal.entries[0].startFinish.lane=2;
+  std::strcpy(sample.proposal.entries[0].mugName,"Alice");
+  sample.proposal.entries[1].startFinish.lane=1;
+  std::strcpy(sample.proposal.entries[1].mugName,"Bob");
+  assert(w::projectDisplay(sample,nullptr,0,c,1000001,s));
+  assert(s.entryCount==0 && s.lanes[0].lane==1 && !std::strcmp(s.lanes[0].racerName.data(),"Bob"));
+  assert(s.lanes[1].lane==2 && !std::strcmp(s.lanes[1].racerName.data(),"Alice"));
+  auto readyFrame=presentation::makeFrame({true,health::State::Fresh,s,{0,0}});
+  assert(!std::strcmp(readyFrame.lanes[0].racer,"Bob") &&
+         !std::strcmp(readyFrame.lanes[1].racer,"Alice"));
   // Browser Practice is represented, never re-labelled as LAPS.
   n.lifecycle=SessionLifecycle::Racing; c.lifecycle=Lifecycle::Racing;
   n.sessionMode=SessionMode::OpenPractice;
