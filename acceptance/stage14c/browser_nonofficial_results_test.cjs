@@ -32,6 +32,22 @@ setup.base.finishPolicy = 2;
 setup.change({ mode: 'OPEN_PRACTICE' });
 assert.equal(setup.setupDesired.finishPolicy, 2);
 
+const resultView={sec:us=>(us/1000000).toFixed(2)};
+vm.createContext(resultView);
+vm.runInContext(section('function resultGap(e,r)', 'function settingsRouteActive('),resultView);
+const sealedResult={sealed:true,valid:true,deadHeat:false,entries:[
+ {rank:1,completed:true,tied:false,completionTime:61720000,lapsBehind:0},
+ {rank:2,completed:true,tied:false,completionTime:62760000,lapsBehind:0},
+]};
+assert.equal(resultView.resultGap(sealedResult.entries[1],sealedResult),'+1.04 s');
+assert.equal(resultView.resultGap({...sealedResult.entries[1],completionTime:61720000},sealedResult),'\u2014');
+assert.equal(resultView.resultGap({...sealedResult.entries[1],lapsBehind:1},sealedResult),'+1 lap');
+const routeView={};
+vm.createContext(routeView);
+vm.runInContext(section('function settingsRouteActive(', 'function renderResults('),routeView);
+assert.equal(routeView.settingsRouteActive({lifecycle:'FINISHED',finishDisplay:{active:true}},'settings'),true);
+assert.equal(routeView.settingsRouteActive({lifecycle:'READY'},'settings'),true);
+assert.equal(routeView.settingsRouteActive({lifecycle:'RACING'},'settings'),false);
 async function checkResult(state, selected, expectedPath) {
   const view = {
     S: { lifecycle: 'FINISHED', historySequence: 0, persistencePending: false, ...state },
