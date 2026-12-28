@@ -57,7 +57,7 @@ class Renderer final {
       drawStart(gfx,frame);
     } else {
       if (dirty.has(Wp7UiComponent::ActiveTop)) drawClock(gfx,frame,false);
-      if (frame.scene==Scene::Finished) drawFinishedHeadings(gfx,frame);
+      if (frame.scene==Scene::Finished) drawTableHeadings(gfx,frame);
       if (dirty.has(Wp7UiComponent::Lane1Static)||dirty.has(Wp7UiComponent::Lane1Metrics)||
           dirty.has(Wp7UiComponent::Lane1Target)) {
         const int bottom=frame.pageCount>1?400:430;
