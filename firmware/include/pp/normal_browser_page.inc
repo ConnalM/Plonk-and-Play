@@ -826,5 +826,4 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
   if(A)observer.observe(A,{childList:true,subtree:false});const previous=window.render;window.render=function(){if(open&&V==='settings'){header();if(!data||!draft||renderedDirector!==director())page();else refreshPreviews();return}return previous()};setInterval(()=>{if(open&&V==='settings'&&data&&draft)refreshPreviews()},250);
 })();
 </script>
-
 )PPHTML";
