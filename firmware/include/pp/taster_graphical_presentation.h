@@ -174,7 +174,9 @@ inline void formatLapTime(uint64_t us, char* out, size_t size) {
 
 inline const wire::DisplayLane* findLane(const wire::DisplaySnapshot& s,
                                          uint8_t lane) {
-  for (uint8_t i = 0; i < s.entryCount && i < 2; ++i)
+  const uint8_t count=s.lifecycle==wire::DisplayLifecycle::Ready
+      ? s.proposedLanes : s.entryCount;
+  for (uint8_t i = 0; i < count && i < 2; ++i)
     if (s.lanes[i].lane == lane) return &s.lanes[i];
   return nullptr;
 }
