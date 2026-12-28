@@ -338,6 +338,7 @@ class CoreRuntime {
       (void)mugCatalog_.reload();
       (void)rawHistory_.reconstruct();
       (void)records_.reconstruct();
+      (void)auxiliaryConfigs_.load();
     });
     diagnosticStorage_.serviceWriteRecovery([&] {
       (void)controllerDiagnostics_.recoverStorage(false);
