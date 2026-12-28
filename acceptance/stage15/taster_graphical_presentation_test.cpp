@@ -112,6 +112,15 @@ int main() {
   const auto oneReadyFrame=p::makeFrame(oneReady);
   assert(oneReadyFrame.laneCount==1 && !std::strcmp(oneReadyFrame.lanes[0].label,"LANE 2") &&
          !std::strcmp(oneReadyFrame.lanes[0].racer,"MUG C"));
+  auto partlyNamed=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Ready);
+  partlyNamed.snapshot.lanes[1].lane=2;
+  std::strcpy(partlyNamed.snapshot.lanes[1].racerName.data(),"Alice");
+  const auto partlyNamedFrame=p::makeFrame(partlyNamed);
+  assert(partlyNamedFrame.laneCount==2);
+  assert(!std::strcmp(partlyNamedFrame.lanes[0].label,"LANE 1") &&
+         !std::strcmp(partlyNamedFrame.lanes[0].racer,"--"));
+  assert(!std::strcmp(partlyNamedFrame.lanes[1].label,"LANE 2") &&
+         !std::strcmp(partlyNamedFrame.lanes[1].racer,"Alice"));
   auto readyPractice=fresh(w::DisplayMode::Practice,w::DisplayLifecycle::Ready);
   auto readyPracticeClock=p::makeConfiguredFrame(readyPractice,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
   assert(!std::strcmp(readyPracticeClock.clock,"00:00"));
