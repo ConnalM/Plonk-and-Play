@@ -120,11 +120,21 @@ int main() {
   assert(copied.count==AuxiliaryDisplayConfigStore::MaxSaved);
   assert(maximumAfterRestart.effectiveForMode(taster_link::wire::DisplayMode::None).screens[0].fields==copied.applied.screens[0].fields);
 
-  storage.present=false;
-  AuxiliaryDisplayConfigStore noCard(storage);
-  assert(noCard.load()==AuxiliaryDisplayConfigStore::LoadResult::FactoryNoCard);
-  assert(!noCard.save(clock,true));
-  assert(noCard.snapshot().applied.screens[0].fields==kFactoryV21Screen.fields);
+  FakeStore lateStorage;
+  AuxiliaryDisplayConfigStore savedBeforeMount(lateStorage);
+  assert(savedBeforeMount.load()==AuxiliaryDisplayConfigStore::LoadResult::FactoryMissing);
+  assert(savedBeforeMount.save(clock,true));
+  lateStorage.present=false;
+  AuxiliaryDisplayConfigStore lateCard(lateStorage);
+  assert(lateCard.load()==AuxiliaryDisplayConfigStore::LoadResult::FactoryNoCard);
+  assert(!lateCard.save(clock,true));
+  assert(lateCard.snapshot().applied.screens[0].fields==kFactoryV21Screen.fields);
+  lateStorage.present=true;
+  assert(lateCard.load()==AuxiliaryDisplayConfigStore::LoadResult::Loaded);
+  assert(lateCard.snapshot().count==1);
+  assert(!std::strcmp(lateCard.snapshot().selected,"Clock only"));
+  assert(lateCard.snapshot().saved[0].screens[0].fields==ClockField);
+  assert(lateCard.snapshot().applied.screens[0].fields==kFactoryV21Screen.fields);
 
   std::puts("auxiliary_display_config_store_test: PASS");
 }
