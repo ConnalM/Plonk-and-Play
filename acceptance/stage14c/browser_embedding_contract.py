@@ -14,9 +14,15 @@ GENERATOR = FIRMWARE / "browser" / "embed_normal.py"
 
 class GeneratorEnvironment:
     def subst(self, value):
-        return str(FIRMWARE) if value == "$PROJECT_DIR" else value
+        if value == "$PROJECT_DIR":
+            return str(FIRMWARE)
+        if value == "$BUILD_FLAGS":
+            return "-DPP_CORE_ENGINEERING_SIMULATION"
+        return value
 
-    def get(self, _key, default=None):
+    def get(self, key, default=None):
+        if key == "CPPDEFINES":
+            return ["PP_CORE_ENGINEERING_SIMULATION"]
         return default
 
     def Append(self, **_kwargs):
