@@ -193,7 +193,7 @@ inline bool validDisplay(const DisplaySnapshot& s) {
     if(!enumAtMost(s.graphics[i],Graphic::RedEtype) || !validDisplayLabel(s.labels[i])) return false;
     const auto& l=s.lanes[i];
     if(i>=s.entryCount) {
-      if(s.lifecycle==DisplayLifecycle::Ready && i<s.proposedLanes) {
+      if(s.lifecycle==DisplayLifecycle::Ready && i<s.proposedLanes && !emptyLane(l)) {
         if(!readyProposalLane(l,s.proposedLanes)) return false;
         for(size_t j=0;j<i;++j) if(s.lanes[j].lane==l.lane) return false;
       } else if(!emptyLane(l)) return false;
