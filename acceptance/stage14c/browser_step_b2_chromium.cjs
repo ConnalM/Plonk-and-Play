@@ -12,11 +12,20 @@ const firmwareHtml = generated.match(/R"PPHTML\(([\s\S]*)\)PPHTML";\s*$/)[1];
 assert.doesNotMatch(generated, /id="devDrawer"|ENABLE SIMULATED RACE/,
   'checked-in Browser payload must be production-gated');
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-const engineeringEncoded = execFileSync(python,
+const engineeringOutput = execFileSync(python,
   [path.join(__dirname, 'browser_engineering_fixture.py')],
-  { cwd: root, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 }).trim();
-const engineeringGenerated = Buffer.from(engineeringEncoded, 'base64').toString('utf8');
-const engineeringHtml = engineeringGenerated.match(/R"PPHTML\(([\s\S]*)\)PPHTML";\s*$/)[1];
+  { cwd: root, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
+const payloadPrefix = 'PP_ENGINEERING_PAYLOAD_BASE64=';
+const payloadLines = engineeringOutput.split(/\r?\n/).filter(line => line.startsWith(payloadPrefix));
+assert.equal(payloadLines.length, 1, 'engineering fixture must emit exactly one marked payload line');
+const engineeringEncoded = payloadLines[0].slice(payloadPrefix.length);
+assert.match(engineeringEncoded, /^[A-Za-z0-9+/]+={0,2}$/, 'engineering fixture payload is not valid base64');
+const engineeringBytes = Buffer.from(engineeringEncoded, 'base64');
+assert.equal(engineeringBytes.toString('base64'), engineeringEncoded, 'engineering fixture base64 did not round-trip canonically');
+const engineeringGenerated = engineeringBytes.toString('utf8');
+const engineeringMatch = engineeringGenerated.match(/R"PPHTML\(([\s\S]*)\)PPHTML";\s*$/);
+assert.ok(engineeringMatch, 'engineering fixture did not decode to a complete firmware HTML raw string');
+const engineeringHtml = engineeringMatch[1];
 assert.match(engineeringGenerated, /ENABLE SIMULATED RACE/,
   'isolated engineering fixture must include the simulated-racing drawer');
 const evidence = path.join(__dirname, 'evidence', 'browser-step-b2');
