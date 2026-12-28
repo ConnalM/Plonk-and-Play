@@ -180,6 +180,15 @@ inline const wire::DisplayLane* findLane(const wire::DisplaySnapshot& s,
     if (s.lanes[i].lane == lane) return &s.lanes[i];
   return nullptr;
 }
+inline uint8_t laneForPage(const wire::DisplaySnapshot& s,uint8_t rowIndex) {
+  if(s.lifecycle!=wire::DisplayLifecycle::Ready) return static_cast<uint8_t>(rowIndex+1);
+  uint8_t visible=0;
+  for(uint8_t lane=1;lane<=2;++lane) if(findLane(s,lane)) {
+    if(visible==rowIndex) return lane;
+    ++visible;
+  }
+  return static_cast<uint8_t>(rowIndex+1);
+}
 
 // Pure read-only projection for the graphical S5 auxiliary. It accepts only
 // the already validated health view and uses racer, classification, position,
@@ -308,7 +317,7 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
   }
   for (uint8_t i = 0; i < f.laneCount; ++i) {
     auto& row = f.lanes[i];
-    const uint8_t laneId = static_cast<uint8_t>(f.firstLane + i + 1);
+    const uint8_t laneId = laneForPage(s,static_cast<uint8_t>(f.firstLane+i));
     row.graphic = laneId == 1 ? wire::Graphic::GreenMgb : wire::Graphic::RedEtype;
     row.present = true;
     const auto* lane = findLane(s, laneId);
