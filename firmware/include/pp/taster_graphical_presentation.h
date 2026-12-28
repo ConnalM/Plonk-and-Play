@@ -303,9 +303,15 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
   if (f.laneCount > 2) f.laneCount=2;
 
   const uint32_t target = ready ? s.proposalLaps : s.activeLaps;
-  if (f.scene == Scene::Finished && f.mode!=wire::DisplayMode::Practice &&
-      (s.flags&(wire::ResultValid|wire::ResultSealed))==(wire::ResultValid|wire::ResultSealed))
-    f.fields |= LaneField|RacerField|PositionField|FinishTimeField;
+  if (f.scene == Scene::Finished) {
+    f.fields &= static_cast<uint16_t>(~ClockField);
+    f.clock[0]='\0';
+    f.clockLabel[0]='\0';
+    if ((s.flags&(wire::ResultValid|wire::ResultSealed))==(wire::ResultValid|wire::ResultSealed)) {
+      f.fields=LaneField|RacerField|LapsField|LastLapField|BestLapField;
+      if (f.mode!=wire::DisplayMode::Practice) f.fields|=PositionField;
+    }
+  }
   if (!(f.fields&~ClockField)) {
     f.laneCount=0;
     f.firstLane=0;
@@ -334,8 +340,8 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     else std::snprintf(row.gapAhead,sizeof row.gapAhead,"--");
     const uint32_t laps = lane ? lane->laps : 0;
     if(f.scene==Scene::Finished && lane) {
-      std::snprintf(row.progress,sizeof row.progress,"%lu CLASS",
-                    static_cast<unsigned long>(lane->classified));
+      std::snprintf(row.progress,sizeof row.progress,"%lu LAPS",
+                    static_cast<unsigned long>(lane->laps));
     } else if (f.mode == wire::DisplayMode::Laps) {
       std::snprintf(row.progress, sizeof row.progress, "%lu / %lu",
                     static_cast<unsigned long>(laps), static_cast<unsigned long>(target));
