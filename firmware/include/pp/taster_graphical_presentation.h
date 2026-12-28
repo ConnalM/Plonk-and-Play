@@ -351,6 +351,18 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     else row.finish[0] = '\0';
   }
 
+  if (f.scene==Scene::Finished && f.mode!=wire::DisplayMode::Practice &&
+      (s.flags&(wire::ResultValid|wire::ResultSealed|wire::DeadHeat))==
+        (wire::ResultValid|wire::ResultSealed)) {
+    for(uint8_t i=0;i<f.laneCount;++i) {
+      if(!std::strcmp(f.lanes[i].position,"P1")) {
+        std::snprintf(f.heading,sizeof f.heading,"WINNER: %s",
+                      std::strcmp(f.lanes[i].racer,"--") ? f.lanes[i].racer : f.lanes[i].label);
+        break;
+      }
+    }
+  }
+
   // Countdown lamps are copied from a fresh Core snapshot. GO is shown only
   // when the conservative clock interval proves scheduled goUs has passed;
   // packet arrival never becomes a timing authority.
