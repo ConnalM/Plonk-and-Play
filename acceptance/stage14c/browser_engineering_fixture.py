@@ -58,4 +58,4 @@ with tempfile.TemporaryDirectory(prefix="pp-browser-engineering-") as temporary:
         assert b"ENABLE SIMULATED RACE" in payload, "fixture arm control was not generated"
         print("Isolated engineering Browser fixture PASS; tracked production files untouched")
     else:
-        print(base64.b64encode(payload).decode("ascii"))
+        print("PP_ENGINEERING_PAYLOAD_BASE64=" + base64.b64encode(payload).decode("ascii"))
