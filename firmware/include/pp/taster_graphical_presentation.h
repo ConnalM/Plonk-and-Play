@@ -181,12 +181,9 @@ inline const wire::DisplayLane* findLane(const wire::DisplaySnapshot& s,
   return nullptr;
 }
 inline uint8_t laneForPage(const wire::DisplaySnapshot& s,uint8_t rowIndex) {
-  if(s.lifecycle!=wire::DisplayLifecycle::Ready) return static_cast<uint8_t>(rowIndex+1);
-  uint8_t visible=0;
-  for(uint8_t lane=1;lane<=2;++lane) if(findLane(s,lane)) {
-    if(visible==rowIndex) return lane;
-    ++visible;
-  }
+  if(s.lifecycle!=wire::DisplayLifecycle::Ready || s.proposedLanes!=1)
+    return static_cast<uint8_t>(rowIndex+1);
+  for(uint8_t lane=1;lane<=2;++lane) if(findLane(s,lane)) return lane;
   return static_cast<uint8_t>(rowIndex+1);
 }
 
