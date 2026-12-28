@@ -17,6 +17,11 @@ static bool anyColor(const Arduino_RGB_Display& gfx,uint16_t color,int y0,int y1
     if(gfx.pixels[y*800+x]==color) return true;
   return false;
 }
+static bool anyFooterInk(const Arduino_RGB_Display& gfx,int x0,int x1) {
+  for(int y=438;y<466;++y) for(int x=x0;x<x1;++x)
+    if(gfx.pixels[y*800+x]!=0x0A62) return true;
+  return false;
+}
 
 int main() {
   pp::Esp32S3BoardDisplay panel;
@@ -34,12 +39,16 @@ int main() {
   assert(renderer.draw(frame));
   assert(pixelsInHeader(panel.canvas)>0);
   assert(panel.canvas.pixels[438*800+18]==0x0A62);
+  assert(anyFooterInk(panel.canvas,18,500));
+  assert(anyFooterInk(panel.canvas,500,782));
   assert(anyColor(panel.canvas,0xFFE0,55,432));
 
   std::strcpy(frame.clock,"00:01");
   assert(renderer.draw(frame));
   assert(pixelsInHeader(panel.canvas)>0); // Incremental clock draw preserves header.
   assert(panel.canvas.pixels[438*800+18]==0x0A62); // And footer band.
+  assert(anyFooterInk(panel.canvas,18,500));
+  assert(anyFooterInk(panel.canvas,500,782));
   assert(anyColor(panel.canvas,0xFFE0,55,432));
 
   std::strcpy(frame.status,"LINK STALE");
