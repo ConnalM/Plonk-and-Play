@@ -76,7 +76,7 @@ struct Lane {
 struct Frame {
   Scene scene = Scene::Unavailable;
   wire::DisplayMode mode = wire::DisplayMode::None;
-  char heading[24]{};
+  char heading[64]{};
   char status[32]{};
   char clockLabel[16]{};
   char clock[20]{};
@@ -251,8 +251,10 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     }
   }
   if (f.scene==Scene::Finished) {
-    if ((s.flags&(wire::DeadHeat|wire::ResultValid|wire::ResultSealed))==
-        (wire::DeadHeat|wire::ResultValid|wire::ResultSealed))
+    if (f.mode==wire::DisplayMode::Practice)
+      std::snprintf(f.heading,sizeof f.heading,"PRACTICE SUMMARY");
+    else if ((s.flags&(wire::DeadHeat|wire::ResultValid|wire::ResultSealed))==
+             (wire::DeadHeat|wire::ResultValid|wire::ResultSealed))
       std::snprintf(f.heading,sizeof f.heading,"RACE COMPLETE - TIE");
     else
       std::snprintf(f.heading,sizeof f.heading,"RACE COMPLETE");
@@ -269,8 +271,9 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
                   ready ? "TARGET TIME" : (s.flags & wire::DurationExpired) ? "OVERTIME" : "TIME LEFT");
     if (ready) formatClock(static_cast<uint64_t>(s.proposalMinutes) * 60000000ULL,
                            f.clock, sizeof f.clock);
-    else if (fresh) formatClock((s.flags & wire::DurationExpired) ? s.overtimeUs : s.remainingUs,
-                                f.clock, sizeof f.clock);
+    else if (fresh && (s.flags & wire::DurationExpired))
+      std::snprintf(f.clock,sizeof f.clock,"+%lu",static_cast<unsigned long>(s.overtimeUs/60000000ULL));
+    else if (fresh) formatClock(s.remainingUs,f.clock,sizeof f.clock);
     f.laneCount = ready ? (s.proposedLanes ? s.proposedLanes : 2) : s.entryCount;
   } else {
     std::snprintf(f.clockLabel, sizeof f.clockLabel, "ELAPSED");
@@ -292,8 +295,9 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
   if (f.laneCount > 2) f.laneCount=2;
 
   const uint32_t target = ready ? s.proposalLaps : s.activeLaps;
-  if (f.scene == Scene::Finished)
-    f.fields |= PositionField|FinishTimeField;
+  if (f.scene == Scene::Finished && f.mode!=wire::DisplayMode::Practice &&
+      (s.flags&(wire::ResultValid|wire::ResultSealed))==(wire::ResultValid|wire::ResultSealed))
+    f.fields |= LaneField|RacerField|PositionField|FinishTimeField;
   if (!(f.fields&~ClockField)) {
     f.laneCount=0;
     f.firstLane=0;
@@ -315,8 +319,8 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
       std::snprintf(row.racer,sizeof row.racer,"%s",lane->racerName.data());
     else std::snprintf(row.racer,sizeof row.racer,"--");
     if(lane && lane->gap==wire::Gap::Laps && lane->lapsBehind)
-      std::snprintf(row.gapAhead,sizeof row.gapAhead,"%lu LAPS",
-                    static_cast<unsigned long>(lane->lapsBehind));
+      std::snprintf(row.gapAhead,sizeof row.gapAhead,"%lu LAP%s",
+                    static_cast<unsigned long>(lane->lapsBehind),lane->lapsBehind==1?"":"S");
     else if(lane && lane->gap==wire::Gap::Time && lane->gapUs)
       formatLapTime(lane->gapUs,row.gapAhead,sizeof row.gapAhead);
     else std::snprintf(row.gapAhead,sizeof row.gapAhead,"--");
