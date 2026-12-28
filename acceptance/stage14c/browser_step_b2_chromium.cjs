@@ -3,11 +3,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..', '..');
 const html = fs.readFileSync(path.join(root, 'firmware', 'browser', 'normal_browser.html'), 'utf8');
 const generated = fs.readFileSync(path.join(root, 'firmware', 'include', 'pp', 'normal_browser_page.inc'), 'utf8');
 const firmwareHtml = generated.match(/R"PPHTML\(([\s\S]*)\)PPHTML";\s*$/)[1];
+assert.doesNotMatch(generated, /id="devDrawer"|ENABLE SIMULATED RACE/,
+  'checked-in Browser payload must be production-gated');
+const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const engineeringEncoded = execFileSync(python,
+  [path.join(__dirname, 'browser_engineering_fixture.py')],
+  { cwd: root, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 }).trim();
+const engineeringGenerated = Buffer.from(engineeringEncoded, 'base64').toString('utf8');
+const engineeringHtml = engineeringGenerated.match(/R"PPHTML\(([\s\S]*)\)PPHTML";\s*$/)[1];
+assert.match(engineeringGenerated, /ENABLE SIMULATED RACE/,
+  'isolated engineering fixture must include the simulated-racing drawer');
 const evidence = path.join(__dirname, 'evidence', 'browser-step-b2');
 const browserInterfaceSource = fs.readFileSync(path.join(root, 'firmware', 'include', 'pp', 'browser_interface.h'), 'utf8');
 const embedSource = fs.readFileSync(path.join(root, 'firmware', 'browser', 'embed_normal.py'), 'utf8');
@@ -32,7 +43,7 @@ assert.equal((generated.match(/\uFFFD/g) || []).length, 0, 'generated Browser HT
 assert.equal((embedSource.match(/\uFFFD/g) || []).length, 0, 'embed script contains UTF-8 replacement characters');
 assert.match(generated, /diagnosticObservationBusy/, 'diagnostic requests are not coalesced');
 assert.equal((generated.match(/Promise\.all/g) || []).length, 0, 'idle polling contains parallel request bursts');
-assert.match(generated, /ENABLE SIMULATED RACE/, 'engineering fixture sidebar was not embedded');
+assert.match(engineeringGenerated, /ENABLE SIMULATED RACE/, 'engineering fixture sidebar was not embedded');
 assert.match(embedSource, /PP_CORE_ENGINEERING_SIMULATION/, 'Core engineering build gate is missing');
 fs.mkdirSync(evidence, { recursive: true });
 
@@ -67,7 +78,7 @@ async function mockedPage(browser, viewport, model) {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     const json = body => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
-    if (pathname === '/') return route.fulfill({ status: 200, contentType: 'text/html', body: model.useFirmwareHtml ? firmwareHtml : html });
+    if (pathname === '/') return route.fulfill({ status: 200, contentType: 'text/html', body: model.useEngineeringHtml ? engineeringHtml : model.useFirmwareHtml ? firmwareHtml : html });
     if (pathname === '/events') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'event: heartbeat\ndata: {}\n\n' });
     if (request.method() === 'POST') {
       model.posts.push({ pathname, method: request.method() });
@@ -217,7 +228,7 @@ async function assertTasterPresentation(browser, viewport) {
 async function assertAuxiliaryConfigurator(browser) {
   const config = { name: 'Track night', association: 0, cycle: false, screens: [{ fields: 15, limit: 2, dwell: 5 }] };
   const model = { revision: 7, posts: [], writes: [], trackRequests: 0, racerRequests: 0,
-    useFirmwareHtml: true, auxiliaryActions: [], auxiliary: { available: true, selected: config.name, applied: structuredClone(config), profiles: [structuredClone(config)] } };
+    useEngineeringHtml: true, auxiliaryActions: [], auxiliary: { available: true, selected: config.name, applied: structuredClone(config), profiles: [structuredClone(config)] } };
   const { page, errors } = await mockedPage(browser, { width: 1280, height: 900 }, model);
   await page.locator('#settingsNav').click();
   await page.getByRole('heading', { name: 'Taster presentation', exact: true }).waitFor();
