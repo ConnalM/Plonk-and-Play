@@ -5,6 +5,7 @@ import os
 import runpy
 import shutil
 import tempfile
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE = ROOT / "firmware"
@@ -52,4 +53,9 @@ with tempfile.TemporaryDirectory(prefix="pp-browser-engineering-") as temporary:
     finally:
         os.chdir(old_cwd)
     payload = (include / "normal_browser_page.inc").read_bytes()
-    print(base64.b64encode(payload).decode("ascii"))
+    if "--check" in sys.argv:
+        assert b'id="devDrawer"' in payload, "engineering drawer was not generated"
+        assert b"ENABLE SIMULATED RACE" in payload, "fixture arm control was not generated"
+        print("Isolated engineering Browser fixture PASS; tracked production files untouched")
+    else:
+        print(base64.b64encode(payload).decode("ascii"))
