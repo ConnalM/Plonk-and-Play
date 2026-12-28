@@ -2,10 +2,11 @@
 
 #if defined(PP_S5_TASTER_PANEL)
 
+#if defined(PP_TASTER_RENDERER_HOST_TEST)
+#include "taster_graphical_renderer_test_support.h"
+#else
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
-#include <algorithm>
-#include <cstring>
 #include "board_display_esp32s3.h"
 #include "taster_graphical_presentation.h"
 #include "wp7_aa_font.h"
@@ -15,6 +16,9 @@
 #include "wp7_barlow_semibold_30.h"
 #include "wp7_ready_artwork.h"
 #include "ui_dirty_regions.h"
+#endif
+#include <algorithm>
+#include <cstring>
 
 namespace pp::taster_link::presentation {
 
