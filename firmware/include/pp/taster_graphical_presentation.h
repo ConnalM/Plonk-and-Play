@@ -364,7 +364,7 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     if(winner) {
       const char* name=winner->racerName[0] ? winner->racerName.data() :
         (winner->lane>=1 && winner->lane<=2 && s.labels[winner->lane-1][0]
-          ? s.labels[winner->lane-1].data() : "WINNER");
+          ? s.labels[winner->lane-1].data() : (winner->lane==2 ? "LANE 2" : "LANE 1"));
       std::snprintf(f.heading,sizeof f.heading,"WINNER: %.52s",name);
     }
   }
