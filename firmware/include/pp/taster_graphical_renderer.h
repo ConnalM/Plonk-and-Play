@@ -44,7 +44,7 @@ class Renderer final {
         const uint64_t bits=i==0
           ? uiComponentBit(Wp7UiComponent::Lane1Static)|uiComponentBit(Wp7UiComponent::Lane1Metrics)|uiComponentBit(Wp7UiComponent::Lane1Target)
           : uiComponentBit(Wp7UiComponent::Lane2Static)|uiComponentBit(Wp7UiComponent::Lane2Metrics)|uiComponentBit(Wp7UiComponent::Lane2Target);
-        const int top=92;
+        const int top=finishedTable(frame)?120:92;
         const int bottom=frame.pageCount>1?400:430;
         const int rowHeight=frame.laneCount?(bottom-top)/frame.laneCount:0;
         dirty.mark(UiRect{18,static_cast<int16_t>(top+i*rowHeight),764,
@@ -57,18 +57,21 @@ class Renderer final {
       drawStart(gfx,frame);
     } else {
       if (dirty.has(Wp7UiComponent::ActiveTop)) drawClock(gfx,frame,false);
+      if (frame.scene==Scene::Finished) drawFinishedHeadings(gfx,frame);
       if (dirty.has(Wp7UiComponent::Lane1Static)||dirty.has(Wp7UiComponent::Lane1Metrics)||
           dirty.has(Wp7UiComponent::Lane1Target)) {
         const int bottom=frame.pageCount>1?400:430;
-        const int rowHeight=frame.laneCount?(bottom-92)/frame.laneCount:0;
-        lane(gfx,frame.lanes[0],&previous_.lanes[0],frame,92,
+        const int top=finishedTable(frame)?120:92;
+        const int rowHeight=frame.laneCount?(bottom-top)/frame.laneCount:0;
+        lane(gfx,frame.lanes[0],&previous_.lanes[0],frame,top,
              rowHeight>8?rowHeight-8:rowHeight);
       }
       if (dirty.has(Wp7UiComponent::Lane2Static)||dirty.has(Wp7UiComponent::Lane2Metrics)||
           dirty.has(Wp7UiComponent::Lane2Target)) {
         const int bottom=frame.pageCount>1?400:430;
-        const int rowHeight=frame.laneCount?(bottom-92)/frame.laneCount:0;
-        lane(gfx,frame.lanes[1],&previous_.lanes[1],frame,92+rowHeight,
+        const int top=finishedTable(frame)?120:92;
+        const int rowHeight=frame.laneCount?(bottom-top)/frame.laneCount:0;
+        lane(gfx,frame.lanes[1],&previous_.lanes[1],frame,top+rowHeight,
              rowHeight>8?rowHeight-8:rowHeight);
       }
       if (dirty.has(Wp7UiComponent::BottomMessage)) drawFooter(gfx,frame);
@@ -203,13 +206,17 @@ class Renderer final {
     gfx->fillCircle(center,y,radius-2,fill);
     gfx->drawCircle(center,y,radius,0x5AEB);
   }
+  static bool finishedTable(const Frame& f) {
+    return f.scene==Scene::Finished && (f.fields&~ClockField)!=0;
+  }
   static void lane(Arduino_RGB_Display* gfx, const Lane& row,const Lane* previous,
                    const Frame& f, int y, int height) {
-    if (!previous) {
+    const bool finished=finishedTable(f);
+    if (!previous || finished) {
       const uint16_t stripe = row.graphic==wire::Graphic::RedEtype?kLaneRed:kLaneGreen;
       gfx->fillRect(18,y,764,height,kPanel);
-      gfx->fillRect(18,y,7,height,stripe);
-      gfx->drawRect(18,y,764,height,0x3A4A);
+      if(!finished) gfx->fillRect(18,y,7,height,stripe);
+      gfx->drawRect(18,y,764,height,finished&&std::strcmp(row.position,"P1")==0?kYellow:0x3A4A);
     }
     uint8_t count=0;
     constexpr uint16_t fields[]={LaneField,RacerField,LapsField,GapAheadField,
@@ -224,8 +231,8 @@ class Renderer final {
       if (!(f.fields&fields[n])) continue;
       const int left=18+column*width;
       const int center=left+width/2;
-      bool changed=previous==nullptr;
-      if (previous) {
+      bool changed=finished||previous==nullptr;
+      if (previous && !finished) {
         switch (fields[n]) {
           case LaneField: changed=row.graphic!=previous->graphic||std::strcmp(row.label,previous->label); break;
           case RacerField: changed=std::strcmp(row.racer,previous->racer)!=0; break;
@@ -245,16 +252,21 @@ class Renderer final {
         }
         const int clipLeft=left+(fields[n]==LaneField&&column==0?9:2);
         const int clipRight=left+width-3;
-        text(gfx,labels[n],center,y+16,&Wp7BarlowSemiCondensedSemiBold24,kMuted,kPanel,clipLeft,clipRight);
+        if(!finished)
+          text(gfx,labels[n],center,y+16,&Wp7BarlowSemiCondensedSemiBold24,kMuted,kPanel,clipLeft,clipRight);
       }
       if (!changed) { ++column; continue; }
       if (fields[n]==LaneField) {
-        if(previous&&row.graphic!=previous->graphic&&column==0)
-          gfx->fillRect(18,y,7,height,row.graphic==wire::Graphic::RedEtype?kLaneRed:kLaneGreen);
-        const auto& asset=row.graphic==wire::Graphic::RedEtype?kWp7Etype:kWp7Mgb;
-        const int carWidth=std::min(width-16,width>180?112:width>100?64:80);
-        if (carWidth) car(gfx,asset,center-carWidth/2,y+32,carWidth,height>145?54:40);
-        text(gfx,row.label,center,y+height-25,&Wp7BarlowSemiCondensedBold28,kText,kPanel,left+9,left+width-3);
+        if(finished) {
+          text(gfx,row.label,center,y+height/2,&Wp7BarlowSemiCondensedBold40,kText,kPanel,left+4,left+width-4);
+        } else {
+          if(previous&&row.graphic!=previous->graphic&&column==0)
+            gfx->fillRect(18,y,7,height,row.graphic==wire::Graphic::RedEtype?kLaneRed:kLaneGreen);
+          const auto& asset=row.graphic==wire::Graphic::RedEtype?kWp7Etype:kWp7Mgb;
+          const int carWidth=std::min(width-16,width>180?112:width>100?64:80);
+          if (carWidth) car(gfx,asset,center-carWidth/2,y+32,carWidth,height>145?54:40);
+          text(gfx,row.label,center,y+height-25,&Wp7BarlowSemiCondensedBold28,kText,kPanel,left+9,left+width-3);
+        }
       } else if (fields[n]==RacerField) {
         text(gfx,row.racer,center,y+height/2,width<160?&Wp7BarlowSemiCondensedBold28:&Wp7BarlowSemiCondensedBold40,kText,kPanel,left+2,left+width-3);
       } else if (fields[n]==LapsField) {
@@ -278,6 +290,20 @@ class Renderer final {
   static void drawHeader(Arduino_RGB_Display* gfx,const Frame& f) {
     text(gfx,"P&P",72,15,&Wp7BarlowSemiCondensedBold40,kYellow,kBackground);
     text(gfx,f.heading,440,21,&Wp7BarlowSemiCondensedBold28,kText,kBackground,110,785);
+  }
+  static void drawFinishedHeadings(Arduino_RGB_Display* gfx,const Frame& f) {
+    constexpr uint16_t fields[]={LaneField,RacerField,LapsField,GapAheadField,PositionField,LastLapField,BestLapField,FinishTimeField};
+    const char* labels[]={"LANE","RACER","LAPS","GAP AHEAD","POSITION","LAST LAP","BEST LAP","FINISH TIME"};
+    uint8_t count=0;for(auto field:fields)if(f.fields&field)++count;
+    if(!count)return;
+    const int width=764/count;
+    gfx->fillRect(18,88,764,26,kPanel);
+    uint8_t column=0;
+    for(uint8_t i=0;i<8;++i)if(f.fields&fields[i]){
+      const int left=18+column*width;
+      text(gfx,labels[i],left+width/2,94,&Wp7BarlowSemiCondensedSemiBold24,kMuted,kPanel,left+2,left+width-3);
+      ++column;
+    }
   }
   static void drawClock(Arduino_RGB_Display* gfx,const Frame& f,bool full=true) {
     (void)full;
@@ -331,7 +357,9 @@ class Renderer final {
     gfx->fillScreen(kBackground);
     drawHeader(gfx,f);
     drawClock(gfx,f,true);
-    const int top=92;
+    const bool finished=finishedTable(f);
+    if(finished)drawFinishedHeadings(gfx,f);
+    const int top=finished?120:92;
     const int bottom=f.pageCount>1?400:430;
     const int rowHeight=f.laneCount?((bottom-top)/f.laneCount):0;
     for (int i=0;i<f.laneCount&&i<2;++i)
