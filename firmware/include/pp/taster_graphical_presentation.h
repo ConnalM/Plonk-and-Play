@@ -354,12 +354,18 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
   if (f.scene==Scene::Finished && f.mode!=wire::DisplayMode::Practice &&
       (s.flags&(wire::ResultValid|wire::ResultSealed|wire::DeadHeat))==
         (wire::ResultValid|wire::ResultSealed)) {
-    for(uint8_t i=0;i<f.laneCount;++i) {
-      if(!std::strcmp(f.lanes[i].position,"P1")) {
-        std::snprintf(f.heading,sizeof f.heading,"WINNER: %s",
-                      std::strcmp(f.lanes[i].racer,"--") ? f.lanes[i].racer : f.lanes[i].label);
-        break;
+    const wire::DisplayLane* winner=nullptr;
+    for(uint8_t i=0;i<s.entryCount;++i) {
+      if(s.lanes[i].position==1) {
+        if(winner) { winner=nullptr; break; }
+        winner=&s.lanes[i];
       }
+    }
+    if(winner) {
+      const char* name=winner->racerName[0] ? winner->racerName.data() :
+        (winner->lane>=1 && winner->lane<=2 && s.labels[winner->lane-1][0]
+          ? s.labels[winner->lane-1].data() : "WINNER");
+      std::snprintf(f.heading,sizeof f.heading,"WINNER: %.52s",name);
     }
   }
 
