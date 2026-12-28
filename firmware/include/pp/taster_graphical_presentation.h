@@ -62,6 +62,7 @@ inline bool validAuxiliaryConfig(const AuxiliaryConfig& config) {
 
 struct Lane {
   bool present = false;
+  bool winner = false;
   wire::Graphic graphic = wire::Graphic::GreenMgb;
   char label[wire::LabelSize]{};
   char racer[wire::LabelSize]{};
@@ -308,9 +309,23 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     f.clock[0]='\0';
     f.clockLabel[0]='\0';
     if ((s.flags&(wire::ResultValid|wire::ResultSealed))==(wire::ResultValid|wire::ResultSealed)) {
-      f.fields=LaneField|RacerField|LapsField|LastLapField|BestLapField;
-      if (f.mode!=wire::DisplayMode::Practice) f.fields|=PositionField;
+      f.fields=LaneField|RacerField|LapsField|BestLapField;
+      if (f.mode==wire::DisplayMode::Practice) f.fields|=LastLapField;
+      else f.fields|=PositionField|FinishTimeField;
     }
+  }
+  if (f.mode==wire::DisplayMode::Practice)
+    f.fields&=static_cast<uint16_t>(~(GapAheadField|PositionField));
+  uint8_t uniqueWinnerLane=0;
+  if (fresh && f.scene==Scene::Finished && f.mode!=wire::DisplayMode::Practice &&
+      (s.flags&(wire::ResultValid|wire::ResultSealed|wire::DeadHeat))==
+        (wire::ResultValid|wire::ResultSealed)) {
+    uint8_t firstCount=0;
+    for(uint8_t i=0;i<s.entryCount;++i) if(s.lanes[i].position==1) {
+      uniqueWinnerLane=s.lanes[i].lane;
+      ++firstCount;
+    }
+    if(firstCount!=1) uniqueWinnerLane=0;
   }
   if (!(f.fields&~ClockField)) {
     f.laneCount=0;
@@ -325,6 +340,7 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     row.present = true;
     const auto* lane = findLane(s, laneId);
     if (lane) row.graphic = s.graphics[laneId - 1];
+    row.winner=uniqueWinnerLane!=0 && lane && laneId==uniqueWinnerLane && lane->position==1;
     if (laneId <= s.labels.size() && s.labels[laneId-1][0])
       std::snprintf(row.label,sizeof row.label,"%s",s.labels[laneId-1].data());
     else
@@ -365,16 +381,8 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     else row.finish[0] = '\0';
   }
 
-  if (f.scene==Scene::Finished && f.mode!=wire::DisplayMode::Practice &&
-      (s.flags&(wire::ResultValid|wire::ResultSealed|wire::DeadHeat))==
-        (wire::ResultValid|wire::ResultSealed)) {
-    const wire::DisplayLane* winner=nullptr;
-    for(uint8_t i=0;i<s.entryCount;++i) {
-      if(s.lanes[i].position==1) {
-        if(winner) { winner=nullptr; break; }
-        winner=&s.lanes[i];
-      }
-    }
+  if (uniqueWinnerLane) {
+    const auto* winner=findLane(s,uniqueWinnerLane);
     if(winner) {
       const char* name=winner->racerName[0] ? winner->racerName.data() :
         (winner->lane>=1 && winner->lane<=2 && s.labels[winner->lane-1][0]

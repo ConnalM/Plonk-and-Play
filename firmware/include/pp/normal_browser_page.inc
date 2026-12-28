@@ -607,6 +607,7 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
     return clock(Number(S.run?.elapsedUs||0));
   }
   function fieldValue(bit,e,mode){
+    if(bit===256){const finish=Number(e.finishDurationUs??e.finishUs??e.finishTimeUs??0);return finish>0?sec(finish):typeof e.finishTime==='string'?e.finishTime:'—'}
     if(bit===2)return String(e.lane??'—');
     if(bit===4){const id=Number(e.mugId||0),catalog=typeof b2RacersData!=='undefined'?b2RacersData?.racers:[];const match=Array.isArray(catalog)?catalog.find(x=>Number(x.id||x.mugId)===id):null;return e.name||e.racerName||match?.name||(id?'MUG '+id:'—')}
     if(bit===8)return mode.includes('LAP')?String(e.laps||0)+' / '+String(S?.lapTarget||P?.lapTarget||0):String(e.laps||0);
@@ -638,7 +639,9 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
     const onlyClock=!!(Number(screen.fields)&1)&&!(Number(screen.fields)&~1);
     let columns=fields.filter(([,bit])=>bit!==1&&(Number(screen.fields)&bit));
     if(practice)columns=columns.filter(([,bit])=>bit!==16&&bit!==32);
-    if(finished)columns=fields.filter(([,bit])=>[2,4,8,64,128].includes(bit)||( !practice&&bit===32));
+    if(finished)columns=practice
+      ?fields.filter(([,bit])=>[2,4,8,64,128].includes(bit))
+      :[['Lane',2],['Racer',4],['Laps',8],['Position',32],['Best lap',128],['Finish time',256]];
     let out='<rect width="800" height="480" fill="#000c19"/>';
     const run=S?.run;
     if(!finished&&mode==='TIMED_STAGE'&&run){
@@ -688,9 +691,12 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
           out+='<text x="'+x+'" y="'+(top-8)+'" text-anchor="middle" fill="#a8bacd" font-size="'+headSize+'" font-weight="700">'+esc(label)+'</text>';
         });
         const rowHeight=Math.min(126,height/Math.max(1,rows.length));
+        const allFirstPlaces=finished&&!practice?entries.filter(e=>Number(e.rank??String(e.position||'').replace(/^P/i,''))===1&&!e.tied):[];
+        const uniqueWinner=allFirstPlaces.length===1?allFirstPlaces[0]:null;
         rows.forEach((entry,i)=>{
           const y=top+i*rowHeight;
-          out+='<rect x="28" y="'+y+'" width="744" height="'+(rowHeight-5)+'" rx="8" fill="'+(i%2?'#17283a':'#23364a')+'"/>';
+          const winner=uniqueWinner&&Number(uniqueWinner.lane)===Number(entry.lane);
+          out+='<rect x="28" y="'+y+'" width="744" height="'+(rowHeight-5)+'" rx="8" fill="'+(i%2?'#17283a':'#23364a')+'"'+(winner?' stroke="#ffcf20" stroke-width="2"':'')+'/>';
           columns.forEach(([,bit],j)=>{
             const value=fieldValue(bit,entry,mode),x=28+j*width+width/2;
             const size=Math.max(10,Math.min(24,(width-8)/(Math.max(1,String(value).length)*.62),rowHeight*.34));
@@ -823,7 +829,7 @@ let onlineOffer=null,maintenanceBusy=false,maintenanceMessage='';const baseUpdat
   }
   function stopPreview(){playing=false;if(playTimer){clearTimeout(playTimer);playTimer=0}}
   const observer=new MutationObserver(()=>{if(V!=='settings'||open||!A)return;if($('#auxConfiguratorLaunch'))return;const card=document.createElement('section');card.className='card';card.innerHTML='<h2>Auxiliary display</h2><p class="muted">Configure the SMUG-controlled 800 × 480 Integrated Display.</p><button class="btn primary" id="auxConfiguratorLaunch">OPEN SCREEN CONFIGURATOR</button>';A.appendChild(card);$('#auxConfiguratorLaunch').onclick=()=>{open=true;data=null;draft=null;loadFailed=false;message='';page();read()}});
-  if(A)observer.observe(A,{childList:true,subtree:false});const previous=window.render;window.render=function(){if(open&&V==='settings'){header();if(!data||!draft||renderedDirector!==director())page();else refreshPreviews();return}return previous()};setInterval(()=>{if(open&&V==='settings'&&data&&draft)refreshPreviews()},250);
+  if(A)observer.observe(A,{childList:true,subtree:false});const previous=window.render;window.render=function(){if(open&&V==='settings'&&settingsRouteActive(S,V)){header();if(!data||!draft||renderedDirector!==director())page();else refreshPreviews();return}if(open){stopPreview();open=false}return previous()};setInterval(()=>{if(open&&V==='settings'&&data&&draft)refreshPreviews()},250);
 })();
 </script>
 )PPHTML";

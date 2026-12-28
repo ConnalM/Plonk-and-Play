@@ -245,17 +245,31 @@ int main() {
   assert(frame.scene==p::Scene::Finished && frame.simulated);
   assert(!std::strcmp(frame.heading,"WINNER: LANE 1"));
   assert(!std::strcmp(frame.lanes[0].position,"P1"));
-  assert((frame.fields&p::LastLapField)!=0 && (frame.fields&p::BestLapField)!=0);
-  assert((frame.fields&p::PositionField)!=0 && (frame.fields&p::FinishTimeField)==0);
+  assert((frame.fields&p::LastLapField)==0 && (frame.fields&p::BestLapField)!=0);
+  assert((frame.fields&p::PositionField)!=0 && (frame.fields&p::FinishTimeField)!=0);
+  assert(frame.lanes[0].winner && !frame.lanes[1].winner);
   assert(!std::strcmp(frame.lanes[0].progress,"3 LAPS"));
-  assert(frame.lanes[0].finish[0]); // Sealed fact remains available even when not in the V21 projection.
+  assert(frame.lanes[0].finish[0]);
   assert(!frame.clock[0] && !(frame.fields&p::ClockField));
   auto clockFinished=p::makeFrame(v,0,{p::ClockField,2,5});
   assert((clockFinished.fields&p::RacerField) && (clockFinished.fields&p::PositionField));
   assert(clockFinished.lanes[0].racer[0] && !clockFinished.clock[0]);
   v.snapshot.flags|=w::DeadHeat;
+  v.snapshot.lanes[1].position=1;
   frame=p::makeFrame(v);
   assert(!std::strcmp(frame.heading,"RACE COMPLETE - TIE"));
+  assert(!frame.lanes[0].winner && !frame.lanes[1].winner);
+  v=fresh(w::DisplayMode::Practice,w::DisplayLifecycle::Finished);
+  v.snapshot.flags |= w::ResultSealed | w::ResultValid;
+  frame=p::makeFrame(v,0,p::ScreenSpec{p::ClockField|p::LaneField|p::RacerField|p::LapsField|
+                                       p::GapAheadField|p::PositionField|p::LastLapField|p::BestLapField,2,5});
+  assert((frame.fields&p::GapAheadField)==0);
+  assert((frame.fields&p::LastLapField)!=0 && (frame.fields&p::BestLapField)!=0);
+  assert((frame.fields&p::PositionField)==0 && (frame.fields&p::FinishTimeField)==0);
+  v=fresh(w::DisplayMode::Practice,w::DisplayLifecycle::Racing);
+  frame=p::makeFrame(v,0,p::ScreenSpec{p::ClockField|p::LaneField|p::RacerField|p::LapsField|
+                                       p::GapAheadField|p::PositionField,2,5});
+  assert((frame.fields&(p::GapAheadField|p::PositionField))==0);
 
   v.state=pp::taster_link::health::State::Stale;
   frame=p::makeFrame(v);

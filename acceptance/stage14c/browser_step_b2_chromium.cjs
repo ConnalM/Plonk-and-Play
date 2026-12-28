@@ -301,6 +301,39 @@ async function assertAuxiliaryConfigurator(browser) {
   await page.locator('#auxApply').click();
   await page.getByText('Applied to the auxiliary display.').waitFor();
   assert.equal(model.auxiliary.applied.screens[0].fields, 1, 'Apply did not deliver Clock only');
+  await page.evaluate(() => {
+    S.lifecycle = 'FINISHED';
+    S.resultSealed = true;
+    S.deadHeat = false;
+    S.entries = [
+      { lane: 1, rank: 1, position: 1, name: 'MUG 1', laps: 10, bestLapTime: 59870000, finishDurationUs: 62760000 },
+      { lane: 2, rank: 2, position: 2, name: 'MUG 2', laps: 10, bestLapTime: 69870000, finishDurationUs: 63800000 },
+    ];
+    window.render();
+  });
+  const finishedPreview = await page.locator('#auxDraftPreview').evaluate(svg => svg.innerHTML);
+  assert.match(finishedPreview, /FINISH TIME/, 'competitive V21 FINISHED preview omitted Finish time');
+  assert.doesNotMatch(finishedPreview, />LAST LAP</, 'competitive V21 FINISHED preview retained Last lap');
+  assert.equal((finishedPreview.match(/stroke-width="2"/g) || []).length, 1,
+    'V21 FINISHED preview must highlight only the unique winner');
+  // Leaving Settings while the configurator is open must close its render
+  // interception. Returning to Settings must rebuild the real Settings DOM.
+  for (const target of ['results', 'history', 'setup']) {
+    await page.evaluate(view => { V = view; window.render(); }, target);
+    await page.evaluate(() => { V = 'settings'; window.render(); });
+    await page.locator('#c1Lane1Label').waitFor();
+    assert.equal(await page.locator('#auxConfiguratorLaunch').count(), 1,
+      'returning from ' + target + ' left the configurator over the previous view');
+    await page.locator('#auxConfiguratorLaunch').click();
+    await page.getByRole('heading', { name: 'Auxiliary Screen Configurator', exact: true }).waitFor();
+    await page.locator('#auxApply').click();
+    await page.getByText('Applied to the auxiliary display.').waitFor();
+  }
+  // A lifecycle change invalidates Settings while the modal editor is still open.
+  await page.evaluate(() => { S.lifecycle = 'RACING'; window.render(); });
+  await page.waitForFunction(() => !document.querySelector('#auxDraftPreview'));
+  await page.evaluate(() => { S.lifecycle = 'FINISHED'; window.render(); });
+  await page.locator('#c1Lane1Label').waitFor();
   await page.locator('#auxAssociation').selectOption('1');
   page.once('dialog', dialog => dialog.accept('Race night'));
   await page.locator('#auxSaveAs').click();
