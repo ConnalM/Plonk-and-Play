@@ -234,6 +234,18 @@ async function assertTasterPresentation(browser, viewport) {
   await page.locator('#c1Save').click();
   await page.getByText('Taster preferences saved.').waitFor();
   assert.equal(model.preferences.lane1Label, 'Slow editor', 'Save did not use the edited label');
+  if (viewport.width >= 800) {
+    await page.locator('#resultsNav').click();
+    await page.getByRole('heading', { name: 'Results', exact: true }).waitFor();
+    await page.locator('#history').click();
+    await page.getByRole('heading', { name: 'Completed Sessions', exact: true }).waitFor();
+    await page.locator('#settingsNav').click();
+    await page.locator('#c1Lane1Label').waitFor();
+    await page.locator('#setupNav').click();
+    await page.locator('#start').waitFor();
+    await page.locator('#settingsNav').click();
+    await page.locator('#c1Lane1Label').waitFor();
+  }
   await page.screenshot({ path: path.join(evidence, 'taster-presentation-' + viewport.name + '.png'), fullPage: true });
   await assertReadable(page);
   assertNoUnexpectedErrors(errors, 'C1 Browser exception or console error');
