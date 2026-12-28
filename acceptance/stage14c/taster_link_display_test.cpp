@@ -169,6 +169,27 @@ int main() {
   auto readyFrame=presentation::makeFrame(readyView);
   assert(!std::strcmp(readyFrame.lanes[0].racer,"Bob") &&
          !std::strcmp(readyFrame.lanes[1].racer,"Alice"));
+  uint8_t readyFull[w::DisplayPayloadSize]{};
+  assert(w::encodeDisplayPayload(s,readyFull,sizeof readyFull,true));
+  w::DisplaySnapshot readyDecoded{};
+  assert(w::decodeDisplayPayload(c.session,readyFull,sizeof readyFull,readyDecoded,true));
+  assert(!std::strcmp(readyDecoded.lanes[0].racerName.data(),"Bob") &&
+         !std::strcmp(readyDecoded.lanes[1].racerName.data(),"Alice"));
+  uint8_t readyLegacy[w::LegacyDisplayPayloadSize]{};
+  assert(w::encodeDisplayLegacy(s,readyLegacy,sizeof readyLegacy));
+  w::DisplaySnapshot legacyDecoded{};
+  assert(w::decodeDisplayPayload(c.session,readyLegacy,sizeof readyLegacy,legacyDecoded,false));
+  assert(w::emptyLane(legacyDecoded.lanes[0]) && w::emptyLane(legacyDecoded.lanes[1]));
+  sample.proposal.entries[0].mugName[0]='\\0';
+  sample.proposal.entries[1].mugName[0]='\\0';
+  assert(w::projectDisplay(sample,nullptr,0,c,1000002,s));
+  assert(w::emptyLane(s.lanes[0]) && w::emptyLane(s.lanes[1]));
+  sample.proposal.activeLanes=1;
+  sample.proposal.entries[0].startFinish.lane=2;
+  std::strcpy(sample.proposal.entries[0].mugName,"Solo");
+  assert(w::projectDisplay(sample,nullptr,0,c,1000003,s));
+  assert(s.proposedLanes==1 && w::emptyLane(s.lanes[0]) && s.lanes[1].lane==2 &&
+         !std::strcmp(s.lanes[1].racerName.data(),"Solo"));
   // Browser Practice is represented, never re-labelled as LAPS.
   n.lifecycle=SessionLifecycle::Racing; c.lifecycle=Lifecycle::Racing;
   n.sessionMode=SessionMode::OpenPractice;
