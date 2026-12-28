@@ -277,8 +277,10 @@ class Renderer final {
   }
   static void drawClock(Arduino_RGB_Display* gfx,const Frame& f,bool full=true) {
     if (f.fields==ClockField) {
-      if(full) gfx->fillScreen(kBackground);
-      else gfx->fillScreen(kBackground);
+      // The normal paint path has already drawn the persistent header; a
+      // clock tick clears only the central clock area so the header and footer
+      // remain visible. Full-screen start presentation has its own clear path.
+      gfx->fillRect(0,55,800,377,kBackground);
       if (f.clock[0]) {
         text(gfx,f.clockLabel,400,64,&Wp7BarlowSemiCondensedSemiBold30,kMuted,kBackground);
         text(gfx,f.clock,400,220,&Wp7BarlowSemiCondensedBold40,kYellow,kBackground,0,799,2);
