@@ -131,6 +131,10 @@ int main() {
   frame=p::makeFrame(namedRace);
   assert(!std::strcmp(frame.lanes[0].racer,"Archie"));
   assert(!std::strcmp(frame.lanes[1].gapAhead,"00:01.25"));
+  namedRace.snapshot.lanes[1].gap=w::Gap::Laps;
+  namedRace.snapshot.lanes[1].lapsBehind=1;
+  frame=p::makeFrame(namedRace);
+  assert(!std::strcmp(frame.lanes[1].gapAhead,"1 LAP"));
 
   p::ScreenSpec clockOnly{};
   clockOnly.fields=p::ClockField;
@@ -201,22 +205,29 @@ int main() {
   v.snapshot.flags |= w::DurationExpired;
   v.snapshot.overtimeUs=61000000;
   frame=p::makeFrame(v);
-  assert(!std::strcmp(frame.clockLabel,"OVERTIME") && !std::strcmp(frame.clock,"01:01"));
+  assert(!std::strcmp(frame.clockLabel,"OVERTIME") && !std::strcmp(frame.clock,"+1"));
 
   v=fresh(w::DisplayMode::Practice,w::DisplayLifecycle::Racing);
   frame=p::makeFrame(v);
   assert(!std::strcmp(frame.heading,"OPEN PRACTICE"));
   assert(!frame.lanes[0].position[0] && !frame.lanes[1].position[0]);
+  v.snapshot.lifecycle=w::DisplayLifecycle::Finished;
+  frame=p::makeFrame(v);
+  assert(!std::strcmp(frame.heading,"PRACTICE SUMMARY"));
+  assert((frame.fields&p::PositionField)==0 && (frame.fields&p::FinishTimeField)==0);
 
   v=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Finished);
   v.snapshot.flags |= w::Simulated | w::ResultSealed | w::ResultValid;
   frame=p::makeFrame(v);
   assert(frame.scene==p::Scene::Finished && frame.simulated);
-  assert(!std::strcmp(frame.heading,"RACE COMPLETE")); // Winner is not projected.
+  assert(!std::strcmp(frame.heading,"WINNER: LANE 1"));
   assert(!std::strcmp(frame.lanes[0].position,"P1"));
   assert((frame.fields&p::FinishTimeField)!=0 && (frame.fields&p::PositionField)!=0);
   assert(!std::strcmp(frame.lanes[0].progress,"3 CLASS"));
-  assert(frame.lanes[0].finish[0]); // Render encoded finish time; do not infer a winner.
+  assert(frame.lanes[0].finish[0]);
+  auto clockFinished=p::makeFrame(v,0,{p::ClockField,2,5});
+  assert((clockFinished.fields&p::RacerField) && (clockFinished.fields&p::FinishTimeField));
+  assert(clockFinished.lanes[0].racer[0] && clockFinished.lanes[0].finish[0]);
   v.snapshot.flags|=w::DeadHeat;
   frame=p::makeFrame(v);
   assert(!std::strcmp(frame.heading,"RACE COMPLETE - TIE"));
