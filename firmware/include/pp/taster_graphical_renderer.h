@@ -280,6 +280,7 @@ class Renderer final {
     text(gfx,f.heading,440,21,&Wp7BarlowSemiCondensedBold28,kText,kBackground,110,785);
   }
   static void drawClock(Arduino_RGB_Display* gfx,const Frame& f,bool full=true) {
+    (void)full;
     if (f.fields==ClockField) {
       // The normal paint path has already drawn the persistent header; a
       // clock tick clears only the central clock area so the header and footer
