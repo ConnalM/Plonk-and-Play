@@ -105,6 +105,13 @@ int main() {
   auto readyRoster=p::makeFrame(readyLaps);
   assert(!std::strcmp(readyRoster.lanes[0].racer,"MUG A") &&
          !std::strcmp(readyRoster.lanes[1].racer,"MUG B"));
+  auto oneReady=fresh(w::DisplayMode::Laps,w::DisplayLifecycle::Ready);
+  oneReady.snapshot.proposedLanes=1;
+  oneReady.snapshot.lanes[1].lane=2;
+  std::strcpy(oneReady.snapshot.lanes[1].racerName.data(),"MUG C");
+  const auto oneReadyFrame=p::makeFrame(oneReady);
+  assert(oneReadyFrame.laneCount==1 && !std::strcmp(oneReadyFrame.lanes[0].label,"LANE 2") &&
+         !std::strcmp(oneReadyFrame.lanes[0].racer,"MUG C"));
   auto readyPractice=fresh(w::DisplayMode::Practice,w::DisplayLifecycle::Ready);
   auto readyPracticeClock=p::makeConfiguredFrame(readyPractice,0,{p::ScreenSpec{p::ClockField,2,5},0,0});
   assert(!std::strcmp(readyPracticeClock.clock,"00:00"));
