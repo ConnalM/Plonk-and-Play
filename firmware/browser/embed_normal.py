@@ -24,7 +24,12 @@ simulated_racing_ui = (
     or "-DPP_CORE_ENGINEERING_SIMULATION" in _build_flags_text
 )
 html_source = root / "browser" / "normal_browser.html"
-page_inc = root / "include" / "pp" / "normal_browser_page.inc"
+# PlatformIO expands BUILD_DIR separately for each PIOENV, including custom
+# build roots. Keep the entire quoted include chain in that environment.
+generated_root = Path(env.subst("$BUILD_DIR")) / "generated_normal_browser"
+generated_pp = generated_root / "pp"
+generated_pp.mkdir(parents=True, exist_ok=True)
+page_inc = generated_pp / "normal_browser_page.inc"
 html = html_source.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 # Diagnostic observations are lossy telemetry. Keep at most one POST in flight
@@ -310,9 +315,10 @@ page_inc.write_bytes(('static const char kNormalBrowserHtml[] = R"PPHTML(' + htm
 # route in the checked-in interface too, so keep this compatibility step
 # idempotent rather than creating a duplicate handler.
 source = root / "include" / "pp" / "browser_interface.h"
-generated_root = root / ".pio" / "generated_normal_browser"
-generated_pp = generated_root / "pp"
-generated_pp.mkdir(parents=True, exist_ok=True)
+# The wrapper uses a quoted .inc include. Using the tracked wrapper here
+# would resolve its tracked production sibling before any compiler -I path.
+wrapper = source.with_name("normal_browser_page.h")
+(generated_pp / wrapper.name).write_bytes(wrapper.read_bytes())
 text = source.read_text(encoding="utf-8")
 if '#include "normal_browser_page.h"' not in text:
     text = text.replace('#include "system_time.h"', '#include "system_time.h"\n#include "normal_browser_page.h"', 1)
@@ -337,4 +343,4 @@ generated_interface.write_text(text, encoding="utf-8")
 project_pp = root / "include" / "pp"
 env.Append(CCFLAGS=["-iquote", str(generated_root)])
 env.Prepend(CPPPATH=[str(generated_root), str(project_pp)])
-print("Embedded normal Browser; compiler -iquote selects:", generated_interface)
+print("Embedded normal Browser", "engineering" if simulated_racing_ui else "production", page_inc)
