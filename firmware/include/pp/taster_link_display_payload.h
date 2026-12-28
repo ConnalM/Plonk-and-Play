@@ -155,7 +155,7 @@ inline bool readyProposalLane(const DisplayLane& l) {
   return l.lane>=1 && l.lane<=2 && !l.flags && l.gap==Gap::None && !l.laps &&
     !l.classified && !l.penalty && !l.position && !l.lapsBehind &&
     !l.lastLapUs && !l.bestLapUs && !l.finishUs && !l.overtimeUs && !l.gapUs &&
-    validDisplayLabel(l.racerName);
+    l.racerName[0] && validDisplayLabel(l.racerName);
 }
 inline bool validDisplay(const DisplaySnapshot& s) {
 #if defined(PP_TIMED_STAGE_ENGINEERING) && defined(PP_DRAG_ENGINEERING)
@@ -242,7 +242,9 @@ inline bool encodeDisplayPayload(const DisplaySnapshot& s,uint8_t* bytes,size_t 
   u(s.preferencesRevision,8);
   for(size_t i=0;i<2;++i) { e(s.graphics[i]); std::memcpy(p,s.labels[i].data(),LabelSize); p+=LabelSize; }
   for(const auto& l:s.lanes) {
-    u(l.lane,1); u(l.flags,1); e(l.gap); u(l.laps,4); u(l.classified,4); u(l.penalty,4);
+    const bool stripReadyRoster=!includeAuxiliary &&
+      s.lifecycle==DisplayLifecycle::Ready && !s.entryCount;
+    u(stripReadyRoster?0:l.lane,1); u(l.flags,1); e(l.gap); u(l.laps,4); u(l.classified,4); u(l.penalty,4);
     u(l.position,4); u(l.lapsBehind,4); u(l.lastLapUs,8); u(l.bestLapUs,8);
     u(l.finishUs,8); u(l.overtimeUs,8); u(l.gapUs,8);
   }
