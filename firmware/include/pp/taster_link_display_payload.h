@@ -151,8 +151,8 @@ inline bool emptyLane(const DisplayLane& l) {
     !l.penalty && !l.position && !l.lapsBehind && !l.lastLapUs && !l.bestLapUs &&
     !l.finishUs && !l.overtimeUs && !l.gapUs && !l.racerName[0];
 }
-inline bool readyProposalLane(const DisplayLane& l,uint8_t expectedLane) {
-  return l.lane==expectedLane && !l.flags && l.gap==Gap::None && !l.laps &&
+inline bool readyProposalLane(const DisplayLane& l,uint8_t proposedLanes) {
+  return l.lane>=1 && l.lane<=proposedLanes && !l.flags && l.gap==Gap::None && !l.laps &&
     !l.classified && !l.penalty && !l.position && !l.lapsBehind &&
     !l.lastLapUs && !l.bestLapUs && !l.finishUs && !l.overtimeUs && !l.gapUs &&
     validDisplayLabel(l.racerName);
@@ -194,7 +194,8 @@ inline bool validDisplay(const DisplaySnapshot& s) {
     const auto& l=s.lanes[i];
     if(i>=s.entryCount) {
       if(s.lifecycle==DisplayLifecycle::Ready && i<s.proposedLanes) {
-        if(!readyProposalLane(l,static_cast<uint8_t>(i+1))) return false;
+        if(!readyProposalLane(l,s.proposedLanes)) return false;
+        for(size_t j=0;j<i;++j) if(s.lanes[j].lane==l.lane) return false;
       } else if(!emptyLane(l)) return false;
       continue;
     }
