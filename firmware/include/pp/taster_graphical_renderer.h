@@ -126,7 +126,8 @@ class Renderer final {
   }
   static void text(Arduino_RGB_Display* gfx, const char* value, int centerX,
                    int top, const Wp7AaFont* font, uint16_t color,
-                   uint16_t background, int clipLeft=0, int clipRight=799) {
+                   uint16_t background, int clipLeft=0, int clipRight=799,
+                   uint8_t scale=1) {
     if (!gfx || !value || !font) return;
     int width = 0;
     int minY = 0, maxY = 0;
@@ -142,11 +143,11 @@ class Renderer final {
         else { if (yo < minY) minY = yo; if (yo + gh > maxY) maxY = yo + gh; }
         (void)xo;
       }
-      width += pgm_read_byte(&g->xAdvance);
+      width += pgm_read_byte(&g->xAdvance) * scale;
     }
     if (!hasPixels) return;
     int x = centerX - width / 2;
-    const int baseline = top - minY;
+    const int baseline = top - minY * scale;
     gfx->startWrite();
     for (const auto* p = reinterpret_cast<const uint8_t*>(value); *p; ++p) {
       const auto* g = glyph(font,*p);
@@ -160,12 +161,17 @@ class Renderer final {
         for (uint8_t col = 0; col < gw; ++col, ++index) {
           const uint8_t packed = pgm_read_byte(&font->bitmap[offset + (index >> 1)]);
           const uint8_t alpha = (index & 1U) ? (packed & 15U) : (packed >> 4);
-          const int pixelX=x+xo+col;
-          if (alpha && pixelX>=clipLeft && pixelX<=clipRight)
-            gfx->writePixel(pixelX, baseline + yo + row,blend(background,color,alpha));
+          const int pixelX=x+(xo+col)*scale;
+          const int pixelY=baseline+(yo+row)*scale;
+          if (alpha) {
+            const uint16_t ink=blend(background,color,alpha);
+            for(uint8_t dy=0;dy<scale;++dy) for(uint8_t dx=0;dx<scale;++dx)
+              if(pixelX+dx>=clipLeft && pixelX+dx<=clipRight)
+                gfx->writePixel(pixelX+dx,pixelY+dy,ink);
+          }
         }
       }
-      x += pgm_read_byte(&g->xAdvance);
+      x += pgm_read_byte(&g->xAdvance) * scale;
     }
     gfx->endWrite();
     (void)maxY;
@@ -255,9 +261,9 @@ class Renderer final {
         text(gfx,row.position[0]?row.position:"--",center,y+height/2,
              width<160?&Wp7BarlowSemiCondensedBold28:&Wp7BarlowSemiCondensedBold40,kYellow,kPanel,left+2,left+width-3);
       } else if (fields[n]==LastLapField) {
-        text(gfx,row.last,center,y+height/2,&Wp7BarlowSemiCondensedBold28,kText,kPanel,left+2,left+width-3);
+        text(gfx,row.last,center,y+height/2,&Wp7BarlowSemiCondensedSemiBold24,kText,kPanel,left+2,left+width-3);
       } else if (fields[n]==BestLapField) {
-        text(gfx,row.best,center,y+height/2,&Wp7BarlowSemiCondensedBold28,kText,kPanel,left+2,left+width-3);
+        text(gfx,row.best,center,y+height/2,&Wp7BarlowSemiCondensedSemiBold24,kText,kPanel,left+2,left+width-3);
       } else if (fields[n]==FinishTimeField) {
         text(gfx,row.finish[0]?row.finish:"--",center,y+height/2,
              &Wp7BarlowSemiCondensedBold28,kText,kPanel,left+2,left+width-3);
@@ -271,13 +277,11 @@ class Renderer final {
   }
   static void drawClock(Arduino_RGB_Display* gfx,const Frame& f,bool full=true) {
     if (f.fields==ClockField) {
-      if(full) gfx->fillRect(0,84,800,346,kBackground);
-      else gfx->fillRect(200,178,400,150,kBackground);
+      if(full) gfx->fillScreen(kBackground);
+      else gfx->fillScreen(kBackground);
       if (f.clock[0]) {
-        text(gfx,f.clockLabel,400,175,&Wp7BarlowSemiCondensedSemiBold30,kMuted,kBackground);
-        text(gfx,f.clock,400,270,&Wp7BarlowSemiCondensedBold40,kYellow,kBackground);
-      } else {
-        text(gfx,f.status,400,250,&Wp7BarlowSemiCondensedBold40,kYellow,kBackground);
+        text(gfx,f.clockLabel,400,64,&Wp7BarlowSemiCondensedSemiBold30,kMuted,kBackground);
+        text(gfx,f.clock,400,220,&Wp7BarlowSemiCondensedBold40,kYellow,kBackground,0,799,2);
       }
       return;
     }
@@ -291,14 +295,12 @@ class Renderer final {
     gfx->fillRect(18,438,764,28,0x0A62);
     const uint16_t statusInk = f.scene == Scene::Fault || f.scene == Scene::Stale
                                   ? kRed : f.scene == Scene::Paused ? kYellow : kText;
-    text(gfx,f.status,255,438,&Wp7BarlowSemiCondensedSemiBold30,statusInk,0x0A62);
+    text(gfx,f.status,255,440,&Wp7BarlowSemiCondensedSemiBold24,statusInk,0x0A62);
     if (f.simulated) text(gfx,"SIMULATED / NOT RECORDED",612,442,
                           &Wp7BarlowSemiCondensedSemiBold24,kYellow,0x0A62);
   }
   static void drawStart(Arduino_RGB_Display* gfx,const Frame& f) {
-    gfx->fillRect(0,0,800,155,kBackground);
-    gfx->fillRect(0,170,800,210,kBackground);
-    gfx->fillRect(0,420,800,60,kBackground);
+    gfx->fillScreen(kBackground);
     const uint16_t ink=f.green?kGreen:kYellow;
     text(gfx,f.status,400,95,&Wp7BarlowSemiCondensedBold40,ink,kBackground);
     for(int i=0;i<5;++i) drawLight(gfx,f,i,100+i*150,255,58);
