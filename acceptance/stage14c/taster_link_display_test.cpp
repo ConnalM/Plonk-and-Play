@@ -164,7 +164,9 @@ int main() {
   assert(w::projectDisplay(sample,nullptr,0,c,1000001,s));
   assert(s.entryCount==0 && s.lanes[0].lane==1 && !std::strcmp(s.lanes[0].racerName.data(),"Bob"));
   assert(s.lanes[1].lane==2 && !std::strcmp(s.lanes[1].racerName.data(),"Alice"));
-  auto readyFrame=presentation::makeFrame({true,health::State::Fresh,s,{0,0}});
+  health::View readyView{};
+  readyView.hasSnapshot=true; readyView.state=health::State::Fresh; readyView.snapshot=s;
+  auto readyFrame=presentation::makeFrame(readyView);
   assert(!std::strcmp(readyFrame.lanes[0].racer,"Bob") &&
          !std::strcmp(readyFrame.lanes[1].racer,"Alice"));
   // Browser Practice is represented, never re-labelled as LAPS.
