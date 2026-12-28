@@ -132,6 +132,7 @@ async function mockedPage(browser, viewport, model) {
           if (profile) profile.name = submitted.newName;
           model.auxiliary.selected = submitted.newName;
         }
+        if (submitted.action === 'delete' && model.auxiliaryDeleteRejected) return json({ accepted: false, result: 'DELETE_REJECTED' });
         if (submitted.action === 'delete') {
           model.auxiliary.profiles = model.auxiliary.profiles.filter(item => item.name !== submitted.name);
           model.auxiliary.selected = 'Factory default';
@@ -150,6 +151,11 @@ async function mockedPage(browser, viewport, model) {
     if (pathname === '/taster/preferences') return json(model.preferences || { lane1Label: 'LANE 1', lane2Label: 'LANE 2', lane1Graphic: 0, lane2Graphic: 1 });
     if (pathname === '/taster/auxiliary') {
       model.auxiliaryReads = (model.auxiliaryReads || 0) + 1;
+      if (model.delayAuxiliaryRead) {
+        model.delayAuxiliaryRead = false;
+        if (model.onAuxiliaryReadStarted) model.onAuxiliaryReadStarted();
+        await new Promise(resolve => { model.releaseAuxiliaryRead = resolve; });
+      }
       if (model.auxiliaryUnavailable) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"available":false}' });
       return json(model.auxiliary);
     }
@@ -296,8 +302,29 @@ async function assertAuxiliaryConfigurator(browser) {
   await page.getByLabel('Saved configuration').selectOption('Sprint night');
   await page.getByText('Loaded for editing. Applied display is unchanged.').waitFor();
   assert.equal(model.auxiliary.selected, 'Sprint night', 'Select did not update saved selection');
+  model.auxiliaryDeleteRejected = true;
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#auxDelete').click();
+  await page.getByText('DELETE_REJECTED').waitFor();
+  assert.equal(await page.getByLabel('Saved configuration').inputValue(), 'Sprint night',
+    'rejected Delete changed the selected configuration');
+  assert.equal(await page.locator('#auxDelete').isDisabled(), false,
+    'rejected Delete left the configurator actions disabled');
+  model.auxiliaryDeleteRejected = false;
+  model.delayAuxiliaryRead = true;
+  const deleteReadStarted = new Promise(resolve => { model.onAuxiliaryReadStarted = resolve; });
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#auxDelete').click();
+  await deleteReadStarted;
+  await page.getByText('Loading saved configurations…').waitFor();
+  assert.equal(await page.locator('#auxRestore').count(), 0,
+    'Restore remained available while the post-delete reload was unresolved');
+  assert.equal(await page.locator('#auxSave').count(), 0,
+    'Save remained available while the post-delete reload was unresolved');
+  assert.equal(model.auxiliaryActions.filter(item => item.action === 'restore').length, 0,
+    'Restore request raced the post-delete reload');
+  model.releaseAuxiliaryRead();
+  await page.getByLabel('Saved configuration').waitFor();
   await page.getByLabel('Saved configuration').selectOption('Factory default');
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#auxRestore').click();
@@ -330,10 +357,19 @@ async function assertAuxiliaryLoadFailure(browser) {
   await page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
   await page.waitForTimeout(400);
   assert.equal(model.auxiliaryReads, 1, 'failed configuration load retried without user action');
+  model.delayAuxiliaryRead = true;
+  const retryReadStarted = new Promise(resolve => { model.onAuxiliaryReadStarted = resolve; });
   const retryResponse = page.waitForResponse(response => response.url().includes('/taster/auxiliary') && response.status() === 503);
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await retryReadStarted;
+  await page.getByText('Loading saved configurations…').waitFor();
+  assert.equal(await page.locator('#auxRestore').count(), 0,
+    'mutating actions became available while retry was loading');
+  model.releaseAuxiliaryRead();
   await retryResponse;
   await page.getByText('Auxiliary display configurations are unavailable.').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).isDisabled(), false,
+    'failed retry did not restore the retry action');
   await page.waitForTimeout(250);
   assert.equal(model.auxiliaryReads, 2, 'manual Retry did not remain bounded to one request');
   await page.getByRole('button', { name: 'Back to Integrated Display settings' }).click();
