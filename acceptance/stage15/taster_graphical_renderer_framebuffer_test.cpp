@@ -121,9 +121,26 @@ int main() {
   frame.overlay=0;
   std::strcpy(frame.heading,"WINNER: 1234567890ABCDEF");
   std::strcpy(frame.status,"RACE FINISHED");
+  frame.fields=LaneField|RacerField|LapsField|PositionField|LastLapField|BestLapField;
+  frame.laneCount=2; frame.pageCount=1;
+  std::strcpy(frame.lanes[0].label,"LANE 1");
+  std::strcpy(frame.lanes[0].racer,"MUG 1");
+  std::strcpy(frame.lanes[0].position,"P1");
+  std::strcpy(frame.lanes[0].progress,"10 LAPS");
+  std::strcpy(frame.lanes[0].last,"00:06.12");
+  std::strcpy(frame.lanes[0].best,"00:05.98");
+  std::strcpy(frame.lanes[1].label,"LANE 2");
+  std::strcpy(frame.lanes[1].racer,"MUG 2");
+  std::strcpy(frame.lanes[1].position,"P2");
+  std::strcpy(frame.lanes[1].progress,"10 LAPS");
+  std::strcpy(frame.lanes[1].last,"00:07.12");
+  std::strcpy(frame.lanes[1].best,"00:06.98");
   assert(renderer.draw(frame));
   assert(pixelsInHeader(panel.canvas)>0);
   assert(anyFooterInk(panel.canvas,18,500));
+  assert(panel.canvas.pixels[120*800+18]==0xFFE0); // Winner row highlight stroke.
+  assert(panel.canvas.pixels[275*800+18]==0x3A4A); // Non-winner keeps neutral stroke.
+  assert(!anyColor(panel.canvas,0xFFE0,0,800,55,87)); // No finished clock label/value area.
 
   frame.scene=Scene::Fault;
   std::strcpy(frame.status,"TIMING FAULT");
