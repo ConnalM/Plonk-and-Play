@@ -311,7 +311,7 @@ inline Frame makeFrame(const health::View& view, uint32_t pausedElapsedMs = 0,
     const uint8_t laneId = static_cast<uint8_t>(f.firstLane + i + 1);
     row.graphic = laneId == 1 ? wire::Graphic::GreenMgb : wire::Graphic::RedEtype;
     row.present = true;
-    const auto* lane = ready ? nullptr : findLane(s, laneId);
+    const auto* lane = findLane(s, laneId);
     if (lane) row.graphic = s.graphics[laneId - 1];
     if (laneId <= s.labels.size() && s.labels[laneId-1][0])
       std::snprintf(row.label,sizeof row.label,"%s",s.labels[laneId-1].data());
