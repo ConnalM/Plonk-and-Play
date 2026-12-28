@@ -17,13 +17,12 @@ class GeneratorEnvironment:
         if value == "$PROJECT_DIR":
             return str(FIRMWARE)
         if value == "$BUILD_FLAGS":
-            return "-DPP_CORE_ENGINEERING_SIMULATION"
+            return ""
         return value
 
     def get(self, key, default=None):
         if key == "CPPDEFINES":
-            return ["PP_CORE_ENGINEERING_SIMULATION"]
-        return default
+            return default
 
     def Append(self, **_kwargs):
         pass
@@ -44,14 +43,17 @@ finally:
     os.chdir(old_cwd)
 after = GENERATED.read_bytes()
 
-assert before == after, "normal_browser_page.inc was stale; regeneration changed it"
+assert before == after, "production normal_browser_page.inc was stale; regeneration changed it"
+assert b"id=\"devDrawer\"" not in after, "checked-in production Browser payload contains the engineering drawer"
+assert b"ENABLE SIMULATED RACE" not in after, "checked-in production Browser payload contains simulated controls"
 source = SOURCE.read_text(encoding="utf-8")
 generated = after.decode("utf-8")
 for marker in (
     "V21 presentation shell",
     "Primary navigation",
-    "Timed Stage and Drag require their own authoritative race-engine increments.",
-    "Audio preferences and the auxiliary display editor are deferred.",
+    "Timed Stage and Drag are limited to armed engineering simulations.",
+    "Auxiliary Screen Configurator",
+    "Apply to Integrated Display",
 ):
     assert marker in source and marker in generated, f"missing generated V21 marker: {marker}"
 
