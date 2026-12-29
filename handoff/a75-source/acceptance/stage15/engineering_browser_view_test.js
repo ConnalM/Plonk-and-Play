@@ -1,0 +1,56 @@
+// Exercise the embedded view helpers with read-only controller snapshots.
+const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
+const html=fs.readFileSync('firmware/include/pp/normal_browser_page.inc','utf8');
+const start=html.indexOf('function specialMode('),end=html.indexOf('function fields()',start);
+assert(start>=0 && end>start);
+const S={run:{elapsedUs:6710000,reactionUs:-80000,red:1,sealed:1,launched:1,light:6},
+         lifecycle:'FINISHED',sessionMode:'DRAG'};
+const A={}, C={isMaster:false}, elements={};
+const context={A,S,C,$:id=>elements[id]||null};
+vm.runInNewContext(html.slice(start,end),context);
+context.specialRun();
+assert.match(A.innerHTML,/RED LIGHT/);
+assert.match(A.innerHTML,/RED lit/);assert.match(A.innerHTML,/Sportsman Christmas Tree/);
+assert.match(A.innerHTML,/6\.71 s/);
+assert.match(A.innerHTML,/-0\.08 s/);
+assert.doesNotMatch(A.innerHTML,/<button/);
+S.run={light:2};
+context.specialRun();
+assert.match(A.innerHTML,/Watch the Christmas Tree/);
+assert.doesNotMatch(A.innerHTML,/ELAPSED TIME|REACTION/);
+S.sessionMode='TIMED_STAGE';
+S.run={elapsedUs:7000000,adjustedUs:12000000,penaltyUs:5000000,lastSplitUs:7000000,sealed:1,splits:1};
+// A terminal snapshot wins even if a stale hold flag is present.
+S.run.splitHeld=1;S.run.launched=1;S.run.lastSplitUs=1230000;
+S.lapTarget=1;
+context.specialRun();
+assert.match(A.innerHTML,/class="clock">00:07\.00/);
+assert.match(A.innerHTML,/Adjusted 00:12\.00/);
+S.run.dnf=1;
+context.specialRun();
+assert.match(A.innerHTML,/class="clock">—/);
+assert.doesNotMatch(A.innerHTML,/Adjusted/);
+S.run.dnf=0;
+S.run.warning=1; S.run.sealed=0; C.isMaster=true;
+context.specialRun();
+assert.match(A.innerHTML,/CONFIRM CAR POSITION · RESTART COUNTDOWN/);
+assert.match(A.innerHTML,/FALSE START/);
+assert.match(A.innerHTML,/warning · —/);
+S.run.staging=1;
+elements['#stageCue']={};
+context.specialFields({mode:'DRAG'},{});
+assert.equal(elements['#stageCue'].textContent,'ROLL BACK');
+console.log('Embedded Browser view helpers PASS');
+// Compact presentation events lack the controller's complete staged/run facts.
+const listener=html.indexOf("stream.addEventListener('presentation'");
+const limit=html.indexOf('stream.onerror=',listener);
+assert(listener>=0 && limit>listener);
+let handler, polls=0;
+const stream={addEventListener:(_,cb)=>handler=cb};
+const P={mode:'DRAG'};
+Object.assign(context,{stream,eventStream:stream,noteEventStreamActivity:()=>{},P,poll:()=>polls++});
+vm.runInNewContext(html.slice(listener,limit),context);
+handler({data:JSON.stringify({l:S.lifecycle,m:S.sessionMode})});
+S.lifecycle='READY';S.sessionMode='LAP_RACE';delete S.run;
+handler({data:JSON.stringify({l:S.lifecycle,m:S.sessionMode})});
+assert.equal(polls,2);

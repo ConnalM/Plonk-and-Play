@@ -1,0 +1,1930 @@
+{
+  "kind": "verified source-equivalent snapshot (not a Git checkout/bundle)",
+  "candidate": "a75baa31b5b8f98fbd029574fb2f133ed64d9845",
+  "baseline": "eedffea151e9ecd1f86b3fff8310b1c4a7378a0d",
+  "scope_prefixes": [
+    "firmware/",
+    "acceptance/stage14c/",
+    "acceptance/stage15/"
+  ],
+  "file_count": 382,
+  "total_bytes": 5151953,
+  "files": [
+    {
+      "path": "acceptance/stage14c/browser_binary_provenance.py",
+      "sha": "31ef5e6f6833938dcfed66ee9e04bf6c4e4d8f58",
+      "size": 2459
+    },
+    {
+      "path": "acceptance/stage14c/browser_build_isolation.py",
+      "sha": "08164a2ba0a4fa7b263fd46ee000c90b014bd8d4",
+      "size": 3541
+    },
+    {
+      "path": "acceptance/stage14c/browser_dom_harness.js",
+      "sha": "4181997d0868ea1b253badd708047e683cb10840",
+      "size": 493
+    },
+    {
+      "path": "acceptance/stage14c/browser_embedding_contract.py",
+      "sha": "f30240866ef745f5a2ef55320b275ba330c7860d",
+      "size": 2918
+    },
+    {
+      "path": "acceptance/stage14c/browser_engineering_fixture.py",
+      "sha": "826cc3031f3d127bae87ec2bf1f2539c0e8792c1",
+      "size": 832
+    },
+    {
+      "path": "acceptance/stage14c/browser_integration_review.py",
+      "sha": "ceebf7211dc6e99e71456e6b992ac31caa578aca",
+      "size": 14055
+    },
+    {
+      "path": "acceptance/stage14c/browser_nonofficial_results_test.cjs",
+      "sha": "ce9328845f81d87571298e941f162c713917f807",
+      "size": 3576
+    },
+    {
+      "path": "acceptance/stage14c/browser_normal_poll_runtime.js",
+      "sha": "1d105f27fee02937d2a3adbba940c5500d3a3a89",
+      "size": 6965
+    },
+    {
+      "path": "acceptance/stage14c/browser_notification_runtime.js",
+      "sha": "349b6a1eacfcc887c2d64d28ed7471fbbfd7861b",
+      "size": 8070
+    },
+    {
+      "path": "acceptance/stage14c/browser_presentation_runtime.js",
+      "sha": "910c6aaf576d6e63965cb516dddeed5cb58412ac",
+      "size": 840
+    },
+    {
+      "path": "acceptance/stage14c/browser_proposal_runtime.js",
+      "sha": "137bd62b4121312d0dec70a6d7ba7985574773c3",
+      "size": 6371
+    },
+    {
+      "path": "acceptance/stage14c/browser_recovery_runtime.js",
+      "sha": "0934cc742e0d778f4bc4b16a64e8da117da13216",
+      "size": 4022
+    },
+    {
+      "path": "acceptance/stage14c/browser_results_physical_payload_test.js",
+      "sha": "9aa5842eec49630483d688775aad87c931d123c5",
+      "size": 5460
+    },
+    {
+      "path": "acceptance/stage14c/browser_results_runtime.js",
+      "sha": "2e3cbd9baf7f9e9d4edbf18d32f32172faddc76e",
+      "size": 22130
+    },
+    {
+      "path": "acceptance/stage14c/browser_resume_runtime.js",
+      "sha": "759a2b398cb5540a5112213bc36a54aa4e98b896",
+      "size": 2730
+    },
+    {
+      "path": "acceptance/stage14c/browser_setup_sync_runtime.js",
+      "sha": "39440b63d16f1e767327620139189cb02d569021",
+      "size": 16677
+    },
+    {
+      "path": "acceptance/stage14c/browser_sse_liveness_runtime.js",
+      "sha": "5b3ef2d98604ccd8bd31a7ff0f1d5e55eebaf51f",
+      "size": 6041
+    },
+    {
+      "path": "acceptance/stage14c/browser_start_schedule_runtime.js",
+      "sha": "fd40ed66f37e2eadb8dc87c123076173ca997b8b",
+      "size": 2188
+    },
+    {
+      "path": "acceptance/stage14c/browser_step_b2_chromium.cjs",
+      "sha": "9ce5d866d187b887ddc08fdc562ffc56c53303bf",
+      "size": 37115
+    },
+    {
+      "path": "acceptance/stage14c/browser_step_b2_readonly_runtime.js",
+      "sha": "92fef873a72bbdb28f3444a853fb6e4f3b395587",
+      "size": 5505
+    },
+    {
+      "path": "acceptance/stage14c/browser_taster_presentation_runtime.js",
+      "sha": "fcdfe7b3a3ec9c20d611b041521f05859c8a4b3b",
+      "size": 5678
+    },
+    {
+      "path": "acceptance/stage14c/core_v21_navigation.cjs",
+      "sha": "d9a575444f1f832a109b45a3321da202177990c5",
+      "size": 7736
+    },
+    {
+      "path": "acceptance/stage14c/evaluate.py",
+      "sha": "17e789d579be9acab7e9fe9294c5ab1073b262ee",
+      "size": 1299
+    },
+    {
+      "path": "acceptance/stage14c/evaluator_integrity.py",
+      "sha": "96a9e82bac884b3e4f0e141358d04647a0e3a101",
+      "size": 1443
+    },
+    {
+      "path": "acceptance/stage14c/evidence/acceptance-cli.txt",
+      "sha": "8e01b34bafb9b4a9c20f81f71768a9dc1947db70",
+      "size": 3825
+    },
+    {
+      "path": "acceptance/stage14c/evidence/browser-integration-review.txt",
+      "sha": "37132cfd63b3aa0246ceb1b7c772e624866ecec9",
+      "size": 1036
+    },
+    {
+      "path": "acceptance/stage14c/evidence/browser-normal-poll-runtime.txt",
+      "sha": "28c4f7d86f1004a9a03f91cb7471b202c01bc33a",
+      "size": 304
+    },
+    {
+      "path": "acceptance/stage14c/evidence/browser-presentation-runtime.txt",
+      "sha": "ec4788521bb90ca86bd4edef89cf94368431bb60",
+      "size": 117
+    },
+    {
+      "path": "acceptance/stage14c/evidence/browser-proposal-runtime.txt",
+      "sha": "85924e8ce7251d4fa46d9547c3db5de285b17ee4",
+      "size": 165
+    },
+    {
+      "path": "acceptance/stage14c/evidence/browser-recovery-runtime.txt",
+      "sha": "1b416797892fcc3d0a6a3ee683075a00b4f290e7",
+      "size": 108
+    },
+    {
+      "path": "acceptance/stage14c/evidence/checkpoint-corrections.md",
+      "sha": "588e17bd4c7ed29da97349a5bbded4840e9a2857",
+      "size": 1992
+    },
+    {
+      "path": "acceptance/stage14c/evidence/cli-debug.txt",
+      "sha": "f9369b3ac5d6fb65212f37bf4d2d96acba15ce6f",
+      "size": 221
+    },
+    {
+      "path": "acceptance/stage14c/evidence/evaluator-integrity.json",
+      "sha": "c1e4f6d7ea033fbc6cad9e21e4ccffaef5f79368",
+      "size": 426
+    },
+    {
+      "path": "acceptance/stage14c/evidence/evaluator-integrity.txt",
+      "sha": "e97adf093fa193c91b9d09b2d8afd8306be9e9d4",
+      "size": 65
+    },
+    {
+      "path": "acceptance/stage14c/evidence/evaluator.txt",
+      "sha": "280968eeccfce60c8a010137709a90147c7be8ff",
+      "size": 46
+    },
+    {
+      "path": "acceptance/stage14c/evidence/final-builds.json",
+      "sha": "939e3fac37c75c141d288051057fe8a1a34b60ea",
+      "size": 853
+    },
+    {
+      "path": "acceptance/stage14c/evidence/presentation-corrections.txt",
+      "sha": "6a940dc8bc20608768f6385d1f380b9b42d282ea",
+      "size": 510
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regression-manifest.json",
+      "sha": "9470481e6a9f5c4bb4c7fc5d4acdb31c0d96859e",
+      "size": 4081
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage1-13-manifest.json",
+      "sha": "dfba76ba9a991967f5da0a69fcea6d9349cabaee",
+      "size": 4248
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage1.log",
+      "sha": "7d7a405533834ee5073918ff6b9cf90950ad6837",
+      "size": 409
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage10.log",
+      "sha": "193882db3ea83dc24688aef98494bf04fdd9ae5c",
+      "size": 198
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage11.log",
+      "sha": "c48c7761d933b70e7148db6bd1b50298e934f261",
+      "size": 391
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage12.log",
+      "sha": "c8272874a573f57c99a4e60b1929804b2ea1ce2d",
+      "size": 2567
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage13.log",
+      "sha": "427d8e7b78d3d08a9ec9d505b0a3eaddc5c637c2",
+      "size": 3154
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage14.log",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage14a-evaluator-integrity.json",
+      "sha": "83936f6db400a23f3ea1eb8850fa02da09df951c",
+      "size": 581
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage14a-serial.txt",
+      "sha": "a9933032afea06af9c5f82b44a27ec88001e21c1",
+      "size": 2228
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage14a.log",
+      "sha": "d25266b35b2131cf4003c28fece1add63fe90d85",
+      "size": 701
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage14b-evaluator-integrity.json",
+      "sha": "a9c4c2ff1d440a50ba45ea1e78c168ea2aecdb79",
+      "size": 417
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage14b-serial.txt",
+      "sha": "2df8d5b660b5878cc27675bb955676812d7980cc",
+      "size": 3334
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage2.log",
+      "sha": "be43416531f5a58cd89061f72edcc6174c72a727",
+      "size": 3388
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage3.log",
+      "sha": "fd65a224c3c78d43bcd8c67735932524ab5a74d7",
+      "size": 3550
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage4.log",
+      "sha": "fc4ebd02b0262e0c9e5147eee3a068ed23f57ece",
+      "size": 110
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage5.log",
+      "sha": "3a141fdaf7f796cadfc0ad0cd6d266e54730f03d",
+      "size": 140
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage6.log",
+      "sha": "2319456c73dc96536a5214e181bcd8497dc6b5bb",
+      "size": 160
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage7.log",
+      "sha": "99b307d76e66f6b6ac6b04e34aea82e64121a06e",
+      "size": 170
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage8.log",
+      "sha": "e3d7ec1880b0ffa32911f6813cf91c6a28848295",
+      "size": 769
+    },
+    {
+      "path": "acceptance/stage14c/evidence/regressions/stage9.log",
+      "sha": "f97d3a3f2acf80be6fed8d1e0be1875a12c44198",
+      "size": 627
+    },
+    {
+      "path": "acceptance/stage14c/evidence/resource-evidence.json",
+      "sha": "f39053666131e99c3f7de2f0345fd6886cbe767e",
+      "size": 571
+    },
+    {
+      "path": "acceptance/stage14c/evidence/serial-debug.txt",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "acceptance/stage14c/evidence/serial-sse-lifecycle.txt",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "acceptance/stage14c/evidence/serial.txt",
+      "sha": "4232920910f184ffa811332cb3536536dd3e75fc",
+      "size": 3508
+    },
+    {
+      "path": "acceptance/stage14c/evidence/structural-review.txt",
+      "sha": "858c6c58e1b582c1a7cc8b5f9db38c9fb952ef5f",
+      "size": 173
+    },
+    {
+      "path": "acceptance/stage14c/final_evidence.py",
+      "sha": "fec441272daae45bd94018be88407a847ff5904b",
+      "size": 2548
+    },
+    {
+      "path": "acceptance/stage14c/http_default_capacity.py",
+      "sha": "c9048e2681dd4f1cbb3a08326a8ce716c68b9c87",
+      "size": 5749
+    },
+    {
+      "path": "acceptance/stage14c/http_history_reconstruction.py",
+      "sha": "b9099b394a62b39154aa1c1c453f0ca5b5e2de9d",
+      "size": 5362
+    },
+    {
+      "path": "acceptance/stage14c/http_history_scenario.yaml",
+      "sha": "cd98069fc36f01070b2658241c96b3ad5cbcded9",
+      "size": 281
+    },
+    {
+      "path": "acceptance/stage14c/loop_stack_guard.py",
+      "sha": "0394893f786c2c98adcf2c509ce2cd1c7e1a1ebb",
+      "size": 3893
+    },
+    {
+      "path": "acceptance/stage14c/presentation_corrections.py",
+      "sha": "f238103d4a54a2c51acf440e08f1cc17de7787e0",
+      "size": 2081
+    },
+    {
+      "path": "acceptance/stage14c/run_core_house_wifi_contract.ps1",
+      "sha": "49075838f79994b062d8d29fa983c2c4d20c2cf4",
+      "size": 5117
+    },
+    {
+      "path": "acceptance/stage14c/run_s4_production_role_guard_test.ps1",
+      "sha": "0dd98c6be185a007b9ba3991ca77e217205b8b1b",
+      "size": 3374
+    },
+    {
+      "path": "acceptance/stage14c/run_s4_role_composition_source_test.ps1",
+      "sha": "21d3be454f8c45cf0109457d8ebdc99abf913a0a",
+      "size": 478
+    },
+    {
+      "path": "acceptance/stage14c/run_s4_role_contract_test.ps1",
+      "sha": "d7a180a2fb8d69362079bce20066dff7febf365e",
+      "size": 550
+    },
+    {
+      "path": "acceptance/stage14c/run_s4_role_manifest_test.ps1",
+      "sha": "5fbf24fb44534b277757acc1f1298cd1dad49226",
+      "size": 653
+    },
+    {
+      "path": "acceptance/stage14c/run_s4_role_profile_cmake_test.ps1",
+      "sha": "11ccea18a17967eab9503ed3fe6e0cafd05300b1",
+      "size": 443
+    },
+    {
+      "path": "acceptance/stage14c/run_s4_role_startup_test.ps1",
+      "sha": "36ff5b7edadb4599102cdd21554b064f4ad24b4b",
+      "size": 2224
+    },
+    {
+      "path": "acceptance/stage14c/run.ps1",
+      "sha": "a5d2c1e527c39d73b97e191e33deb815b348a9aa",
+      "size": 3886
+    },
+    {
+      "path": "acceptance/stage14c/s4_core_runtime_test.cpp",
+      "sha": "886ed1e0e2ddb027a086a456a2136ca059df8950",
+      "size": 4523
+    },
+    {
+      "path": "acceptance/stage14c/s4_production_role_guard_test.cpp",
+      "sha": "7641f547e4c9f92e75c8f0be9a64e7bf544cc7e5",
+      "size": 659
+    },
+    {
+      "path": "acceptance/stage14c/s4_role_composition_source_test.cpp",
+      "sha": "fbc3f26ab36c6575f98a639c213a155d20f2e760",
+      "size": 15059
+    },
+    {
+      "path": "acceptance/stage14c/s4_role_contract_test.cpp",
+      "sha": "e08cae9e0f30eb16e5a0c2290d000d66f80cbbc9",
+      "size": 1172
+    },
+    {
+      "path": "acceptance/stage14c/s4_role_forced_guard_fixture.cmake",
+      "sha": "d55bcc922a30500fc95df6520cd017223851b195",
+      "size": 276
+    },
+    {
+      "path": "acceptance/stage14c/s4_role_manifest_test.cpp",
+      "sha": "33a3d9e33263761e9e48eefaaa010ef874898327",
+      "size": 3981
+    },
+    {
+      "path": "acceptance/stage14c/s4_role_profile_cmake_test.cmake",
+      "sha": "153b904cde7e25577b71937500086f3fce8ccdd7",
+      "size": 11119
+    },
+    {
+      "path": "acceptance/stage14c/s4_role_startup_test.cpp",
+      "sha": "708606017503f12a6df7283f02883dce4d82ba2d",
+      "size": 2146
+    },
+    {
+      "path": "acceptance/stage14c/scenario.yaml",
+      "sha": "9eede5b21f24f95dfe1ba00823f10c503d6b94bf",
+      "size": 134
+    },
+    {
+      "path": "acceptance/stage14c/structural_review.py",
+      "sha": "2c5eee935b5f7a9cd64e0573eb948e983ac752ad",
+      "size": 1750
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_bootstrap_test.cpp",
+      "sha": "f20cb68819b276da8fd1c05e76581aae27ce0519",
+      "size": 11428
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_discovery_test.cpp",
+      "sha": "1d3999e3cee30ddbc36752e30c93046b479cb9ba",
+      "size": 6623
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_display_test.cpp",
+      "sha": "6c7125f465bded3ecfba4441743308767c087de8",
+      "size": 13655
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_execution_test.cpp",
+      "sha": "03c1e25ef5df39686a60cd867ae29e3c56682c7a",
+      "size": 14843
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_gate_test.cpp",
+      "sha": "dfcd68f2c0a9d37e4c1e84ca61ec265713d9127b",
+      "size": 5492
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_handshake_test.cpp",
+      "sha": "36268bf54b6538004105e930a5389b337e03ad99",
+      "size": 11153
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_health_test.cpp",
+      "sha": "ac64cedc4723a40130f264f5b9e2d7bb500e558f",
+      "size": 13343
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_lifecycle_test.cpp",
+      "sha": "56252f950f05bed0b7dd6e3e0fde192555e1d4f3",
+      "size": 12305
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_mbed_tls_test.cpp",
+      "sha": "a42c4a155e89ac5ae419f5fea3ecaebdb47df62b",
+      "size": 7641
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_pairing_test.cpp",
+      "sha": "1d02fab1fc6fadeaa4f76d6fcd13fdf15ae17455",
+      "size": 9197
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_platform_test.cpp",
+      "sha": "911b53a2f1683111241db9f45d179058aecbf6aa",
+      "size": 2912
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_socket_runtime_test.cpp",
+      "sha": "f1f7b8a4047515eea3ac069481f483ac90ef4c7c",
+      "size": 11192
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_startup_preferences_test.cpp",
+      "sha": "c4645ce02039dc1fa5cb32ad7b32eaf4a70be43f",
+      "size": 3365
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_tcp_test.cpp",
+      "sha": "670f28dbc36592acae18cd7f78332924835cf069",
+      "size": 13407
+    },
+    {
+      "path": "acceptance/stage14c/taster_link_wire_test.cpp",
+      "sha": "52e794b5c041e0a8e9dbb27cf9ad87a375d92707",
+      "size": 7999
+    },
+    {
+      "path": "acceptance/stage14c/taster_local_authority_contract.py",
+      "sha": "73b7895d8c542bb0009ed285955f12d3862aa6a1",
+      "size": 1369
+    },
+    {
+      "path": "acceptance/stage14c/taster_local_authority_test.cpp",
+      "sha": "18f390ccb0b8467bbc66be6abd4bf5c67335a89d",
+      "size": 8476
+    },
+    {
+      "path": "acceptance/stage14c/taster_presentation_preferences_contract_test.py",
+      "sha": "a378c8e138cae301d33a02f73c5950c254d0f566",
+      "size": 3028
+    },
+    {
+      "path": "acceptance/stage14c/taster_presentation_preferences_test.cpp",
+      "sha": "7ff2268e31fc2b51ee310fb8c8f8458219d5e230",
+      "size": 5979
+    },
+    {
+      "path": "acceptance/stage14c/taster_presentation_storage_transport_contract.py",
+      "sha": "e6c836405383e38806374cd161b6901291d938db",
+      "size": 1150
+    },
+    {
+      "path": "acceptance/stage15/app_identity_contract.js",
+      "sha": "e24a1f5db30db68d3ba1832ff1643672619df032",
+      "size": 1622
+    },
+    {
+      "path": "acceptance/stage15/Arduino.h",
+      "sha": "1cf59745d46f6c0749ebd2b572e737507720e566",
+      "size": 188
+    },
+    {
+      "path": "acceptance/stage15/auxiliary_display_config_store_test.cpp",
+      "sha": "0d85da4e59ef76126a2d1366099fb33e0f22dceb",
+      "size": 7143
+    },
+    {
+      "path": "acceptance/stage15/browser_authority_reconnect_test.cjs",
+      "sha": "7cd562238d359371c5ffee62b87f5056f74f928f",
+      "size": 4759
+    },
+    {
+      "path": "acceptance/stage15/browser_update_ux_contract.js",
+      "sha": "7f02056b06fa6359b2322efd8027b2fe5ef0402b",
+      "size": 10449
+    },
+    {
+      "path": "acceptance/stage15/build_identity_contract.ps1",
+      "sha": "25d40863377616cb7c6bec511861af6d85eb1b60",
+      "size": 2424
+    },
+    {
+      "path": "acceptance/stage15/combined_racing_test.cpp",
+      "sha": "e6cc1626ea6011316a46211834e02ba99657e813",
+      "size": 2455
+    },
+    {
+      "path": "acceptance/stage15/control_lease_test.cpp",
+      "sha": "df1833ecdae49b716c0805e3d00354edebd35d4a",
+      "size": 2585
+    },
+    {
+      "path": "acceptance/stage15/development_backends.h",
+      "sha": "4d4c45722358dac866b9af4b9915436f836a1ad2",
+      "size": 17621
+    },
+    {
+      "path": "acceptance/stage15/diag_status_schema_contract.py",
+      "sha": "67f9479a04904faaf250af87b08ae26a4b46405e",
+      "size": 1392
+    },
+    {
+      "path": "acceptance/stage15/diagnostic_snapshot_test.cpp",
+      "sha": "1e93fea4f5e475abfb0fa0909a229701bc7f8f00",
+      "size": 3033
+    },
+    {
+      "path": "acceptance/stage15/direct_display_test.cpp",
+      "sha": "589654aff521a176c29d9a5ad8edc771632e2453",
+      "size": 9334
+    },
+    {
+      "path": "acceptance/stage15/direct_display.md",
+      "sha": "500ded9c2745833f211d17045ad0f7a0ff8c43ab",
+      "size": 3307
+    },
+    {
+      "path": "acceptance/stage15/display_bounce_buffer_config_test.js",
+      "sha": "7d9288f4deafa4a952748566e4ead1649e670053",
+      "size": 1245
+    },
+    {
+      "path": "acceptance/stage15/drag_test.cpp",
+      "sha": "3ecee940bc447d4ad440c2d6f60411dac37ce996",
+      "size": 2928
+    },
+    {
+      "path": "acceptance/stage15/engineering_aux_test.cpp",
+      "sha": "f5d6e85728d22b11c5d8906063afc48f3333140f",
+      "size": 9296
+    },
+    {
+      "path": "acceptance/stage15/engineering_browser_journey.cjs",
+      "sha": "d2d7ccf2b162adb8d5b6f1fa9bf5af1f9e93367d",
+      "size": 7224
+    },
+    {
+      "path": "acceptance/stage15/engineering_browser_test.cpp",
+      "sha": "d47101b720c82b075a50e5a9a14bbc6fcb2d8163",
+      "size": 3653
+    },
+    {
+      "path": "acceptance/stage15/engineering_browser_view_test.js",
+      "sha": "bd9c84249a80f036d6ac0b7a42e11b1977b13005",
+      "size": 2748
+    },
+    {
+      "path": "acceptance/stage15/engineering_rig.h",
+      "sha": "2561d96e287fd6d21db18b88c279a225b77328ea",
+      "size": 2749
+    },
+    {
+      "path": "acceptance/stage15/esp_image_validity_contract.py",
+      "sha": "d2aabcf515d78b4bb8397ad9a7d41f1ba7abcd05",
+      "size": 3166
+    },
+    {
+      "path": "acceptance/stage15/mixed_history_browser.cjs",
+      "sha": "b923078442b108a39c476b627b26c80b3fba8d8e",
+      "size": 7772
+    },
+    {
+      "path": "acceptance/stage15/multiclient_http_acceptance.py",
+      "sha": "c688e928ac40f3c732a64a62c6519bd152c8cb14",
+      "size": 19864
+    },
+    {
+      "path": "acceptance/stage15/phase1_contract_test.cpp",
+      "sha": "a9d4d321bf71212f879c02eb8b5ddcfb358d9c24",
+      "size": 2576
+    },
+    {
+      "path": "acceptance/stage15/phase2_memory_test.cpp",
+      "sha": "5658298fc27edfaf347e64adb7d2550f35549c22",
+      "size": 4222
+    },
+    {
+      "path": "acceptance/stage15/phase3_backend_test.cpp",
+      "sha": "02f1b02980591bd95d3b6a32039a59de934f3c25",
+      "size": 5182
+    },
+    {
+      "path": "acceptance/stage15/phase4_controller_trace_test.cpp",
+      "sha": "6c51daf1309d4cd206f74d96581ccd7b3ff52c3e",
+      "size": 6190
+    },
+    {
+      "path": "acceptance/stage15/phase5_browser_trace_test.cpp",
+      "sha": "e4ea5694fd7d554203013a60622b2f29c747eac8",
+      "size": 3228
+    },
+    {
+      "path": "acceptance/stage15/phase6_browser_render_trace_test.cpp",
+      "sha": "b588953dc0b65656d03bc40ba664667595036d87",
+      "size": 5123
+    },
+    {
+      "path": "acceptance/stage15/phase7_retrieval_test.cpp",
+      "sha": "351a7440e43f797bed167e4f1fec29b6c8252421",
+      "size": 7232
+    },
+    {
+      "path": "acceptance/stage15/published_control_authority_test.cpp",
+      "sha": "ce50834c31f787d5b9866c66df49f04a987e4609",
+      "size": 2740
+    },
+    {
+      "path": "acceptance/stage15/resource_performance_test.cpp",
+      "sha": "54a1e338255484b8d3b20a3f229803e05ab84528",
+      "size": 13898
+    },
+    {
+      "path": "acceptance/stage15/run_control_lease.ps1",
+      "sha": "21df03edd677618df53ee101a5228bf65e2fab3a",
+      "size": 2597
+    },
+    {
+      "path": "acceptance/stage15/run_diagnostics_tool_contract.ps1",
+      "sha": "190f026061d4aa4801c55d4ec49ef31c6854ff64",
+      "size": 1122
+    },
+    {
+      "path": "acceptance/stage15/run_history_test.cpp",
+      "sha": "8a9937b0d4d0450a5cac6b6b45c9f190db0b6a54",
+      "size": 5598
+    },
+    {
+      "path": "acceptance/stage15/run_network_contract.ps1",
+      "sha": "6def97e2e8793bd656b9620f3a524240becf0885",
+      "size": 24286
+    },
+    {
+      "path": "acceptance/stage15/run_phase1.ps1",
+      "sha": "5743fc037a5977de68e38bcbf240a6ff8888654a",
+      "size": 453
+    },
+    {
+      "path": "acceptance/stage15/run_phase2.ps1",
+      "sha": "6cd66177bf440bc941b89963916f521599e3c154",
+      "size": 498
+    },
+    {
+      "path": "acceptance/stage15/run_phase3.ps1",
+      "sha": "802e7a8236857bbe263484c0681fc920dfc21c42",
+      "size": 592
+    },
+    {
+      "path": "acceptance/stage15/run_phase4.ps1",
+      "sha": "c333c3fcb4514d6cb8f2748cb49e89b743bb4b2d",
+      "size": 628
+    },
+    {
+      "path": "acceptance/stage15/run_phase5.ps1",
+      "sha": "d3e7d8aac709d18ce255789a545a3949e1ecdc78",
+      "size": 1575
+    },
+    {
+      "path": "acceptance/stage15/run_phase6.ps1",
+      "sha": "4389d7e1e3a78a9feea6999feea13b14366718cc",
+      "size": 1912
+    },
+    {
+      "path": "acceptance/stage15/run_phase7.ps1",
+      "sha": "b57c48479aede901b66842fdbdf7f02e17c7895b",
+      "size": 1427
+    },
+    {
+      "path": "acceptance/stage15/run_resource_performance.ps1",
+      "sha": "3da19348401c5539067284a2e0ea042a6943a918",
+      "size": 1703
+    },
+    {
+      "path": "acceptance/stage15/run_sse_multiclient.ps1",
+      "sha": "1877fc66a3b0d43660e96badea11b29fe656baba",
+      "size": 4148
+    },
+    {
+      "path": "acceptance/stage15/run_wp3_browser_observation.ps1",
+      "sha": "98b89709c5a8b7e94bddeb58d719ad5a8d5729de",
+      "size": 945
+    },
+    {
+      "path": "acceptance/stage15/run_wp3_browser.ps1",
+      "sha": "3c5df5df1dca04981b30f41885076c29e6e38f6c",
+      "size": 2395
+    },
+    {
+      "path": "acceptance/stage15/run_wp3_export.ps1",
+      "sha": "f88b6aace1ae4e0a0cf7cd498952bda3bdcf3197",
+      "size": 1187
+    },
+    {
+      "path": "acceptance/stage15/run_wp3_production.ps1",
+      "sha": "b0f2b8c694e4e865e854b5c09fb0b4a620147a23",
+      "size": 458
+    },
+    {
+      "path": "acceptance/stage15/run_wp3_sequence.ps1",
+      "sha": "0f7f713fb8beb495b1f2673ad8bf26e14474c274",
+      "size": 526
+    },
+    {
+      "path": "acceptance/stage15/run_wp4a_diagnostic.ps1",
+      "sha": "75198e13ccfce090a0745e162fa68ed8d5db64f6",
+      "size": 462
+    },
+    {
+      "path": "acceptance/stage15/run_wp6_update_api.ps1",
+      "sha": "d69c2b1b5dd678a4565f8b1a5ba2de10d9f53249",
+      "size": 1953
+    },
+    {
+      "path": "acceptance/stage15/run_wp6_update_platform.ps1",
+      "sha": "7b8788330af91532929dc9282217262ecda0fd7d",
+      "size": 473
+    },
+    {
+      "path": "acceptance/stage15/run_wp6_update_state_machine.ps1",
+      "sha": "129da71e45ffa965acee266e999e034a91822080",
+      "size": 478
+    },
+    {
+      "path": "acceptance/stage15/run_wp6_validation_diagnostics.ps1",
+      "sha": "9b7033f4f9ba783bb598912971a2b5f03bdbe113",
+      "size": 1647
+    },
+    {
+      "path": "acceptance/stage15/run_wp6_wokwi.ps1",
+      "sha": "3ba0839008806ed89a18b01236e017ef2e361318",
+      "size": 2026
+    },
+    {
+      "path": "acceptance/stage15/s5_remote_test.cpp",
+      "sha": "78d212195abda7a222a2d8979c87b8086838c3b1",
+      "size": 2621
+    },
+    {
+      "path": "acceptance/stage15/settled_sd_recovery_test.cpp",
+      "sha": "8eeb772ab4984bd4dfab2bbd00b32dc51e652ec5",
+      "size": 1816
+    },
+    {
+      "path": "acceptance/stage15/signed_update_envelope_contract.js",
+      "sha": "9f6f50adb27682b5979e3f2772037f3b74c8420a",
+      "size": 5084
+    },
+    {
+      "path": "acceptance/stage15/taster_graphical_presentation_test.cpp",
+      "sha": "0e26a2cbfe73526b765e908169262118635dae4f",
+      "size": 13674
+    },
+    {
+      "path": "acceptance/stage15/taster_graphical_renderer_framebuffer_test.cpp",
+      "sha": "3829a96f7c8c81f674c40d23a319914cde48fad5",
+      "size": 7212
+    },
+    {
+      "path": "acceptance/stage15/taster_graphical_renderer_test_support.h",
+      "sha": "09f354a22ccd3d9ccc3f79ad367a0f36862ceaae",
+      "size": 2319
+    },
+    {
+      "path": "acceptance/stage15/timed_stage_loop_test.cpp",
+      "sha": "5be0d4e6aeecbb39d9861abb3b03396bb9cd9106",
+      "size": 11085
+    },
+    {
+      "path": "acceptance/stage15/update_package_image_identity_contract_test.js",
+      "sha": "b404dbbf709de4e942f1a3d2b12eb054561e58a4",
+      "size": 295
+    },
+    {
+      "path": "acceptance/stage15/update_package_image_identity_contract.mjs",
+      "sha": "9a810da7d86a9a0db11ca146682410292440dabc",
+      "size": 5392
+    },
+    {
+      "path": "acceptance/stage15/wifi_scan_state_test.cpp",
+      "sha": "031346d445862b92ebfbe5c5ddbd7834b1758bd5",
+      "size": 1722
+    },
+    {
+      "path": "acceptance/stage15/wp3_browser_observation_test.cpp",
+      "sha": "117d50de0d12aba1b207fc18d4b6a52bae06ac77",
+      "size": 1043
+    },
+    {
+      "path": "acceptance/stage15/wp3_export_test.cpp",
+      "sha": "ab50a5010df1d6b23cdd7f79ba10038f5160ee10",
+      "size": 10346
+    },
+    {
+      "path": "acceptance/stage15/wp3_production_test.cpp",
+      "sha": "867873a8789bad0a6b472bf6ef8247f4cc89e5fb",
+      "size": 5116
+    },
+    {
+      "path": "acceptance/stage15/wp3_sequence_test.cpp",
+      "sha": "ba40786f20cf3821e86ca3fe7412369a1c486ffb",
+      "size": 7377
+    },
+    {
+      "path": "acceptance/stage15/wp4a_diagnostic_test.cpp",
+      "sha": "9d6d58ccf27497030a7556545c72f49b5739fdfb",
+      "size": 10804
+    },
+    {
+      "path": "acceptance/stage15/wp6_core_envelope_target_test.cpp",
+      "sha": "ec5839b17f41e671bf8a5b22f59c7ab2fbc6531d",
+      "size": 1537
+    },
+    {
+      "path": "acceptance/stage15/wp6_customer_maintenance_contract.py",
+      "sha": "f81dd9edf98343a7db8e8e0b895af0e82e11c661",
+      "size": 1614
+    },
+    {
+      "path": "acceptance/stage15/wp6_maintenance_retention_contract.py",
+      "sha": "3db4b91426bfe767351a1a509d78165c892d5ec9",
+      "size": 2856
+    },
+    {
+      "path": "acceptance/stage15/wp6_rollback_fixture_contract.ps1",
+      "sha": "4ecd1e2553e0812312c5b9cc5d31d0ad10c28460",
+      "size": 1569
+    },
+    {
+      "path": "acceptance/stage15/wp6_update_api_test.cpp",
+      "sha": "2cba5b4d6fd677bc49d89aa5918057c9a1f8e3d7",
+      "size": 7340
+    },
+    {
+      "path": "acceptance/stage15/wp6_update_platform_test.cpp",
+      "sha": "1dca7eca5ed4541c53e973e1181ad1a868633e68",
+      "size": 3428
+    },
+    {
+      "path": "acceptance/stage15/wp6_update_state_machine_test.cpp",
+      "sha": "f77f0d58d23cb1baeab95d2e4e2c9616a0227891",
+      "size": 4700
+    },
+    {
+      "path": "acceptance/stage15/wp6_validation_diagnostics_test.cpp",
+      "sha": "fd512e1b47d4b53baf41db6bad072d3f925e8d8d",
+      "size": 6272
+    },
+    {
+      "path": "acceptance/stage15/writable_store.h",
+      "sha": "835c5b2e84582cbb98c8de6bf7a4604d657835a7",
+      "size": 574
+    },
+    {
+      "path": "firmware/.gitignore",
+      "sha": "8ac3be0fc843f775f14bdde502681576de7e2ff1",
+      "size": 12
+    },
+    {
+      "path": "firmware/app_descriptor_preimage.py",
+      "sha": "b1c9ecb8c4f778f78d2d95fc76c41417947b04ee",
+      "size": 2996
+    },
+    {
+      "path": "firmware/assets/wp7_approved/header_trapezoid_surround.rgb565",
+      "sha": "2a001a932ed97d42975c021ebee54be7b2a9f47d",
+      "size": 75320
+    },
+    {
+      "path": "firmware/assets/wp7_approved/lamp_green.rgb565",
+      "sha": "e9545aa333517af6f58fa934a2df2dcedfb6a333",
+      "size": 7200
+    },
+    {
+      "path": "firmware/assets/wp7_approved/lamp_off.rgb565",
+      "sha": "ad705be5ac098aed0e6f65bff8355061c1b18cef",
+      "size": 7200
+    },
+    {
+      "path": "firmware/assets/wp7_approved/lamp_red.rgb565",
+      "sha": "a995eea9dbf1df8b69c5e90ead1e837cf45d2eea",
+      "size": 7200
+    },
+    {
+      "path": "firmware/assets/wp7_approved/lamp_yellow.rgb565",
+      "sha": "203b07b27dea1bf85635940dd7be20b6d57267ff",
+      "size": 7200
+    },
+    {
+      "path": "firmware/assets/wp7_approved/pp_header_logo.rgb565",
+      "sha": "009f4b10cc0aa00a39b1dce3a6d263c0c9dc3910",
+      "size": 15950
+    },
+    {
+      "path": "firmware/assets/wp7_welcome_static_rgb565.bin",
+      "sha": "6565b9e1a2262cb62126826580ccb2ace0bef17e",
+      "size": 768000
+    },
+    {
+      "path": "firmware/boards/esp32-8048s070.json",
+      "sha": "50b2d363206ca38eee5cc628ebb2e5b5b1829f89",
+      "size": 1008
+    },
+    {
+      "path": "firmware/browser/embed_normal.py",
+      "sha": "573d86efeab9c9083332048c6d73866720a408f9",
+      "size": 58823
+    },
+    {
+      "path": "firmware/browser/normal_browser.html",
+      "sha": "9f0c523cf43ea7f11764401374313308b22840ee",
+      "size": 129102
+    },
+    {
+      "path": "firmware/build_identity.py",
+      "sha": "c3d61971105de52d70b76aa7d18744d8a15a33b7",
+      "size": 946
+    },
+    {
+      "path": "firmware/build-taster-wokwi.ps1",
+      "sha": "39f8fb479b043c22d92101249f1357eb9455343e",
+      "size": 696
+    },
+    {
+      "path": "firmware/build.ps1",
+      "sha": "92cd46c302e56c2c814bdef435afc36d04b227af",
+      "size": 3816
+    },
+    {
+      "path": "firmware/core/CMakeLists.txt",
+      "sha": "ce40490a29c60bbf13a2d0a80598831a64290cf7",
+      "size": 3270
+    },
+    {
+      "path": "firmware/core/core_runtime_esp32.cpp",
+      "sha": "e620ab9c9a69f1af55bedf1d002ba7d3f97231a3",
+      "size": 22735
+    },
+    {
+      "path": "firmware/core/idf_component.yml",
+      "sha": "4cf568ccfbb9b9e62b04bf69a95aee614ccb4a07",
+      "size": 41
+    },
+    {
+      "path": "firmware/diagram.json",
+      "sha": "060ee7539ef4a622b2bc11f0af521990dda88514",
+      "size": 374
+    },
+    {
+      "path": "firmware/include/pp/app_elf_provenance.h",
+      "sha": "e84f461ea17be99abe7f236f7855cc620b4cd2d6",
+      "size": 474
+    },
+    {
+      "path": "firmware/include/pp/auxiliary_display_config_store.h",
+      "sha": "d883092bf60b09ae79291cfbcc6640a2b95f84cd",
+      "size": 14344
+    },
+    {
+      "path": "firmware/include/pp/board_display_esp32s3.h",
+      "sha": "301046b61a272871951f00b73a7fe1a29feb7776",
+      "size": 16809
+    },
+    {
+      "path": "firmware/include/pp/browser_interface.h",
+      "sha": "a47c06f6c0f5c9621c3cd5bee74932b47271a54c",
+      "size": 275046
+    },
+    {
+      "path": "firmware/include/pp/control_lease.h",
+      "sha": "2a7a3c14bcd736d17a01b31a3904b5d4c0adcf9a",
+      "size": 4373
+    },
+    {
+      "path": "firmware/include/pp/controller_cycle.h",
+      "sha": "921e47becef95a91e3143d907463f20408d50b9f",
+      "size": 3070
+    },
+    {
+      "path": "firmware/include/pp/controller_diagnostics.h",
+      "sha": "555f26e92b82592a86ba976cd19a841f44754b2c",
+      "size": 1913
+    },
+    {
+      "path": "firmware/include/pp/core_runtime_contract.h",
+      "sha": "051fabad8496e017923e827a7c999c107427195c",
+      "size": 2006
+    },
+    {
+      "path": "firmware/include/pp/core_runtime_wiring.h",
+      "sha": "ba1a18c0a97a15858de6e0bf57fd4db1efd6919a",
+      "size": 2214
+    },
+    {
+      "path": "firmware/include/pp/core.h",
+      "sha": "8c29469686b6e9a11dfcd537639927fe0e37c31d",
+      "size": 37087
+    },
+    {
+      "path": "firmware/include/pp/customer_maintenance_esp32.h",
+      "sha": "8c22fd5363aca43076c95016076702d7bba89a93",
+      "size": 3112
+    },
+    {
+      "path": "firmware/include/pp/development_storage_arduino.h",
+      "sha": "fa5771fb289adff700f47823042db2b57d3712a2",
+      "size": 1582
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_browser.h",
+      "sha": "8893608a3fbc937fea56bb10cf3c9a28024c9a28",
+      "size": 1625
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_contract.h",
+      "sha": "e0ed30dc22d3ade91744d83221bb6d509d79deb2",
+      "size": 9124
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_export.h",
+      "sha": "9b10fb3f1dc29b9fc388832247879853d5017922",
+      "size": 8607
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_file_publication.h",
+      "sha": "871e273f090350b96053f1407296392f1462d9ab",
+      "size": 2029
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_memory.h",
+      "sha": "1e219fec165476c2e187e457d27a41e974cb8d45",
+      "size": 10281
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_production.h",
+      "sha": "ef6cac4947688bcef777d4bd5253f93a8f50e68f",
+      "size": 13736
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_retrieval.h",
+      "sha": "e130bb58ab3f00031d751385fee9fdd412aaaf9e",
+      "size": 1865
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_roll_copy.h",
+      "sha": "d12aa11e7c3299a5c38c8dcab71611f883eeac27",
+      "size": 1090
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_sd.h",
+      "sha": "d2914cb26bee696ae64e9d90fbcf7bbd3985ac83",
+      "size": 29934
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_sequence_reservation.h",
+      "sha": "0755e81cccc97de68d33ba1fa86d86afc5885993",
+      "size": 4911
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_snapshot.h",
+      "sha": "e9845b72bbdf2b2fcd28570a02ba7d1f6651a4e6",
+      "size": 3664
+    },
+    {
+      "path": "firmware/include/pp/diagnostic_trace.h",
+      "sha": "3dab7ce284fd8f69b34ef178cad6e1ffe742ceb5",
+      "size": 14774
+    },
+    {
+      "path": "firmware/include/pp/direct_display_esp.h",
+      "sha": "f3f73b550525d0a8e4b3d3ce836933f443bdea7b",
+      "size": 1232
+    },
+    {
+      "path": "firmware/include/pp/direct_display.h",
+      "sha": "6152e77ce2f50ad5ebd8c90e2698de8753d23b1d",
+      "size": 12395
+    },
+    {
+      "path": "firmware/include/pp/drag_run.h",
+      "sha": "c63414946f8839d571264c0f80726ae77481d890",
+      "size": 1222
+    },
+    {
+      "path": "firmware/include/pp/esp32_firmware_update_adapter.h",
+      "sha": "e1e0ddf99d1131641d2977510561bfd2d08a5e1f",
+      "size": 27934
+    },
+    {
+      "path": "firmware/include/pp/external_wifi.h",
+      "sha": "a6b2a32e6663390e6cd80bb8c2b6c3bb3cca11e1",
+      "size": 17476
+    },
+    {
+      "path": "firmware/include/pp/firmware_update_api.h",
+      "sha": "568491bd152d230c54caac1a16d253cd0446f69c",
+      "size": 6428
+    },
+    {
+      "path": "firmware/include/pp/firmware_update.h",
+      "sha": "5700ef9e5cb2e6be1e27a5f09a3aae11c999cdc7",
+      "size": 9313
+    },
+    {
+      "path": "firmware/include/pp/fixture_command_queue.h",
+      "sha": "ce3b30f5e286155a34c5e3a4ccaa30414ccbb656",
+      "size": 3970
+    },
+    {
+      "path": "firmware/include/pp/history_store.h",
+      "sha": "bc693cad5735615c175759a2e1bd0dc17636499e",
+      "size": 19146
+    },
+    {
+      "path": "firmware/include/pp/local_taster_authority.h",
+      "sha": "cc13c7011932370fe9a3ed17dfbdb05d82bda406",
+      "size": 5189
+    },
+    {
+      "path": "firmware/include/pp/mug_catalog.h",
+      "sha": "f9436db801d64e8f0c1efcfb836372c587433731",
+      "size": 17936
+    },
+    {
+      "path": "firmware/include/pp/normal_browser_page.h",
+      "sha": "352f8def8306cc45c9efce2db7ad40e4b873f3dc",
+      "size": 65
+    },
+    {
+      "path": "firmware/include/pp/normal_browser_page.inc",
+      "sha": "fb8612d1d286207e7d715bf88720d662aa80739c",
+      "size": 157471
+    },
+    {
+      "path": "firmware/include/pp/noticeboard.h",
+      "sha": "184c91bc572de9975ee3d5b44a2058801d61a5aa",
+      "size": 12593
+    },
+    {
+      "path": "firmware/include/pp/persistent_storage.h",
+      "sha": "cb9e76e5edfe0355c1988c742eb3706b2c278aa5",
+      "size": 23300
+    },
+    {
+      "path": "firmware/include/pp/physical_sd_owner.h",
+      "sha": "032de0443f281d758913a88abf62412d6fa6621c",
+      "size": 5775
+    },
+    {
+      "path": "firmware/include/pp/physical_taster_authority.h",
+      "sha": "3fa485985e57d6e19abdb0d8d4b91a9a9e3f80ee",
+      "size": 559
+    },
+    {
+      "path": "firmware/include/pp/published_control_authority.h",
+      "sha": "80412dc0ae38486dcfcdfefc8076d9255d3dd937",
+      "size": 2237
+    },
+    {
+      "path": "firmware/include/pp/race_control.h",
+      "sha": "daf56be532386be2ccc5b4f7e7f4b0deb4563645",
+      "size": 52110
+    },
+    {
+      "path": "firmware/include/pp/race_engine.h",
+      "sha": "dcc380705b81b531f6cb36a198d58de872264bce",
+      "size": 44859
+    },
+    {
+      "path": "firmware/include/pp/record_store.h",
+      "sha": "7765a7c2b2eba1d6066c45c930adaf6423984a6b",
+      "size": 3275
+    },
+    {
+      "path": "firmware/include/pp/run_history_view.h",
+      "sha": "7706c9e2fb6e2e72e2883d52f286176ae7f58cb4",
+      "size": 2675
+    },
+    {
+      "path": "firmware/include/pp/run_history.h",
+      "sha": "282c476eadcaf11aaf9d2f4504bb5f9c571e16b8",
+      "size": 6115
+    },
+    {
+      "path": "firmware/include/pp/s4_core_entrypoint_boundary.h",
+      "sha": "b91f7dd3f3f5fea602a2ba516f7bf0bb48be53a1",
+      "size": 255
+    },
+    {
+      "path": "firmware/include/pp/s4_production_role_guard.h",
+      "sha": "5fa80f0410b584f401ca5bfe0a7cbc6198943ff9",
+      "size": 2898
+    },
+    {
+      "path": "firmware/include/pp/s4_role_manifest.h",
+      "sha": "df08c87b1bc1814baba482bf59c3c34cfc15a734",
+      "size": 5521
+    },
+    {
+      "path": "firmware/include/pp/s4_role_startup.h",
+      "sha": "e762e3dccf74bc1f24f1fa19b0ee13f6be3cdc99",
+      "size": 4684
+    },
+    {
+      "path": "firmware/include/pp/s4_taster_entrypoint_boundary.h",
+      "sha": "9ce4e76fdf8f7f33bdc41432863fe2fa3e841615",
+      "size": 261
+    },
+    {
+      "path": "firmware/include/pp/s5_link_check.h",
+      "sha": "67c09e9b2dea898a8212ee2730ca611728b1ad58",
+      "size": 862
+    },
+    {
+      "path": "firmware/include/pp/s5_protected_store_esp.h",
+      "sha": "a25ae8cafb629f26e5a4193d245509b66a2dfe02",
+      "size": 1596
+    },
+    {
+      "path": "firmware/include/pp/s5_remote_card.h",
+      "sha": "30479caf2ff7dd7cadaeedf93c567fc6a594c233",
+      "size": 1577
+    },
+    {
+      "path": "firmware/include/pp/sd_slot_filename.h",
+      "sha": "cc077a4cd50ecb0e03e8e5949eda185f6c824b30",
+      "size": 1854
+    },
+    {
+      "path": "firmware/include/pp/sd_store_arduino.h",
+      "sha": "9c85626c314634217da23115e8b760b9a6641048",
+      "size": 25666
+    },
+    {
+      "path": "firmware/include/pp/session_definition.h",
+      "sha": "a4943ccebb5f9083cd4d6adf3ed9dd5714505e4d",
+      "size": 13465
+    },
+    {
+      "path": "firmware/include/pp/settled_sd_recovery.h",
+      "sha": "070474033e05c795cf45c9d95c502cc0a6224a82",
+      "size": 896
+    },
+    {
+      "path": "firmware/include/pp/signed_update_envelope.h",
+      "sha": "751dac113e1cc028ffff90458632eb741e71667e",
+      "size": 10235
+    },
+    {
+      "path": "firmware/include/pp/system_time.h",
+      "sha": "e1cbb6a9195f69a69186a02e92af6f860ce75ac3",
+      "size": 216
+    },
+    {
+      "path": "firmware/include/pp/taster_browser_adapter.h",
+      "sha": "fcd0940550d9818b989a5d2a7c47452d5917168e",
+      "size": 2186
+    },
+    {
+      "path": "firmware/include/pp/taster_graphical_presentation.h",
+      "sha": "2a1b9ff85acab1f3da3a06818ce953e883b4ca6e",
+      "size": 19848
+    },
+    {
+      "path": "firmware/include/pp/taster_graphical_renderer.h",
+      "sha": "0f863ef0a5dbb43f2ad6c305d7c3997448830884",
+      "size": 18091
+    },
+    {
+      "path": "firmware/include/pp/taster_link_bootstrap.h",
+      "sha": "933d42df35f4a2e3e9cabd1f2149ab9174474815",
+      "size": 8291
+    },
+    {
+      "path": "firmware/include/pp/taster_link_core_port.h",
+      "sha": "178ac4b00c7c7821bb002d6cf8b993eb88312e22",
+      "size": 2694
+    },
+    {
+      "path": "firmware/include/pp/taster_link_crypto_primitives.h",
+      "sha": "ca458c4c1fab3df78ec07493d052f81a213c2e64",
+      "size": 1974
+    },
+    {
+      "path": "firmware/include/pp/taster_link_discovery_esp.h",
+      "sha": "8ef25104c2f24a5638c6808e597049c7d536cd5d",
+      "size": 6414
+    },
+    {
+      "path": "firmware/include/pp/taster_link_discovery.h",
+      "sha": "dd160598f33402c75fdf87f6a5ce00b1b6c29ff4",
+      "size": 9132
+    },
+    {
+      "path": "firmware/include/pp/taster_link_display_payload.h",
+      "sha": "dc98af0a5c7d1f060ae83d78caa9df4caf76c878",
+      "size": 15999
+    },
+    {
+      "path": "firmware/include/pp/taster_link_display_projection.h",
+      "sha": "a07474f7407dc6b7c6c97934001f291f079ddde7",
+      "size": 9486
+    },
+    {
+      "path": "firmware/include/pp/taster_link_esp_crypto.h",
+      "sha": "385c60998273616ea0fe454fa11081911d1df569",
+      "size": 2503
+    },
+    {
+      "path": "firmware/include/pp/taster_link_gate.h",
+      "sha": "52926003b9a835736ba81df63f1ee2fadf37cb3e",
+      "size": 6425
+    },
+    {
+      "path": "firmware/include/pp/taster_link_handshake.h",
+      "sha": "ee56b063438085e1c7b691ba9e291589127a870b",
+      "size": 8849
+    },
+    {
+      "path": "firmware/include/pp/taster_link_health.h",
+      "sha": "4f12d0d527fb8eeb34f4962bbfbf27615835a1fe",
+      "size": 11842
+    },
+    {
+      "path": "firmware/include/pp/taster_link_lifecycle.h",
+      "sha": "031cb30b3d9d1ed0ab5115f40d9476e0e1ababb6",
+      "size": 19212
+    },
+    {
+      "path": "firmware/include/pp/taster_link_mbed_tls.h",
+      "sha": "5d24283485c69776d97783f762c2b964b8372b15",
+      "size": 10076
+    },
+    {
+      "path": "firmware/include/pp/taster_link_pairing_esp_store.h",
+      "sha": "48bdea80fd92d2ce1cac5c5a61fab9808bd101b0",
+      "size": 2913
+    },
+    {
+      "path": "firmware/include/pp/taster_link_pairing.h",
+      "sha": "58bf0b25283618dd862e75abd99840d82b560313",
+      "size": 8921
+    },
+    {
+      "path": "firmware/include/pp/taster_link_platform_core_esp.h",
+      "sha": "21334aafb4d1f81d8ed388f14b0e3d218b0e1ed3",
+      "size": 4495
+    },
+    {
+      "path": "firmware/include/pp/taster_link_platform_esp.h",
+      "sha": "001f9f9590df7b75f0f49802adcc1ebdd15d38eb",
+      "size": 247
+    },
+    {
+      "path": "firmware/include/pp/taster_link_platform_taster_esp.h",
+      "sha": "52af40167be5320d8cbc4ee950dc48a26bb6fa9b",
+      "size": 3744
+    },
+    {
+      "path": "firmware/include/pp/taster_link_platform.h",
+      "sha": "c35178a3213da7bf3ecbf41703391618f2a80915",
+      "size": 2542
+    },
+    {
+      "path": "firmware/include/pp/taster_link_racing_view.h",
+      "sha": "abe4f95ddd8b7b4b9bb816e07cd5b9a1cbb0d7b3",
+      "size": 3267
+    },
+    {
+      "path": "firmware/include/pp/taster_link_role_contract.h",
+      "sha": "5fe9864b8da588ad1b0318fc6b0372092f8ddbe7",
+      "size": 1378
+    },
+    {
+      "path": "firmware/include/pp/taster_link_socket_runtime.h",
+      "sha": "66045f8c4a0f81ce176a19101681093104e635e2",
+      "size": 13580
+    },
+    {
+      "path": "firmware/include/pp/taster_link_startup_common_esp.h",
+      "sha": "08f92f5bad6572648875d9522b014cea6268f481",
+      "size": 781
+    },
+    {
+      "path": "firmware/include/pp/taster_link_startup_core_esp.h",
+      "sha": "00473407083c891da12e8bd467dda1529b5ea13c",
+      "size": 3936
+    },
+    {
+      "path": "firmware/include/pp/taster_link_startup_esp.h",
+      "sha": "d59c9b7a22abb2b61b8dd662dbf2edf23ee3f42f",
+      "size": 250
+    },
+    {
+      "path": "firmware/include/pp/taster_link_startup_taster_esp.h",
+      "sha": "f6ad5a279fabc68fc39f371fdc66d682860a1ca5",
+      "size": 4067
+    },
+    {
+      "path": "firmware/include/pp/taster_link_transport.h",
+      "sha": "bebfe92b45335edf9f704c3b408f6d67da0f7161",
+      "size": 13222
+    },
+    {
+      "path": "firmware/include/pp/taster_link_wire.h",
+      "sha": "0bfd4aa14eb3f712cbb9f06299dfb0043d74fb62",
+      "size": 11244
+    },
+    {
+      "path": "firmware/include/pp/taster_presentation_preferences.h",
+      "sha": "8e61e3b3c8c1de3aefdd719b7ac5a4b19ed4f6bf",
+      "size": 10492
+    },
+    {
+      "path": "firmware/include/pp/taster_runtime.h",
+      "sha": "0ed2fb346b729c3e7257cc4adfecb59e313e4fe5",
+      "size": 10982
+    },
+    {
+      "path": "firmware/include/pp/taster_surface.h",
+      "sha": "4330e57b81cb8d1f5b64d36f6000cc55178d8386",
+      "size": 10751
+    },
+    {
+      "path": "firmware/include/pp/timed_stage_event.h",
+      "sha": "159170bfcae60e6df53c1ac8b787142fa760fd5b",
+      "size": 5736
+    },
+    {
+      "path": "firmware/include/pp/track_configuration.h",
+      "sha": "36fec7fb09ad3c90ef91cedf6fd30f53a0344335",
+      "size": 7239
+    },
+    {
+      "path": "firmware/include/pp/ui_dirty_regions.h",
+      "sha": "a7b86d09fc455962c4a14163c453e6709aed7a28",
+      "size": 10772
+    },
+    {
+      "path": "firmware/include/pp/verification.h",
+      "sha": "eb5196e028ae4f19296e5e3ae18cd85893aee28a",
+      "size": 3681
+    },
+    {
+      "path": "firmware/include/pp/wifi_scan_state.h",
+      "sha": "c92ccefb9a4df991032cda3d268719a49416edfc",
+      "size": 2936
+    },
+    {
+      "path": "firmware/include/pp/wp7_aa_font.h",
+      "sha": "52d5601541911f9cfda195bd3f94f2fe4234672c",
+      "size": 577
+    },
+    {
+      "path": "firmware/include/pp/wp7_barlow_bold_28.h",
+      "sha": "d571a923306534dba3aa384f3930907718e693d1",
+      "size": 75788
+    },
+    {
+      "path": "firmware/include/pp/wp7_barlow_bold_40.h",
+      "sha": "7ea9987f68fe80ac47b83a2b625611562db91ea4",
+      "size": 147156
+    },
+    {
+      "path": "firmware/include/pp/wp7_barlow_semibold_24.h",
+      "sha": "1c2bc271d55e62b5afb35698f3e6a5a5c192c124",
+      "size": 57241
+    },
+    {
+      "path": "firmware/include/pp/wp7_barlow_semibold_30.h",
+      "sha": "3d693afae03f9f9410c3ff1cfbca634406aba97a",
+      "size": 85605
+    },
+    {
+      "path": "firmware/include/pp/wp7_physical_racing_ui.h",
+      "sha": "48ba048402bbfb749f29262bbb2c943531c5f232",
+      "size": 98421
+    },
+    {
+      "path": "firmware/include/pp/wp7_presentation_contract.h",
+      "sha": "6a2139c660792c8588cf14c81f8f797f97d5c04f",
+      "size": 9458
+    },
+    {
+      "path": "firmware/include/pp/wp7_ready_artwork.h",
+      "sha": "0c9f67e3265062df193ca5b9c8a892dbf4075881",
+      "size": 116887
+    },
+    {
+      "path": "firmware/include/pp/wp7_run_display.h",
+      "sha": "420d424d537a7e37d284fae7fb91a6fd0b107f3e",
+      "size": 4555
+    },
+    {
+      "path": "firmware/lib/TAMC_GT911/src/gt911_sample.h",
+      "sha": "920d57cd3a44de27607fab74d84e4357b9afe92b",
+      "size": 976
+    },
+    {
+      "path": "firmware/lib/TAMC_GT911/src/TAMC_GT911.cpp",
+      "sha": "f501b3b2da4a7749ab6d0f1d84416ac1b408935d",
+      "size": 6931
+    },
+    {
+      "path": "firmware/lib/TAMC_GT911/src/TAMC_GT911.h",
+      "sha": "8c7ff7dbbc2f200581f05ff98b85f8e70d624cb9",
+      "size": 3264
+    },
+    {
+      "path": "firmware/logs/device-monitor-261014-125038.log",
+      "sha": "b56fc76fae15ffe9b5bb9935e7de144ccb503a07",
+      "size": 259991
+    },
+    {
+      "path": "firmware/logs/device-monitor-261014-195942.log",
+      "sha": "609233432f346c45065530235926b6f63d97bf5d",
+      "size": 15485
+    },
+    {
+      "path": "firmware/logs/device-monitor-261014-201702.log",
+      "sha": "00b42f67c04ba52a75515c5d5be9f8e02c7ef284",
+      "size": 56408
+    },
+    {
+      "path": "firmware/platformio.ini",
+      "sha": "1edfa8a78fb378e064f0a50a77fa649e3e500a0a",
+      "size": 10640
+    },
+    {
+      "path": "firmware/prebuild.py",
+      "sha": "21cb715c9cf3b4e06c7b315c333546da80e36492",
+      "size": 860
+    },
+    {
+      "path": "firmware/README.md",
+      "sha": "67ab7eeb86800d3487ad057ed4179e3119ad9a32",
+      "size": 48374
+    },
+    {
+      "path": "firmware/role_boundaries/s4_core_entrypoint_boundary.cpp",
+      "sha": "18d5de2174fcc4424a5d0771ba07b237cacb97ca",
+      "size": 434
+    },
+    {
+      "path": "firmware/role_boundaries/s4_taster_entrypoint_boundary.cpp",
+      "sha": "46181872bcb3e07132559add0c496c688c019ca8",
+      "size": 442
+    },
+    {
+      "path": "firmware/s5.ini",
+      "sha": "addc460720b3cf6100706e16dcacbf62af8f56c1",
+      "size": 1003
+    },
+    {
+      "path": "firmware/src/acceptance_clock.cpp",
+      "sha": "79149958af167027bfa984847c2693794f86f83e",
+      "size": 206
+    },
+    {
+      "path": "firmware/src/main.cpp",
+      "sha": "ab529881e54980df3a18c4d01dad3f07582e8884",
+      "size": 79674
+    },
+    {
+      "path": "firmware/src/phase8_sd_probe.cpp",
+      "sha": "a6de17b8dd131f7b9e618a9c212e8f6ddce08a12",
+      "size": 9313
+    },
+    {
+      "path": "firmware/src/s5_local_boot.cpp",
+      "sha": "fb2be36ec950e1e208a01ef32f5daed36ab4417d",
+      "size": 247
+    },
+    {
+      "path": "firmware/src/s5_taster.cpp",
+      "sha": "d785c714c58a9278fb0b87a0beca6e9505790e6f",
+      "size": 11498
+    },
+    {
+      "path": "firmware/src/system_time.cpp",
+      "sha": "91d8ea33e60aaf925c75df882b689e0f83691cec",
+      "size": 136
+    },
+    {
+      "path": "firmware/src/wifi_scan_instrumentation.cpp",
+      "sha": "309af4841da899860cbd8d819f4e6339a3bb0dab",
+      "size": 1097
+    },
+    {
+      "path": "firmware/src/wp8_core_role_compile_probe.cpp",
+      "sha": "beb295e91d4c558b937c8f2cd15b120ab747cc8c",
+      "size": 1053
+    },
+    {
+      "path": "firmware/src/wp8_role_compile_probe.cpp",
+      "sha": "1b60809cf0fd6810879f3cc2a4e9cf246e8b1309",
+      "size": 1648
+    },
+    {
+      "path": "firmware/src/wp8_taster_role_compile_probe.cpp",
+      "sha": "ddace01f2a809caf2910267556ebe0caf4f865ec",
+      "size": 1117
+    },
+    {
+      "path": "firmware/taster_wokwi/diagram.json",
+      "sha": "50c9fc1dfca9d1f7ce2bb880dd51f6cf3026ac84",
+      "size": 969
+    },
+    {
+      "path": "firmware/taster_wokwi/pp-taster-display.chip.c",
+      "sha": "43e80b7c5a194d6b8a03a40ac08c30a8c8e0b257",
+      "size": 401001
+    },
+    {
+      "path": "firmware/taster_wokwi/pp-taster-display.chip.json",
+      "sha": "269758e7d5236c16bdad93eb714b658088425963",
+      "size": 149
+    },
+    {
+      "path": "firmware/taster_wokwi/README.md",
+      "sha": "392fc47e8a5841c050e7e4e6200df5b85b905768",
+      "size": 1050
+    },
+    {
+      "path": "firmware/taster_wokwi/wokwi.toml",
+      "sha": "8ba92281e41d296a96028f6a9646298df29091d3",
+      "size": 167
+    },
+    {
+      "path": "firmware/test.ps1",
+      "sha": "b4d8fff819692c8694a7909b2c66a8ff756eaaf4",
+      "size": 1319
+    },
+    {
+      "path": "firmware/tests/acceptance_probe.inc",
+      "sha": "9c6072070861449efb1b2ecfd9e327871a68d3e7",
+      "size": 4303
+    },
+    {
+      "path": "firmware/tests/assert-logs.ps1",
+      "sha": "e008dca509c593b8e556ed13245bc55cda93f783",
+      "size": 1325
+    },
+    {
+      "path": "firmware/tests/quiet.yaml",
+      "sha": "67e2187eec8565c45b7a4d2336e05290f9a6cdf9",
+      "size": 212
+    },
+    {
+      "path": "firmware/tests/serial.yaml",
+      "sha": "9d25f2db80646b5b07858f79f1b188d14b227305",
+      "size": 422
+    },
+    {
+      "path": "firmware/tests/stage10_acceptance_probe.inc",
+      "sha": "726420353dc2c8267ff305a6f2d6ec953fb6239e",
+      "size": 14813
+    },
+    {
+      "path": "firmware/tests/stage10_http_acceptance.ps1",
+      "sha": "2e30e9fac792be585b304adcd6dd90b11d94dc4a",
+      "size": 7928
+    },
+    {
+      "path": "firmware/tests/stage11_acceptance_probe.inc",
+      "sha": "f64b3343cdc89e34534c059cad458add3b5afd09",
+      "size": 13590
+    },
+    {
+      "path": "firmware/tests/stage12_acceptance_probe.inc",
+      "sha": "f8e89d6de3269e45667b7f6e3880d1f8aff5bbf5",
+      "size": 12731
+    },
+    {
+      "path": "firmware/tests/stage13_acceptance_probe.inc",
+      "sha": "02f721eae391e7391e70c68377df62be65fdc79c",
+      "size": 17119
+    },
+    {
+      "path": "firmware/tests/stage14a_acceptance_probe.inc",
+      "sha": "16a051938c1854035e2e401617289f9fdfc51e1b",
+      "size": 22327
+    },
+    {
+      "path": "firmware/tests/stage14b_acceptance_probe.inc",
+      "sha": "b7d0982799eb718e3f9dc14edb8a81f64acf97b4",
+      "size": 12542
+    },
+    {
+      "path": "firmware/tests/stage14c_acceptance_probe.inc",
+      "sha": "8b6c23d9c7966f8ed836c39622721ef017eb8f12",
+      "size": 37229
+    },
+    {
+      "path": "firmware/tests/stage14c_facilities_probe.inc",
+      "sha": "c880e3a0b8b21256592a92ba32fb0cf2fea73930",
+      "size": 35260
+    },
+    {
+      "path": "firmware/tests/stage2_acceptance_probe.inc",
+      "sha": "20fbedef426f84114b007d3bd196e19d5aff9406",
+      "size": 5197
+    },
+    {
+      "path": "firmware/tests/stage3_acceptance_probe.inc",
+      "sha": "693bbf7e3452face5bd6ff03d196e36ad7814297",
+      "size": 3457
+    },
+    {
+      "path": "firmware/tests/stage4_acceptance_probe.inc",
+      "sha": "d48f3a472e10d10a50d00bd59d24c92ee1d273ec",
+      "size": 2346
+    },
+    {
+      "path": "firmware/tests/stage5_acceptance_probe.inc",
+      "sha": "dc171e99c69f45176c9490bb39f80fdf9bc6c225",
+      "size": 2144
+    },
+    {
+      "path": "firmware/tests/stage6_acceptance_probe.inc",
+      "sha": "0087470aa4c00381a0824c43bf8a1d3f1eadee35",
+      "size": 4156
+    },
+    {
+      "path": "firmware/tests/stage6_demo_probe.inc",
+      "sha": "37a69543ada990c8bfa22fd52859fa9876e0a3aa",
+      "size": 3404
+    },
+    {
+      "path": "firmware/tests/stage7_acceptance_probe.inc",
+      "sha": "b13c93b5d3e5e65f75f65bd06259a7edb0d47229",
+      "size": 6746
+    },
+    {
+      "path": "firmware/tests/stage7_demo_probe.inc",
+      "sha": "3d69bbe89c186972231a70058c4c53258e7a46c4",
+      "size": 1960
+    },
+    {
+      "path": "firmware/tests/stage8_acceptance_probe.inc",
+      "sha": "6ca3ce5ab26a38fcae22551b8df861ecfd49973c",
+      "size": 10356
+    },
+    {
+      "path": "firmware/tests/stage9_acceptance_probe.inc",
+      "sha": "4d0eff2c6ec9bcbd267a3ca8072fe1510cc87684",
+      "size": 4935
+    },
+    {
+      "path": "firmware/tools/build_signed_update_package.mjs",
+      "sha": "dbd5b21f1c95b15a3e013124281ed6eeccb85e91",
+      "size": 3299
+    },
+    {
+      "path": "firmware/tools/get-diagnostics.ps1",
+      "sha": "87ff52ea31fa2b05ad7c9887c6af208b65e3054b",
+      "size": 5217
+    },
+    {
+      "path": "firmware/update_identity.py",
+      "sha": "61f9f3bc6bc772eece610bb1b8ea52b1e7837bd3",
+      "size": 2515
+    },
+    {
+      "path": "firmware/wokwi-dev.ps1",
+      "sha": "af2056097fd4e2ce373c2a21ee7980196f42e2f3",
+      "size": 911
+    },
+    {
+      "path": "firmware/wokwi.toml",
+      "sha": "d152a8cd98d81abd6bd32903eeafc59b849cc870",
+      "size": 116
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/cmake/pp_s4_role_profiles.cmake",
+      "sha": "f174cb6470a79a3d9c0495cd0252759e1f9f46df",
+      "size": 9828
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/CMakeLists.txt",
+      "sha": "795bc977500c0d2701cf95dcce669d2bbacab84b",
+      "size": 3699
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/components/gfx/CMakeLists.txt",
+      "sha": "aec0067b71b04641d0e009954bf6038199b007c7",
+      "size": 881
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/components/tamc/CMakeLists.txt",
+      "sha": "b377d8f0844591d1e7d07860658d27a2a19c94fd",
+      "size": 654
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/dependencies.lock",
+      "sha": "4794080bfc896b27a0ce0d03044384da485bd98d",
+      "size": 15266
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/main/CMakeLists.txt",
+      "sha": "ba9ded4e0fb67e70b9bca8dcff44eb982a992c6e",
+      "size": 5879
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/partitions_16mb.csv",
+      "sha": "dc0bc000116105cb1f4185ff82539a9b65372983",
+      "size": 315
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/README.md",
+      "sha": "6c9def31d6398c1be79df23eed8ae528513bc0b0",
+      "size": 735
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/sdkconfig",
+      "sha": "abc766965a3ca920a9bd3b7d7f25a5a58980e31b",
+      "size": 94884
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/sdkconfig.defaults",
+      "sha": "d181ad1f1df06cc5eb97139d4940490123bcb401",
+      "size": 719
+    },
+    {
+      "path": "firmware/wp7_idf_arduino_dbuf/sdkconfig.xip",
+      "sha": "f5c7727b5f6389b3c5556e6550ffd80858257baf",
+      "size": 94840
+    }
+  ],
+  "changed_from_baseline": [
+    "acceptance/stage15/browser_authority_reconnect_test.cjs",
+    "acceptance/stage15/control_lease_test.cpp",
+    "firmware/browser/normal_browser.html",
+    "firmware/include/pp/normal_browser_page.inc"
+  ]
+}

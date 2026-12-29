@@ -1,0 +1,1 @@
+Stage 14C Browser authority runtime PASS: production proposal polling, setup boundary, stale-client rejection, stale-state isolation, capabilities and generic START

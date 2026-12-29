@@ -1,0 +1,24 @@
+{
+  "generatedAt": "2026-10-07T11:58:52.920510+00:00",
+  "sourceHead": "aef20faf426208a525267c1621173add4f132100",
+  "workingTreeSourceSha256": "0c5d5862776860539a69210651040389e66885efc96be80fb6568c2729e9e485",
+  "artifacts": [
+    {
+      "environment": "stage14cacceptance",
+      "path": "firmware\\.pio\\build\\stage14cacceptance\\firmware.merged.bin",
+      "bytes": 967136,
+      "sha256": "272e8af5b268e32fb7f0b9bdbd590e39263ac4b78cbfdb1962c65ffbe718ee88"
+    },
+    {
+      "environment": "stage14cdemo",
+      "path": "firmware\\.pio\\build\\stage14cdemo\\firmware.merged.bin",
+      "bytes": 930976,
+      "sha256": "6d32af0c3b76cc20a86532605f7b9d61cdc3c5d037643d17765b8679e3dca88f"
+    }
+  ],
+  "capacity": {
+    "PP_MAX_ENTRIES": 8,
+    "authoritativeLapCount": "unbounded by detail retention",
+    "retainedDetailedLapsPerEntry": 16
+  }
+}
