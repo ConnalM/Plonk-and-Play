@@ -32,6 +32,20 @@ int main() {
   lease.disconnected(22);
   if (lease.request(44, requestId) != ControlLeaseResult::AlreadyPending) return 14;
   if (lease.request(33, requestId) != ControlLeaseResult::Accepted || !lease.isOwner(33)) return 15;
-  if (!activeRace) return 16;
+  // A pending request survives owner disconnect/reconnect. The reconnecting
+  // owner sees the prompt; a concurrent requester cannot replace it.
+  ControlLease reconnect;
+  if (!reconnect.restore(51)) return 16;
+  reconnect.connected(51);
+  if (reconnect.request(52, requestId) != ControlLeaseResult::Pending) return 17;
+  reconnect.disconnected(51);
+  if (reconnect.ownerConnected()) return 18;
+  reconnect.connected(51);
+  if (!reconnect.ownerConnected() || !reconnect.pending() || reconnect.requester() != 52) return 19;
+  if (reconnect.request(53, requestId) != ControlLeaseResult::AlreadyPending) return 20;
+  if (reconnect.respond(51, false, requestId) != ControlLeaseResult::Refused) return 21;
+  if (!reconnect.isOwner(51) || !reconnect.ownerConnected()) return 22;
+
+  if (!activeRace) return 23;
   return 0;
 }
