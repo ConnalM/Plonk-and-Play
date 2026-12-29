@@ -22,7 +22,7 @@ function extractPoll(text) {
   return text.slice(start, end);
 }
 
-async function reconnect(page, initialContext, serverContext) {
+async function reconnect(page, initialContext, serverContext, trigger = 'reconnect') {
   const requests = [];
   let renderedContext = null;
   const scope = {
@@ -54,7 +54,7 @@ async function reconnect(page, initialContext, serverContext) {
   };
   const poll = await new Function('scope',
     `with (scope) { return (async () => { ${extractPoll(page)}; return poll; })(); }`)(scope);
-  await poll('reconnect');
+  await poll(trigger);
   return { requests, context: scope.C, renderedContext };
 }
 
@@ -86,6 +86,13 @@ async function main() {
         takeoverPending: true, takeoverRequestedByThis: false });
     assert.equal(returningOwner.context.takeoverPending, true, name);
     assert.equal(returningOwner.renderedContext.takeoverPending, true, name);
+
+    const ordinaryLap = await reconnect(page,
+      { hasMaster: true, isMaster: true, ownerConnected: true,
+        takeoverPending: false, takeoverRequestedByThis: false },
+      { hasMaster: true, isMaster: false, ownerConnected: true,
+        takeoverPending: false, takeoverRequestedByThis: false }, 'sse');
+    assert.deepEqual(ordinaryLap.requests, [], name);
   }
   process.stdout.write('browser authority reconnect regression PASS (two clients, ownership transfer, pending prompt; source + production embed)\\n');
 }
