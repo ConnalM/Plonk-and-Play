@@ -222,6 +222,12 @@ class Client {
   void stop(){
     sr::closeFd(fd); session={}; current={}; seq=1; frame.used=0;
   }
+  bool hasSocket() const { return fd>=0; }
+  // The association owner supplies its own retry budget and spacing.
+  void retryNow(sr::Network n,uint64_t now) {
+    retry=0;
+    poll(n,now);
+  }
   health::View view(uint64_t now) const {
     auto v=current;
     if (!v.hasSnapshot) return v;
