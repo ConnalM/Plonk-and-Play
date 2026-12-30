@@ -59,15 +59,15 @@ uint64_t diagAt=0;
 void printLocator(const char* name,const Id& id) {
   Serial.printf("%s=%02X:%02X:%02X:%02X:%02X:%02X",name,id[0],id[1],id[2],id[3],id[4],id[5]);
 }
-void reportScanStart(int result) {
-  Serial.printf("[AUXSCAN] phase=start result=%d hidden=0 ssid=%s ",result,ssid);
+void reportScanStart(int result,uint64_t now) {
+  Serial.printf("[AUXSCAN] t_us=%llu phase=start result=%d hidden=0 ssid=%s ",(unsigned long long)now,result,ssid);
   printLocator("saved",saved);
   Serial.println();
 }
 void reportScanComplete(int rows,bool complete,uint32_t ssidMatches,uint32_t openMatches,
                         uint32_t invalidBssids,const Choices& result,bool savedMatch,
-                        const char* reason) {
-  Serial.printf("[AUXSCAN] phase=complete rows=%d complete=%u ssid_matches=%lu open_matches=%lu invalid_bssid=%lu candidates=%u saved_present=%u saved_match=%u reason=%s ",
+                        const char* reason,uint64_t now) {
+  Serial.printf("[AUXSCAN] t_us=%llu phase=complete rows=%d complete=%u ssid_matches=%lu open_matches=%lu invalid_bssid=%lu candidates=%u saved_present=%u saved_match=%u reason=%s ",(unsigned long long)now,
     rows,complete?1u:0u,(unsigned long)ssidMatches,(unsigned long)openMatches,
     (unsigned long)invalidBssids,(unsigned)result.count,saved!=Id{}?1u:0u,savedMatch?1u:0u,reason);
   printLocator("saved",saved);
@@ -79,8 +79,8 @@ void flushDiagnostics(uint64_t now) {
   const auto d=displayClient.takeDiagnostics();
   if (d.clientConnectTimeout || d.clientResponseTimeout || d.clientSendClosed || d.clientSendError || d.clientReceiveClosed ||
       d.clientReceiveError || d.clientDecodeReject || d.clientResponseReceived || d.staleRecovery)
-    Serial.printf("[AUXDIAG] connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
-      (unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
+    Serial.printf("[AUXDIAG] t_us=%llu connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
+      (unsigned long long)now,(unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
       (unsigned long)d.clientReceiveClosed,(unsigned long)d.clientReceiveError,(unsigned long)d.clientDecodeReject,
       (unsigned long)d.clientResponseReceived,(unsigned long)d.staleRecovery);
   diagAt=now+5000000;
@@ -88,6 +88,10 @@ void flushDiagnostics(uint64_t now) {
 #endif
 
 void waitForScan(uint64_t now, const char* reason, bool keepGraphicalStatus=false) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  Serial.printf("[AUXSTATE] t_us=%llu event=wait reason=%s from_stage=%u keep_frame=%u\n",
+    (unsigned long long)now,reason,static_cast<unsigned>(stage),keepGraphicalStatus?1u:0u);
+#endif
   displayClient.stop();
   auxiliarySequence.reset();
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
@@ -102,6 +106,9 @@ void waitForScan(uint64_t now, const char* reason, bool keepGraphicalStatus=fals
   }
 }
 void join(Id id,uint64_t now) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  Serial.printf("[AUXSTATE] t_us=%llu event=join ",(unsigned long long)now);printLocator("target",id);Serial.println();
+#endif
   target=id;
   graphicalRenderer.invalidate();
   panel.showRemote("P&P auxiliary","Connecting","","");
@@ -114,7 +121,7 @@ void discover(uint64_t now) {
     if (now<until) return;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
     const int scanResult=WiFi.scanNetworks(true,false);
-    reportScanStart(scanResult);
+    reportScanStart(scanResult,now);
     if (scanResult!=WIFI_SCAN_RUNNING)
 #else
     if (WiFi.scanNetworks(true,false)!=WIFI_SCAN_RUNNING)
@@ -173,7 +180,7 @@ void discover(uint64_t now) {
     (rows<0 || rows>64) ? "scan_incomplete" :
     !ssidMatches ? "ssid_not_found" : !openMatches ? "auth_rejected" :
     !choices.count ? "no_valid_bssid" : saved!=Id{} ? "saved_bssid_not_found" : "multiple_candidates";
-  reportScanComplete(rows,rows>=0 && rows<=64,ssidMatches,openMatches,invalidBssids,choices,savedMatch,reason);
+  reportScanComplete(rows,rows>=0 && rows<=64,ssidMatches,openMatches,invalidBssids,choices,savedMatch,reason,now);
 #endif
   if (validId(id)) return join(id,now);
   if (saved!=Id{}) return waitForScan(now,"Saved Core unavailable");
@@ -218,14 +225,17 @@ void service(uint64_t now) {
       saved=target;
     }
     stage=Stage::Live;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    Serial.printf("[AUXSTATE] t_us=%llu event=live ",(unsigned long long)now);printLocator("target",target);Serial.println();
+#endif
   }
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   if (now>=diagAt) {
     const auto d=displayClient.takeDiagnostics();
     if (d.clientConnectTimeout || d.clientResponseTimeout || d.clientSendClosed || d.clientSendError || d.clientReceiveClosed ||
         d.clientReceiveError || d.clientDecodeReject || d.clientResponseReceived || d.staleRecovery)
-      Serial.printf("[AUXDIAG] connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
-        (unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
+      Serial.printf("[AUXDIAG] t_us=%llu connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
+        (unsigned long long)now,(unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
         (unsigned long)d.clientReceiveClosed,(unsigned long)d.clientReceiveError,(unsigned long)d.clientDecodeReject,
         (unsigned long)d.clientResponseReceived,(unsigned long)d.staleRecovery);
     diagAt=now+5000000;

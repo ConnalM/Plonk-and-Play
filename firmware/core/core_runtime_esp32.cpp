@@ -281,8 +281,8 @@ class CoreRuntime {
       const auto d=display_.takeDiagnostics();
       if (d.incompleteRequest || d.responseTimeout || d.peerClosed || d.peerError ||
           d.protocolReject || d.sessionMismatch || d.sampleReject || d.tasterDenied || d.responseSent)
-        Serial.printf("[AUXDIAG] req_incomplete=%lu response_timeout=%lu peer_closed=%lu peer_error=%lu protocol=%lu session=%lu sample=%lu taster_denied=%lu response_sent=%lu proj=%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\n",
-          (unsigned long)d.incompleteRequest,(unsigned long)d.responseTimeout,(unsigned long)d.peerClosed,
+        Serial.printf("[AUXDIAG] t_us=%llu req_incomplete=%lu response_timeout=%lu peer_closed=%lu peer_error=%lu protocol=%lu session=%lu sample=%lu taster_denied=%lu response_sent=%lu proj=%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\n",
+          (unsigned long long)now,(unsigned long)d.incompleteRequest,(unsigned long)d.responseTimeout,(unsigned long)d.peerClosed,
           (unsigned long)d.peerError,(unsigned long)d.protocolReject,(unsigned long)d.sessionMismatch,
           (unsigned long)d.sampleReject,(unsigned long)d.tasterDenied,(unsigned long)d.responseSent,
           (unsigned long)d.projectionReject[0],(unsigned long)d.projectionReject[1],
