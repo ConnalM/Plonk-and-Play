@@ -7,6 +7,10 @@
 #if defined(PP_S5_DIRECT)
 #include "pp/direct_display_esp.h"
 #include <esp_random.h>
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+#include "pp/direct_display_capture_esp.h"
+#include <esp_wifi.h>
+#endif
 #endif
 #include <Arduino.h>
 #include <Preferences.h>
@@ -223,6 +227,7 @@ class CoreRuntime {
     displayReady_ = direct::watch(true);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
     display_.setDiagnosticClock(pp::systemTime);
+    if (displayReady_) displayCapture_.start();
 #endif
 #endif
     browser_.begin(pp::BrowserInterface::NetworkMode::AccessPointAndStation);
@@ -235,26 +240,19 @@ class CoreRuntime {
   uint64_t displayBoot_ = 0;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   uint64_t displayDiagAt_ = 0;
-  static void reportDisplayExchange(const direct::CoreFailureTrace& failure,
-                                    const direct::CoreExchangeTrace& exchange,const char* slot) {
-    if (!exchange.seq) return;
-    Serial.printf("[AUXFIRST] t_us=%llu side=core epoch=%llu link=%llu slot=%s seq=%llu "
-                  "reason=%u sending=%u errno=%d request_complete_us=%llu staged_us=%llu "
-                  "first_send_us=%llu last_send_us=%llu completed_us=%llu max_poll_gap_us=%llu "
-                  "request_bytes=%u response_bytes=%u expected_bytes=%u\n",
-      (unsigned long long)failure.atUs,(unsigned long long)failure.session.epoch,
-      (unsigned long long)failure.session.link,slot,(unsigned long long)exchange.seq,
-      static_cast<unsigned>(failure.reason),failure.sending?1u:0u,failure.socketError,
-      (unsigned long long)exchange.requestCompleteUs,(unsigned long long)exchange.responseStagedUs,
-      (unsigned long long)exchange.firstSendProgressUs,(unsigned long long)exchange.lastSendProgressUs,
-      (unsigned long long)exchange.sendCompleteUs,(unsigned long long)exchange.maxPollGapUs,
-      static_cast<unsigned>(exchange.requestBytes),static_cast<unsigned>(exchange.responseBytes),
-      static_cast<unsigned>(exchange.expectedResponseBytes));
-  }
+  direct::CoreCaptureOutput displayCapture_{display_};
+  bool displayPowerSaveSampled_=false;
 #endif
   void serviceDisplay() {
     if (!displayReady_ || !direct::sr::Budget{CONFIG_LWIP_MAX_SOCKETS,10}.permits()) return;
     auto net = direct::network(true);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    if (net.ready && !displayPowerSaveSampled_) {
+      displayPowerSaveSampled_=true;
+      wifi_ps_type_t mode{};
+      if (esp_wifi_get_ps(&mode)==ESP_OK) display_.setCapturePowerSave(static_cast<int8_t>(mode));
+    }
+#endif
     if (!displayBoot_ && net.ready) esp_fill_random(&displayBoot_,sizeof displayBoot_);
     display_.poll(net,pp::systemTime(),displayBoot_,[this](auto session, uint64_t now, auto& out) {
       pp::TasterSnapshot sample{};
@@ -295,10 +293,6 @@ class CoreRuntime {
       return ok;
     });
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-    if (const auto* failure=display_.takeFailureTrace()) {
-      reportDisplayExchange(*failure,failure->previous,"previous");
-      reportDisplayExchange(*failure,failure->current,"current");
-    }
     const auto now=pp::systemTime();
     if (now>=displayDiagAt_) {
       const auto d=display_.takeDiagnostics();

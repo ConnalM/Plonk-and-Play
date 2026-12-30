@@ -1,6 +1,9 @@
 #pragma once
 #include "taster_link_socket_runtime.h"
 #include <algorithm>
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+#include "direct_display_capture.h"
+#endif
 
 namespace pp::taster_link::direct {
 namespace sr = socket_runtime;
@@ -90,30 +93,6 @@ struct AuxDiagnostics {
 };
 
 using DiagnosticClock = uint64_t (*)();
-struct ClientTimeoutTrace {
-  Session session{};
-  uint64_t seq=0, atUs=0, requestStartUs=0, requestWrittenUs=0;
-  uint64_t lastPollGapUs=0, maxPollGapUs=0;
-  size_t requestBytes=0, responseBytes=0, expectedResponseBytes=0;
-  bool peeked=false;
-  int peekBytes=0, peekError=0;
-};
-
-struct CoreExchangeTrace {
-  uint64_t seq=0, requestCompleteUs=0, responseStagedUs=0;
-  uint64_t firstSendProgressUs=0, lastSendProgressUs=0, sendCompleteUs=0;
-  uint64_t maxPollGapUs=0;
-  size_t requestBytes=0, responseBytes=0, expectedResponseBytes=0;
-};
-enum class CoreFailure { None, NetworkChange, Deadline, Closed, SocketError, Rejected };
-struct CoreFailureTrace {
-  Session session{};
-  uint64_t atUs=0;
-  CoreFailure reason=CoreFailure::None;
-  bool sending=false;
-  int socketError=0;
-  CoreExchangeTrace current{}, previous{};
-};
 #endif
 
 class Server {
@@ -128,17 +107,65 @@ class Server {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   AuxDiagnostics diag{};
   DiagnosticClock diagnosticClock=nullptr;
-  CoreExchangeTrace exchange{}, previousExchange{};
-  CoreFailureTrace failureTrace{};
+  CoreExchangeTrace exchange{}, previousExchange{}, olderExchange{};
+  CaptureAdmission admission{};
+  CaptureQueue<CoreFailureTrace,4> establishedTraces;
+  CaptureQueue<CoreFailureTrace,2> admissionTraces;
   uint64_t lastPollUs=0;
-  bool failurePending=false;
+  unsigned establishedCount=0, idleCloseCount=0, admissionCount=0;
+  std::atomic<unsigned> establishedLimited{0}, idleCloseLimited{0}, admissionLimited{0};
+  int8_t powerSave=-1;
   uint64_t diagnosticTime(uint64_t now) const { return diagnosticClock?diagnosticClock():now; }
+
+  CoreFailureTrace* reserveCapture(bool established) {
+    auto& count=established?establishedCount:admissionCount;
+    if (count>=(established?CoreEstablishedCaptureLimit:CoreAdmissionCaptureLimit)) {
+      if (established) ++establishedLimited; else ++admissionLimited;
+      return nullptr;
+    }
+    auto* record=established?establishedTraces.reserve():admissionTraces.reserve();
+    if (record) ++count;
+    return record;
+  }
   void recordFailure(uint64_t now,CoreFailure reason,int error=0) {
-    // Sequence 2 or higher means the first reply was fully sent. Do not
-    // spend the one-shot record on a peer that fails before then.
-    if (seq<2 || failureTrace.reason!=CoreFailure::None) return;
-    failureTrace={session,diagnosticTime(now),reason,sending,error,exchange,previousExchange};
-    failurePending=true;
+    const bool established=seq>=2;
+    const bool idleClose=established && reason==CoreFailure::Closed && !sending && !exchange.requestBytes;
+    // Reserve at least six established slots from idle EOF churn.
+    if (idleClose && idleCloseCount>=CoreIdleCloseCaptureLimit) {
+      ++idleCloseLimited;
+      return;
+    }
+    auto* record=reserveCapture(established);
+    if (!record) return;
+    if (idleClose) ++idleCloseCount;
+    record->session=session;
+    record->atUs=diagnosticTime(now);
+    record->admittedUs=admission.readyUs;
+    record->reason=reason;
+    record->sending=sending;
+    record->socketError=error;
+    record->powerSave=powerSave;
+    record->current=exchange;
+    record->previous=previousExchange;
+    record->older=olderExchange;
+    record->preSession=established?CaptureAdmission{}:admission;
+    if (established) establishedTraces.publish(); else admissionTraces.publish();
+  }
+  void recordRefusal(uint64_t now,uint64_t epoch,CoreFailure reason,int error,const sockaddr_in& remote) {
+    auto* record=reserveCapture(false);
+    if (!record) return;
+    record->session={epoch,0};
+    record->atUs=diagnosticTime(now);
+    record->admittedUs=0;
+    record->reason=reason;
+    record->sending=false;
+    record->socketError=error;
+    record->powerSave=powerSave;
+    record->current={};
+    record->previous={};
+    record->older={};
+    record->preSession={0,0,record->atUs,ntohl(remote.sin_addr.s_addr),ntohs(remote.sin_port)};
+    admissionTraces.publish();
   }
 #endif
  public:
@@ -147,11 +174,12 @@ class Server {
   const AuxDiagnostics& diagnostics() const { return diag; }
   AuxDiagnostics takeDiagnostics() { const auto copy=diag; diag={}; return copy; }
   void setDiagnosticClock(DiagnosticClock clock) { diagnosticClock=clock; }
-  const CoreFailureTrace* takeFailureTrace() {
-    if (!failurePending) return nullptr;
-    failurePending=false;
-    return &failureTrace;
-  }
+  void setCapturePowerSave(int8_t type) { powerSave=type; }
+  CaptureQueue<CoreFailureTrace,4>& establishedCapture() { return establishedTraces; }
+  CaptureQueue<CoreFailureTrace,2>& admissionCapture() { return admissionTraces; }
+  unsigned establishedCaptureLimited() const { return establishedLimited.load(std::memory_order_relaxed); }
+  unsigned idleCloseCaptureLimited() const { return idleCloseLimited.load(std::memory_order_relaxed); }
+  unsigned admissionCaptureLimited() const { return admissionLimited.load(std::memory_order_relaxed); }
   void noteProjectionReject(uint8_t reason) {
     if (reason<sizeof(diag.projectionReject)/sizeof(diag.projectionReject[0])) ++diag.projectionReject[reason];
   }
@@ -192,19 +220,35 @@ class Server {
     }
     if (now>=acceptAt) {
       acceptAt=now+100000;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      sockaddr_in remote{};
+      socklen_t remoteSize=sizeof remote;
+      int fd=::accept(listener,reinterpret_cast<sockaddr*>(&remote),&remoteSize);
+#else
       int fd=::accept(listener,nullptr,nullptr);
+#endif
       if (fd>=0) {
-        if (peer>=0 || session.link==UINT64_MAX || !sr::nonblocking(fd) || !sr::noDelay(fd))
+        if (peer>=0 || session.link==UINT64_MAX || !sr::nonblocking(fd) || !sr::noDelay(fd)) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+          const bool occupied=peer>=0;
+          const int error=occupied || session.link==UINT64_MAX?0:errno;
+          recordRefusal(now,epoch,occupied?CoreFailure::Busy:CoreFailure::SetupError,error,remote);
+#endif
           sr::closeFd(fd);
-        else {
+        } else {
           peer=fd; session={epoch,session.link+1}; seq=1; sending=false;
           frame.used=0; until=now+1000000;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
           exchange={}; exchange.seq=seq;
           previousExchange={};
+          olderExchange={};
+          admission={0,diagnosticTime(now),0,ntohl(remote.sin_addr.s_addr),ntohs(remote.sin_port)};
 #endif
         }
       }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      else if (!sr::wouldBlock(errno)) recordRefusal(now,epoch,CoreFailure::AcceptError,errno,remote);
+#endif
     }
     if (peer<0) return;
     const size_t size=sending?responseSize:Header;
@@ -224,12 +268,19 @@ class Server {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
     if (sending) {
       exchange.responseBytes=frame.used;
+      if (frame.io==Frame::IoResult::WouldBlock) exchange.lastSendWaitUs=now;
       if (frame.io==Frame::IoResult::Progress) {
         exchange.lastSendProgressUs=diagnosticTime(now);
-        if (!exchange.firstSendProgressUs) exchange.firstSendProgressUs=exchange.lastSendProgressUs;
+        if (!exchange.firstSendProgressUs) {
+          exchange.firstSendCallUs=now;
+          exchange.firstSendProgressUs=exchange.lastSendProgressUs;
+        }
       }
     } else {
       exchange.requestBytes=frame.used;
+      if (frame.io==Frame::IoResult::WouldBlock) exchange.lastRequestWaitUs=now;
+      if (frame.io==Frame::IoResult::Progress && !exchange.firstRequestUs)
+        exchange.firstRequestUs=diagnosticTime(now);
     }
 #endif
     if (frame.used!=size) return;
@@ -238,6 +289,7 @@ class Server {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.responseCompleted;
       exchange.sendCompleteUs=exchange.lastSendProgressUs;
+      olderExchange=previousExchange;
       previousExchange=exchange;
       exchange={}; exchange.seq=seq+1;
 #endif
@@ -304,33 +356,43 @@ class Client {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   AuxDiagnostics diag{};
   DiagnosticClock diagnosticClock=nullptr;
-  ClientTimeoutTrace timeoutTrace{};
-  uint64_t lastPollUs=0,requestWrittenUs=0,maxPollGapUs=0;
-  bool timeoutPending=false;
+  ClientExchangeTrace exchange{}, previousExchange{};
+  CaptureAdmission admission{}, lastFailedAdmission{};
+  CaptureQueue<ClientTimeoutTrace,TasterCaptureLimit> timeoutTraces;
+  uint64_t lastPollUs=0,lastRenderAtUs=0,lastRenderUs=0;
+  unsigned timeoutCount=0;
+  std::atomic<unsigned> timeoutLimited{0};
+  int8_t apRssi=0,powerSave=-1;
   uint64_t diagnosticTime(uint64_t now) const { return diagnosticClock?diagnosticClock():now; }
   void recordTimeout(uint64_t now,uint64_t lastGap) {
-    // Only capture the first timeout after a validated snapshot. The
-    // record survives stop() and does not depend on subsequent recovery.
-    if (!current.hasSnapshot || timeoutTrace.seq) return;
-    timeoutTrace.session=session;
-    timeoutTrace.seq=seq;
-    timeoutTrace.atUs=diagnosticTime(now);
-    timeoutTrace.requestStartUs=since;
-    timeoutTrace.requestWrittenUs=requestWrittenUs;
-    timeoutTrace.lastPollGapUs=lastGap;
-    timeoutTrace.maxPollGapUs=maxPollGapUs;
-    timeoutTrace.expectedResponseBytes=responseSize;
-    timeoutTrace.requestBytes=phase==Receiving?Header:frame.used;
+    if (!current.hasSnapshot) return;
+    if (timeoutCount>=TasterCaptureLimit) { ++timeoutLimited; return; }
+    ++timeoutCount;
+    auto* record=timeoutTraces.reserve();
+    if (!record) return;
+    record->session=session;
+    record->atUs=diagnosticTime(now);
+    record->lastPollGapUs=lastGap;
+    record->lastRenderAtUs=lastRenderAtUs;
+    record->lastRenderUs=lastRenderUs;
+    record->current=exchange;
+    record->previous=previousExchange;
+    record->lastFailedAdmission=lastFailedAdmission;
+    lastFailedAdmission={};
+    record->apRssi=apRssi;
+    record->powerSave=powerSave;
+    record->peeked=false;
+    record->peekBytes=0;
+    record->peekError=0;
     if (phase==Receiving) {
-      timeoutTrace.responseBytes=frame.used;
-      timeoutTrace.peeked=true;
+      record->peeked=true;
       // Only the unused tail is touched, and the socket is closed by
       // the caller regardless of the result. Never decode an overdue reply.
-      timeoutTrace.peekBytes=static_cast<int>(::recv(fd,frame.bytes.data()+frame.used,
+      record->peekBytes=static_cast<int>(::recv(fd,frame.bytes.data()+frame.used,
           responseSize-frame.used,MSG_PEEK|MSG_DONTWAIT));
-      if (timeoutTrace.peekBytes<0) timeoutTrace.peekError=errno;
+      if (record->peekBytes<0) record->peekError=errno;
     }
-    timeoutPending=true;
+    timeoutTraces.publish();
   }
 #endif
  public:
@@ -340,13 +402,21 @@ class Client {
   AuxDiagnostics takeDiagnostics() { const auto copy=diag; diag={}; return copy; }
   void noteStaleRecovery() { ++diag.staleRecovery; }
   void setDiagnosticClock(DiagnosticClock clock) { diagnosticClock=clock; }
-  const ClientTimeoutTrace* takeTimeoutTrace() {
-    if (!timeoutPending) return nullptr;
-    timeoutPending=false;
-    return &timeoutTrace;
-  }
+  void setCapturePowerSave(int8_t type) { powerSave=type; }
+  void setCaptureRssi(int8_t rssi) { apRssi=rssi; }
+  void setCaptureRender(uint64_t at,uint64_t duration) { lastRenderAtUs=at; lastRenderUs=duration; }
+  CaptureQueue<ClientTimeoutTrace,TasterCaptureLimit>& timeoutCapture() { return timeoutTraces; }
+  unsigned timeoutCaptureLimited() const { return timeoutLimited.load(std::memory_order_relaxed); }
 #endif
   void stop(){
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    if (fd>=0 && !session.valid() && admission.stationPort) {
+      admission.endUs=diagnosticTime(lastPollUs);
+      lastFailedAdmission=admission;
+    }
+    admission={};
+    previousExchange={};
+#endif
     sr::closeFd(fd); session={}; current={}; seq=1; frame.used=0;
   }
   bool hasSocket() const { return fd>=0; }
@@ -381,7 +451,8 @@ class Client {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
     const auto lastGap=lastPollUs && now>=lastPollUs?now-lastPollUs:0;
     lastPollUs=now;
-    if (fd>=0 && (phase==Sending || phase==Receiving)) maxPollGapUs=std::max(maxPollGapUs,lastGap);
+    if (fd>=0 && (phase==Sending || phase==Receiving))
+      exchange.maxPollGapUs=std::max(exchange.maxPollGapUs,lastGap);
 #endif
     if (!n.ready || !net.same(n)) { stop(); net=n; retry=0; legacyMode=false; legacyProbeAt=0; }
     if (!n.ready) return;
@@ -395,9 +466,21 @@ class Client {
           !sr::bindInterface(fd,n) || ::bind(fd,reinterpret_cast<sockaddr*>(&src),sizeof src)) {
         stop(); return;
       }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      sockaddr_in bound{};
+      socklen_t boundSize=sizeof bound;
+      admission.startUs=diagnosticTime(now);
+      if (!::getsockname(fd,reinterpret_cast<sockaddr*>(&bound),&boundSize)) {
+        admission.stationIp=ntohl(bound.sin_addr.s_addr);
+        admission.stationPort=ntohs(bound.sin_port);
+      }
+#endif
       const int rc=::connect(fd,reinterpret_cast<sockaddr*>(&dest),sizeof dest);
       if (rc && errno!=EINPROGRESS && !sr::wouldBlock(errno)) { stop(); return; }
       phase=rc?Connecting:Ready; since=next=now;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      if (!rc) admission.readyUs=diagnosticTime(now);
+#endif
     }
     if (phase==Connecting) {
       if (now-since>=2000000) {
@@ -412,14 +495,19 @@ class Client {
       int error=0; socklen_t length=sizeof error;
       if (result<0 || ::getsockopt(fd,SOL_SOCKET,SO_ERROR,&error,&length) || error) { stop(); return; }
       phase=Ready;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      admission.readyUs=diagnosticTime(now);
+#endif
     }
     if (phase==Ready) {
       if (now<next) return;
       frame.header(seq,session,!legacyMode); since=now; phase=Sending;
       responseSize=Header+(legacyMode?wire::LegacyDisplayPayloadSize:wire::DisplayPayloadSize);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-      requestWrittenUs=0;
-      maxPollGapUs=0;
+      exchange={};
+      exchange.seq=seq;
+      exchange.startUs=since;
+      exchange.expectedResponseBytes=responseSize;
 #endif
     }
     if (now-since>=Deadline) {
@@ -437,9 +525,13 @@ class Client {
 #endif
         stop(); return;
       }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      exchange.requestBytes=frame.used;
+      if (frame.io==Frame::IoResult::WouldBlock) exchange.lastWriteWaitUs=now;
+#endif
       if (frame.used==Header) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-        requestWrittenUs=diagnosticTime(now);
+        exchange.writtenUs=diagnosticTime(now);
 #endif
         frame.used=0; phase=Receiving;
       }
@@ -453,6 +545,15 @@ class Client {
       if(frame.io==Frame::IoResult::Closed&&!legacyMode) { legacyMode=true;legacyProbeAt=now+10000000; }
       stop(); return;
     }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    exchange.responseBytes=frame.used;
+    if (frame.io==Frame::IoResult::Progress) {
+      exchange.lastReadUs=diagnosticTime(now);
+      if (!exchange.firstReadUs) exchange.firstReadUs=exchange.lastReadUs;
+    } else {
+      exchange.lastReadWaitUs=now;
+    }
+#endif
     if (frame.used!=responseSize) return;
     Session incoming{};
     wire::DisplaySnapshot s{};
@@ -474,6 +575,8 @@ class Client {
     session=incoming; received=now; rtt=now-since; next=now+80000; phase=Ready;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
     ++diag.clientResponseReceived;
+    exchange.readCompleteUs=exchange.lastReadUs;
+    previousExchange=exchange;
 #endif
   }
 };

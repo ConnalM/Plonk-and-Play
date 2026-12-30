@@ -33,7 +33,7 @@ public:
     const auto fd=::accept(listener_,nullptr,nullptr);
     assert(fd<0 && direct::sr::wouldBlock(errno));
   }
-  void request(uint64_t sequence,bool first) const {
+  void request(uint64_t sequence,bool first,uint64_t link=1) const {
     direct::Frame frame;
     while (frame.used<direct::Header) {
       assert(readable(peer));
@@ -44,7 +44,7 @@ public:
     bool extended=false;
     assert(frame.parse(sequence,session,extended) && extended);
     if (first) assert(session==Session{});
-    else assert((session==Session{71,1}));
+    else assert((session==Session{71,link}));
   }
   static direct::Frame reply(uint64_t sequence,uint64_t link,uint64_t coreTime) {
     wire::DisplaySnapshot out{};
@@ -112,22 +112,26 @@ void splitReply(bool overdue) {
   if (overdue) {
     assert(!view.hasSnapshot && !link.client.hasSocket());
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-    const auto* trace=link.client.takeTimeoutTrace();
-    assert(trace && trace->seq==2 && (trace->session==Session{71,1}));
-    assert(trace->atUs==boundary && trace->requestStartUs==NextRequest &&
-           trace->requestWrittenUs==NextRequest);
-    assert(trace->lastPollGapUs==direct::Deadline-10000 && trace->maxPollGapUs==trace->lastPollGapUs);
-    assert(trace->requestBytes==direct::Header && trace->responseBytes==7);
-    assert(trace->expectedResponseBytes==frame.bytes.size());
+    auto& queue=link.client.timeoutCapture();
+    const auto* trace=queue.front();
+    assert(trace && trace->current.seq==2 && (trace->session==Session{71,1}));
+    assert(trace->atUs==boundary && trace->current.startUs==NextRequest &&
+           trace->current.writtenUs==NextRequest);
+    assert(trace->lastPollGapUs==direct::Deadline-10000 && trace->current.maxPollGapUs==trace->lastPollGapUs);
+    assert(trace->current.requestBytes==direct::Header && trace->current.responseBytes==7);
+    assert(trace->current.expectedResponseBytes==frame.bytes.size());
+    assert(trace->current.firstReadUs==NextRequest+10000 && trace->current.readCompleteUs==0);
+    assert(trace->previous.seq==1 && trace->previous.readCompleteUs==10100);
     assert(trace->peeked && trace->peekBytes==static_cast<int>(frame.bytes.size()-7) && !trace->peekError);
-    assert(!link.client.takeTimeoutTrace());
+    queue.release();
+    assert(!queue.front());
 #endif
   } else {
     assert(view.hasSnapshot && view.snapshot.coreTimeUs==20000);
     assert(view.state==health::State::Fresh && !view.mayControl);
     assert(view.snapshot.phase==wire::Phase::None && !(view.snapshot.flags&wire::Green));
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-    assert(!link.client.takeTimeoutTrace());
+    assert(!link.client.timeoutCapture().front());
 #endif
   }
 }
@@ -144,9 +148,10 @@ void recoverOnSameAssociation() {
   direct::Recovery recovery;
   recovery.begin(link.client,link.network,staleAt);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-  const auto* trace=link.client.takeTimeoutTrace();
-  assert(trace && trace->atUs==staleAt && trace->responseBytes==0);
+  const auto* trace=link.client.timeoutCapture().front();
+  assert(trace && trace->atUs==staleAt && trace->current.responseBytes==0);
   assert(trace->peeked && trace->peekBytes<0 && direct::sr::wouldBlock(trace->peekError));
+  link.client.timeoutCapture().release();
 #endif
   const auto retryAt=staleAt+direct::Recovery::RetrySpacingUs;
   assert(recovery.poll(link.client,link.network,retryAt-1));
@@ -166,7 +171,10 @@ void recoverOnSameAssociation() {
   link.client.poll(link.network,next);
   link.client.poll(link.network,next+direct::Deadline);
   assert(link.client.diagnostics().clientResponseTimeout==2);
-  assert(!link.client.takeTimeoutTrace());
+  trace=link.client.timeoutCapture().front();
+  assert(trace && trace->current.seq==2 && trace->previous.seq==1 && trace->session.link==2);
+  link.client.timeoutCapture().release();
+  assert(!link.client.timeoutCapture().front());
 #endif
 }
 
@@ -215,7 +223,7 @@ void recoveryLimits() {
 }
 
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-void coreExchangeHistory() {
+void coreExchangeHistory(bool completedLateReply) {
   const auto ip=htonl(INADDR_LOOPBACK);
   const direct::sr::Network net{true,1,ip,ip,{}};
   direct::Server server;
@@ -242,19 +250,127 @@ void coreExchangeHistory() {
   assert(client.view(130000).hasSnapshot);
   client.poll(net,210000);
   server.poll(net,220000,71,sample);
-  client.poll(net,460000);
-  server.poll(net,470000,71,sample);
-  const auto* taster=client.takeTimeoutTrace();
-  const auto* core=server.takeFailureTrace();
-  assert(core && taster && core->session==taster->session && core->current.seq==taster->seq);
-  assert(core->reason==direct::CoreFailure::Deadline && core->sending && core->atUs==470000);
-  assert(core->current.seq==2 && core->current.requestCompleteUs==220000 &&
-         core->current.responseStagedUs==220000 && core->current.maxPollGapUs==250000);
+  server.poll(net,230000,71,sample);
+  client.poll(net,240000);
+  client.poll(net,320000);
+  server.poll(net,330000,71,sample);
+  if (completedLateReply) server.poll(net,340000,71,sample);
+  server.takeDiagnostics();
+  client.poll(net,570000);
+  server.poll(net,580000,71,sample);
+  const auto* taster=client.timeoutCapture().front();
+  const auto* core=server.establishedCapture().front();
+  assert(core && taster && core->session==taster->session);
+  if (completedLateReply) {
+    assert(core->current.seq==4);
+    assert(core->reason==direct::CoreFailure::Closed || core->reason==direct::CoreFailure::SocketError);
+    assert(core->previous.seq==taster->current.seq && core->previous.sendCompleteUs==340000);
+    assert(core->older.seq==taster->previous.seq && core->older.sendCompleteUs==230000);
+    assert(taster->peeked && taster->peekBytes==static_cast<int>(taster->current.expectedResponseBytes));
+    assert(!client.view(570000).hasSnapshot);
+    return;
+  }
+  assert(core->current.seq==taster->current.seq);
+  assert(core->reason==direct::CoreFailure::Deadline && core->sending && core->atUs==580000);
+  assert(core->current.seq==3 && core->current.firstRequestUs==330000 &&
+         core->current.requestCompleteUs==330000 && core->current.responseStagedUs==330000 &&
+         core->current.maxPollGapUs==250000);
   assert(core->current.responseBytes==0 && core->current.sendCompleteUs==0);
-  assert(core->previous.seq==1 && core->previous.firstSendProgressUs==120000 &&
-         core->previous.sendCompleteUs==120000 && core->previous.responseBytes==core->previous.expectedResponseBytes);
-  assert(server.diagnostics().responseStaged==1 && server.diagnostics().responseCompleted==0);
-  assert(!server.takeFailureTrace());
+  assert(core->previous.seq==2 && core->previous.firstSendCallUs==230000 &&
+         core->previous.firstSendProgressUs==230000 && core->previous.sendCompleteUs==230000 &&
+         core->previous.responseBytes==core->previous.expectedResponseBytes);
+  assert(taster->previous.seq==core->previous.seq && taster->previous.readCompleteUs==240000);
+  assert(core->older.seq==1 && core->older.sendCompleteUs==120000);
+  assert(server.diagnostics().responseTimeout==1 && server.diagnostics().responseCompleted==0);
+  server.establishedCapture().release();
+  assert(!server.establishedCapture().front());
+
+  // Fill the admission queue with unrelated refused sockets. It cannot
+  // drop or displace the separate, established retirement record.
+  client.retryNow(net,700000);
+  client.poll(net,700100);
+  server.poll(net,710000,71,sample);
+  server.poll(net,720000,71,sample);
+  client.poll(net,730000);
+  assert(client.view(730000).hasSnapshot);
+  const auto address=direct::sr::address(ip,direct::Port);
+  for (uint64_t now : {810000ULL,910000ULL,1010000ULL}) {
+    int extra=::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+    assert(extra>=0 && !::connect(extra,reinterpret_cast<const sockaddr*>(&address),sizeof address));
+    server.poll(net,now,71,sample);
+    direct::sr::closeFd(extra);
+  }
+  assert(server.admissionCapture().dropped()==1);
+  for (unsigned i=0;i<2;++i) {
+    const auto* refused=server.admissionCapture().front();
+    assert(refused && refused->reason==direct::CoreFailure::Busy && !refused->session.link);
+    assert(refused->preSession.stationPort!=0);
+    server.admissionCapture().release();
+  }
+  for (unsigned i=2;i<=direct::CoreAdmissionCaptureLimit;++i) {
+    int extra=::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+    assert(extra>=0 && !::connect(extra,reinterpret_cast<const sockaddr*>(&address),sizeof address));
+    server.poll(net,1110000+(i-2)*100000,71,sample);
+    direct::sr::closeFd(extra);
+    assert(bool(server.admissionCapture().front())==(i<direct::CoreAdmissionCaptureLimit));
+    if (i<direct::CoreAdmissionCaptureLimit) server.admissionCapture().release();
+  }
+  assert(server.admissionCaptureLimited()==1);
+  client.stop();
+  server.poll(net,1510100,71,sample);
+  core=server.establishedCapture().front();
+  assert(core && core->session.link==2 && core->reason==direct::CoreFailure::Closed);
+  assert(!core->preSession.stationPort && !server.establishedCapture().dropped());
+  server.establishedCapture().release();
+
+  // Once idle EOFs hit their quota, a qualifying anomalous retirement
+  // can still reach the drain.
+  for (unsigned i=1;i<=direct::CoreIdleCloseCaptureLimit+1;++i) {
+    const uint64_t start=2000000+i*200000;
+    client.retryNow(net,start);
+    client.poll(net,start+100);
+    server.poll(net,start+10000,71,sample);
+    server.poll(net,start+20000,71,sample);
+    client.poll(net,start+30000);
+    assert(client.view(start+30000).hasSnapshot);
+    client.stop();
+    const bool forceNetworkChange=i>direct::CoreIdleCloseCaptureLimit;
+    const auto retiredNetwork=forceNetworkChange?direct::sr::Network{}:net;
+    server.poll(retiredNetwork,start+40000,71,sample);
+    const auto* recorded=server.establishedCapture().front();
+    assert(bool(recorded)==(i<direct::CoreIdleCloseCaptureLimit || forceNetworkChange));
+    if (recorded) {
+      assert(recorded->reason==(forceNetworkChange?direct::CoreFailure::NetworkChange:direct::CoreFailure::Closed));
+      server.establishedCapture().release();
+    }
+  }
+  assert(server.idleCloseCaptureLimited()==1 && !server.establishedCaptureLimited());
+}
+
+void firstSixTimeouts() {
+  Link link;
+  for (unsigned n=1;n<=direct::TasterCaptureLimit+1;++n) {
+    const uint64_t start=n*1000000ULL;
+    link.client.retryNow(link.network,start);
+    link.acceptPeer();
+    link.client.poll(link.network,start+100);
+    link.request(1,true);
+    const auto frame=Link::reply(1,n,start);
+    link.sendBytes(frame,0,frame.bytes.size());
+    link.client.poll(link.network,start+10100);
+    assert(link.client.view(start+10100).hasSnapshot);
+    link.client.poll(link.network,start+90100);
+    link.request(2,false,n);
+    link.client.poll(link.network,start+90100+direct::Deadline);
+    assert(!link.client.view(start+90100+direct::Deadline).hasSnapshot);
+  }
+  auto& queue=link.client.timeoutCapture();
+  for (unsigned n=1;n<=direct::TasterCaptureLimit;++n) {
+    const auto* trace=queue.front();
+    assert(trace && trace->session.link==n && trace->current.seq==2 && trace->previous.seq==1);
+    queue.release();
+  }
+  assert(!queue.front() && !queue.dropped() && link.client.timeoutCaptureLimited()==1);
 }
 #endif
 }
@@ -265,7 +381,9 @@ int main() {
   recoverOnSameAssociation();
   recoveryLimits();
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-  coreExchangeHistory();
+  coreExchangeHistory(false);
+  coreExchangeHistory(true);
+  firstSixTimeouts();
 #endif
   std::puts("Direct AUX recovery, split deadline, association guards, retry limits and expired GO PASS");
 }

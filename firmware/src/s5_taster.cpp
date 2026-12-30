@@ -5,6 +5,9 @@
 #endif
 #include "pp/direct_display_esp.h"
 #include "pp/direct_display_recovery.h"
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+#include "pp/direct_display_capture_esp.h"
+#endif
 #include "pp/s5_remote_card.h"
 #include "pp/system_time.h"
 #include <esp_wifi.h>
@@ -59,23 +62,10 @@ bool havePreviousRemote=false;
 int pending=-1;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
 uint64_t diagAt=0;
-uint64_t lastRenderAt=0,lastRenderUs=0;
+direct::TasterCaptureOutput displayCapture(displayClient);
+bool capturePowerSaveSampled=false;
 void recordRender(uint64_t started) {
-  lastRenderAt=started;
-  lastRenderUs=pp::systemTime()-started;
-}
-void reportTimeout() {
-  const auto* t=displayClient.takeTimeoutTrace();
-  if (!t) return;
-  Serial.printf("[AUXFIRST] t_us=%llu side=taster epoch=%llu link=%llu seq=%llu start_us=%llu written_us=%llu "
-                "last_poll_gap_us=%llu max_poll_gap_us=%llu last_render_at_us=%llu last_render_us=%llu "
-                "request_bytes=%u response_bytes=%u expected_bytes=%u peeked=%u peek_bytes=%d peek_errno=%d\n",
-    (unsigned long long)t->atUs,(unsigned long long)t->session.epoch,(unsigned long long)t->session.link,
-    (unsigned long long)t->seq,(unsigned long long)t->requestStartUs,(unsigned long long)t->requestWrittenUs,
-    (unsigned long long)t->lastPollGapUs,(unsigned long long)t->maxPollGapUs,
-    (unsigned long long)lastRenderAt,(unsigned long long)lastRenderUs,
-    static_cast<unsigned>(t->requestBytes),static_cast<unsigned>(t->responseBytes),
-    static_cast<unsigned>(t->expectedResponseBytes),t->peeked?1u:0u,t->peekBytes,t->peekError);
+  displayClient.setCaptureRender(started,pp::systemTime()-started);
 }
 void printLocator(const char* name,const Id& id) {
   Serial.printf("%s=%02X:%02X:%02X:%02X:%02X:%02X",name,id[0],id[1],id[2],id[3],id[4],id[5]);
@@ -235,6 +225,14 @@ void service(uint64_t now) {
   if (!matchesAccessPoint(target,connected,!strcmp(reinterpret_cast<const char*>(ap.ssid),ssid),
                           ap.authmode==WIFI_AUTH_OPEN))
     return waitForScan(now,"Core mismatch");
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  displayClient.setCaptureRssi(ap.rssi);
+  if (!capturePowerSaveSampled) {
+    capturePowerSaveSampled=true;
+    wifi_ps_type_t mode{};
+    if (esp_wifi_get_ps(&mode)==ESP_OK) displayClient.setCapturePowerSave(static_cast<int8_t>(mode));
+  }
+#endif
   const auto net=network(false);
   if (stage==Stage::Live && !liveNetwork.same(net)) return waitForScan(now,"Core disconnected");
   if (stage==Stage::Recover) {
@@ -318,6 +316,7 @@ void setup() {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   Serial.begin(115200);
   displayClient.setDiagnosticClock(pp::systemTime);
+  displayCapture.start();
 #endif
   if (!panel.begin()) return;
   panel.showRemote("P&P auxiliary","Core unavailable","","");
@@ -341,7 +340,6 @@ void loop() {
   const auto now=pp::systemTime();
   service(now);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-  reportTimeout();
   flushDiagnostics(now);
 #endif
   delay(10);
