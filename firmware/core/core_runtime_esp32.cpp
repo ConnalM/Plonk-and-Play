@@ -221,6 +221,9 @@ class CoreRuntime {
 #endif
 #if defined(PP_S5_DIRECT)
     displayReady_ = direct::watch(true);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    display_.setDiagnosticClock(pp::systemTime);
+#endif
 #endif
     browser_.begin(pp::BrowserInterface::NetworkMode::AccessPointAndStation);
     initialized_ = true;
@@ -232,6 +235,22 @@ class CoreRuntime {
   uint64_t displayBoot_ = 0;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   uint64_t displayDiagAt_ = 0;
+  static void reportDisplayExchange(const direct::CoreFailureTrace& failure,
+                                    const direct::CoreExchangeTrace& exchange,const char* slot) {
+    if (!exchange.seq) return;
+    Serial.printf("[AUXFIRST] t_us=%llu side=core epoch=%llu link=%llu slot=%s seq=%llu "
+                  "reason=%u sending=%u errno=%d request_complete_us=%llu staged_us=%llu "
+                  "first_send_us=%llu last_send_us=%llu completed_us=%llu max_poll_gap_us=%llu "
+                  "request_bytes=%u response_bytes=%u expected_bytes=%u\n",
+      (unsigned long long)failure.atUs,(unsigned long long)failure.session.epoch,
+      (unsigned long long)failure.session.link,slot,(unsigned long long)exchange.seq,
+      static_cast<unsigned>(failure.reason),failure.sending?1u:0u,failure.socketError,
+      (unsigned long long)exchange.requestCompleteUs,(unsigned long long)exchange.responseStagedUs,
+      (unsigned long long)exchange.firstSendProgressUs,(unsigned long long)exchange.lastSendProgressUs,
+      (unsigned long long)exchange.sendCompleteUs,(unsigned long long)exchange.maxPollGapUs,
+      static_cast<unsigned>(exchange.requestBytes),static_cast<unsigned>(exchange.responseBytes),
+      static_cast<unsigned>(exchange.expectedResponseBytes));
+  }
 #endif
   void serviceDisplay() {
     if (!displayReady_ || !direct::sr::Budget{CONFIG_LWIP_MAX_SOCKETS,10}.permits()) return;
@@ -276,15 +295,23 @@ class CoreRuntime {
       return ok;
     });
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    if (const auto* failure=display_.takeFailureTrace()) {
+      reportDisplayExchange(*failure,failure->previous,"previous");
+      reportDisplayExchange(*failure,failure->current,"current");
+    }
     const auto now=pp::systemTime();
     if (now>=displayDiagAt_) {
       const auto d=display_.takeDiagnostics();
       if (d.incompleteRequest || d.responseTimeout || d.peerClosed || d.peerError ||
-          d.protocolReject || d.sessionMismatch || d.sampleReject || d.tasterDenied || d.responseSent)
-        Serial.printf("[AUXDIAG] t_us=%llu req_incomplete=%lu response_timeout=%lu peer_closed=%lu peer_error=%lu protocol=%lu session=%lu sample=%lu taster_denied=%lu response_sent=%lu proj=%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\n",
+          d.protocolReject || d.sessionMismatch || d.sampleReject || d.tasterDenied ||
+          d.responseStaged || d.responseCompleted)
+        Serial.printf("[AUXDIAG] t_us=%llu req_incomplete=%lu response_timeout=%lu peer_closed=%lu peer_error=%lu "
+          "protocol=%lu session=%lu sample=%lu taster_denied=%lu response_staged=%lu response_completed=%lu "
+          "proj=%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\n",
           (unsigned long long)now,(unsigned long)d.incompleteRequest,(unsigned long)d.responseTimeout,(unsigned long)d.peerClosed,
           (unsigned long)d.peerError,(unsigned long)d.protocolReject,(unsigned long)d.sessionMismatch,
-          (unsigned long)d.sampleReject,(unsigned long)d.tasterDenied,(unsigned long)d.responseSent,
+          (unsigned long)d.sampleReject,(unsigned long)d.tasterDenied,
+          (unsigned long)d.responseStaged,(unsigned long)d.responseCompleted,
           (unsigned long)d.projectionReject[0],(unsigned long)d.projectionReject[1],
           (unsigned long)d.projectionReject[2],(unsigned long)d.projectionReject[3],
           (unsigned long)d.projectionReject[4],(unsigned long)d.projectionReject[5],

@@ -111,10 +111,24 @@ void splitReply(bool overdue) {
   const auto view=link.client.view(boundary);
   if (overdue) {
     assert(!view.hasSnapshot && !link.client.hasSocket());
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    const auto* trace=link.client.takeTimeoutTrace();
+    assert(trace && trace->seq==2 && (trace->session==Session{71,1}));
+    assert(trace->atUs==boundary && trace->requestStartUs==NextRequest &&
+           trace->requestWrittenUs==NextRequest);
+    assert(trace->lastPollGapUs==direct::Deadline-10000 && trace->maxPollGapUs==trace->lastPollGapUs);
+    assert(trace->requestBytes==direct::Header && trace->responseBytes==7);
+    assert(trace->expectedResponseBytes==frame.bytes.size());
+    assert(trace->peeked && trace->peekBytes==static_cast<int>(frame.bytes.size()-7) && !trace->peekError);
+    assert(!link.client.takeTimeoutTrace());
+#endif
   } else {
     assert(view.hasSnapshot && view.snapshot.coreTimeUs==20000);
     assert(view.state==health::State::Fresh && !view.mayControl);
     assert(view.snapshot.phase==wire::Phase::None && !(view.snapshot.flags&wire::Green));
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    assert(!link.client.takeTimeoutTrace());
+#endif
   }
 }
 
@@ -129,6 +143,11 @@ void recoverOnSameAssociation() {
 
   direct::Recovery recovery;
   recovery.begin(link.client,link.network,staleAt);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  const auto* trace=link.client.takeTimeoutTrace();
+  assert(trace && trace->atUs==staleAt && trace->responseBytes==0);
+  assert(trace->peeked && trace->peekBytes<0 && direct::sr::wouldBlock(trace->peekError));
+#endif
   const auto retryAt=staleAt+direct::Recovery::RetrySpacingUs;
   assert(recovery.poll(link.client,link.network,retryAt-1));
   link.noPendingPeer();
@@ -142,6 +161,13 @@ void recoverOnSameAssociation() {
   const auto view=link.client.view(retryAt+10100);
   assert(view.hasSnapshot && view.state==health::State::Fresh && !view.mayControl);
   assert((view.snapshot.session==Session{71,2}));
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  const auto next=retryAt+90100;
+  link.client.poll(link.network,next);
+  link.client.poll(link.network,next+direct::Deadline);
+  assert(link.client.diagnostics().clientResponseTimeout==2);
+  assert(!link.client.takeTimeoutTrace());
+#endif
 }
 
 void recoveryLimits() {
@@ -187,6 +213,50 @@ void recoveryLimits() {
   assert(!noReply.poll(link.client,link.network,attemptAt));
   link.noPendingPeer();
 }
+
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+void coreExchangeHistory() {
+  const auto ip=htonl(INADDR_LOOPBACK);
+  const direct::sr::Network net{true,1,ip,ip,{}};
+  direct::Server server;
+  direct::Client client;
+  const auto sample=[](Session session,uint64_t time,wire::DisplaySnapshot& out) {
+    out.session=session;
+    out.coreTimeUs=time;
+    out.lifecycle=wire::DisplayLifecycle::Racing;
+    out.activeMode=out.proposalMode=wire::DisplayMode::Laps;
+    out.proposalLaps=out.activeLaps=10;
+    out.flags=wire::Simulated;
+    return true;
+  };
+  server.poll(net,1,71,sample);
+  client.poll(net,100000);
+  client.poll(net,100100);
+  server.poll(net,110000,71,sample);
+  const auto staged=server.takeDiagnostics();
+  assert(staged.responseStaged==1 && staged.responseCompleted==0);
+  server.poll(net,120000,71,sample);
+  const auto completed=server.takeDiagnostics();
+  assert(completed.responseStaged==0 && completed.responseCompleted==1);
+  client.poll(net,130000);
+  assert(client.view(130000).hasSnapshot);
+  client.poll(net,210000);
+  server.poll(net,220000,71,sample);
+  client.poll(net,460000);
+  server.poll(net,470000,71,sample);
+  const auto* taster=client.takeTimeoutTrace();
+  const auto* core=server.takeFailureTrace();
+  assert(core && taster && core->session==taster->session && core->current.seq==taster->seq);
+  assert(core->reason==direct::CoreFailure::Deadline && core->sending && core->atUs==470000);
+  assert(core->current.seq==2 && core->current.requestCompleteUs==220000 &&
+         core->current.responseStagedUs==220000 && core->current.maxPollGapUs==250000);
+  assert(core->current.responseBytes==0 && core->current.sendCompleteUs==0);
+  assert(core->previous.seq==1 && core->previous.firstSendProgressUs==120000 &&
+         core->previous.sendCompleteUs==120000 && core->previous.responseBytes==core->previous.expectedResponseBytes);
+  assert(server.diagnostics().responseStaged==1 && server.diagnostics().responseCompleted==0);
+  assert(!server.takeFailureTrace());
+}
+#endif
 }
 
 int main() {
@@ -194,5 +264,8 @@ int main() {
   splitReply(true);
   recoverOnSameAssociation();
   recoveryLimits();
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  coreExchangeHistory();
+#endif
   std::puts("Direct AUX recovery, split deadline, association guards, retry limits and expired GO PASS");
 }

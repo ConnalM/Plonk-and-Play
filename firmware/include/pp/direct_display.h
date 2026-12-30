@@ -82,10 +82,37 @@ struct Frame {
 struct AuxDiagnostics {
   uint32_t incompleteRequest=0, responseTimeout=0, peerClosed=0, peerError=0;
   uint32_t protocolReject=0, sessionMismatch=0, sampleReject=0, tasterDenied=0;
-  uint32_t responseSent=0, clientConnectTimeout=0, clientResponseTimeout=0, clientSendClosed=0;
+  uint32_t responseStaged=0, responseCompleted=0;
+  uint32_t clientConnectTimeout=0, clientResponseTimeout=0, clientSendClosed=0;
   uint32_t clientSendError=0, clientReceiveClosed=0, clientReceiveError=0;
   uint32_t clientDecodeReject=0, clientResponseReceived=0, staleRecovery=0;
   uint32_t projectionReject[8]{};
+};
+
+using DiagnosticClock = uint64_t (*)();
+struct ClientTimeoutTrace {
+  Session session{};
+  uint64_t seq=0, atUs=0, requestStartUs=0, requestWrittenUs=0;
+  uint64_t lastPollGapUs=0, maxPollGapUs=0;
+  size_t requestBytes=0, responseBytes=0, expectedResponseBytes=0;
+  bool peeked=false;
+  int peekBytes=0, peekError=0;
+};
+
+struct CoreExchangeTrace {
+  uint64_t seq=0, requestCompleteUs=0, responseStagedUs=0;
+  uint64_t firstSendProgressUs=0, lastSendProgressUs=0, sendCompleteUs=0;
+  uint64_t maxPollGapUs=0;
+  size_t requestBytes=0, responseBytes=0, expectedResponseBytes=0;
+};
+enum class CoreFailure { None, NetworkChange, Deadline, Closed, SocketError, Rejected };
+struct CoreFailureTrace {
+  Session session{};
+  uint64_t atUs=0;
+  CoreFailure reason=CoreFailure::None;
+  bool sending=false;
+  int socketError=0;
+  CoreExchangeTrace current{}, previous{};
 };
 #endif
 
@@ -100,12 +127,31 @@ class Server {
   Frame frame{};
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   AuxDiagnostics diag{};
+  DiagnosticClock diagnosticClock=nullptr;
+  CoreExchangeTrace exchange{}, previousExchange{};
+  CoreFailureTrace failureTrace{};
+  uint64_t lastPollUs=0;
+  bool failurePending=false;
+  uint64_t diagnosticTime(uint64_t now) const { return diagnosticClock?diagnosticClock():now; }
+  void recordFailure(uint64_t now,CoreFailure reason,int error=0) {
+    // Sequence 2 or higher means the first reply was fully sent. Do not
+    // spend the one-shot record on a peer that fails before then.
+    if (seq<2 || failureTrace.reason!=CoreFailure::None) return;
+    failureTrace={session,diagnosticTime(now),reason,sending,error,exchange,previousExchange};
+    failurePending=true;
+  }
 #endif
  public:
   ~Server(){ stop(); }
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   const AuxDiagnostics& diagnostics() const { return diag; }
   AuxDiagnostics takeDiagnostics() { const auto copy=diag; diag={}; return copy; }
+  void setDiagnosticClock(DiagnosticClock clock) { diagnosticClock=clock; }
+  const CoreFailureTrace* takeFailureTrace() {
+    if (!failurePending) return nullptr;
+    failurePending=false;
+    return &failureTrace;
+  }
   void noteProjectionReject(uint8_t reason) {
     if (reason<sizeof(diag.projectionReject)/sizeof(diag.projectionReject[0])) ++diag.projectionReject[reason];
   }
@@ -113,7 +159,16 @@ class Server {
   void stop(){ sr::closeFd(peer); sr::closeFd(listener); }
   template<class Sample>
   void poll(sr::Network n, uint64_t now, uint64_t epoch, Sample sample) {
-    if (!n.ready || !epoch || !net.same(n)) { stop(); net=n; retry=0; }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    if (peer>=0 && now>=lastPollUs) exchange.maxPollGapUs=std::max(exchange.maxPollGapUs,now-lastPollUs);
+    lastPollUs=now;
+#endif
+    if (!n.ready || !epoch || !net.same(n)) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      if (peer>=0) recordFailure(now,CoreFailure::NetworkChange);
+#endif
+      stop(); net=n; retry=0;
+    }
     if (!n.ready || !epoch) return;
     if (listener<0) {
       if (now<retry) return;
@@ -131,6 +186,7 @@ class Server {
     if (peer>=0 && now>=until) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       if (sending) ++diag.responseTimeout; else ++diag.incompleteRequest;
+      recordFailure(now,CoreFailure::Deadline);
 #endif
       sr::closeFd(peer);
     }
@@ -143,6 +199,10 @@ class Server {
         else {
           peer=fd; session={epoch,session.link+1}; seq=1; sending=false;
           frame.used=0; until=now+1000000;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+          exchange={}; exchange.seq=seq;
+          previousExchange={};
+#endif
         }
       }
     }
@@ -150,35 +210,64 @@ class Server {
     const size_t size=sending?responseSize:Header;
     if (!frame.step(peer,sending,size)) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-      if (frame.io==Frame::IoResult::Closed) ++diag.peerClosed;
-      else if (frame.io==Frame::IoResult::Error) ++diag.peerError;
+      if (frame.io==Frame::IoResult::Closed) {
+        ++diag.peerClosed;
+        recordFailure(now,CoreFailure::Closed);
+      } else if (frame.io==Frame::IoResult::Error) {
+        const int error=errno;
+        ++diag.peerError;
+        recordFailure(now,CoreFailure::SocketError,error);
+      }
 #endif
       sr::closeFd(peer); return;
     }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    if (sending) {
+      exchange.responseBytes=frame.used;
+      if (frame.io==Frame::IoResult::Progress) {
+        exchange.lastSendProgressUs=diagnosticTime(now);
+        if (!exchange.firstSendProgressUs) exchange.firstSendProgressUs=exchange.lastSendProgressUs;
+      }
+    } else {
+      exchange.requestBytes=frame.used;
+    }
+#endif
     if (frame.used!=size) return;
     frame.used=0;
     if (sending) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      ++diag.responseCompleted;
+      exchange.sendCompleteUs=exchange.lastSendProgressUs;
+      previousExchange=exchange;
+      exchange={}; exchange.seq=seq+1;
+#endif
       sending=false; until=now+1000000;
       if (!++seq) sr::closeFd(peer);
       return;
     }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    exchange.requestCompleteUs=diagnosticTime(now);
+#endif
     Session req{};
     wire::DisplaySnapshot snapshot{};
     if (!frame.parse(seq,req,peerExtended)) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.protocolReject;
+      recordFailure(now,CoreFailure::Rejected);
 #endif
       sr::closeFd(peer); return;
     }
     if (!(req==(seq==1?Session{}:session))) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.sessionMismatch;
+      recordFailure(now,CoreFailure::Rejected);
 #endif
       sr::closeFd(peer); return;
     }
     if (!sample(session,now,snapshot)) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.sampleReject;
+      recordFailure(now,CoreFailure::Rejected);
 #endif
       sr::closeFd(peer); return;
     }
@@ -188,12 +277,15 @@ class Server {
                        wire::encodeDisplayLegacy(snapshot,frame.bytes.data()+Header,wire::LegacyDisplayPayloadSize))) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       if (snapshot.tasterAllowed) ++diag.tasterDenied; else ++diag.protocolReject;
+      recordFailure(now,CoreFailure::Rejected);
 #endif
       sr::closeFd(peer); return;
     }
     frame.header(seq,session,peerExtended); sending=true; until=now+Deadline;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-    ++diag.responseSent;
+    ++diag.responseStaged;
+    exchange.responseStagedUs=diagnosticTime(now);
+    exchange.expectedResponseBytes=responseSize;
 #endif
   }
 };
@@ -211,6 +303,35 @@ class Client {
   health::View current{};
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   AuxDiagnostics diag{};
+  DiagnosticClock diagnosticClock=nullptr;
+  ClientTimeoutTrace timeoutTrace{};
+  uint64_t lastPollUs=0,requestWrittenUs=0,maxPollGapUs=0;
+  bool timeoutPending=false;
+  uint64_t diagnosticTime(uint64_t now) const { return diagnosticClock?diagnosticClock():now; }
+  void recordTimeout(uint64_t now,uint64_t lastGap) {
+    // Only capture the first timeout after a validated snapshot. The
+    // record survives stop() and does not depend on subsequent recovery.
+    if (!current.hasSnapshot || timeoutTrace.seq) return;
+    timeoutTrace.session=session;
+    timeoutTrace.seq=seq;
+    timeoutTrace.atUs=diagnosticTime(now);
+    timeoutTrace.requestStartUs=since;
+    timeoutTrace.requestWrittenUs=requestWrittenUs;
+    timeoutTrace.lastPollGapUs=lastGap;
+    timeoutTrace.maxPollGapUs=maxPollGapUs;
+    timeoutTrace.expectedResponseBytes=responseSize;
+    timeoutTrace.requestBytes=phase==Receiving?Header:frame.used;
+    if (phase==Receiving) {
+      timeoutTrace.responseBytes=frame.used;
+      timeoutTrace.peeked=true;
+      // Only the unused tail is touched, and the socket is closed by
+      // the caller regardless of the result. Never decode an overdue reply.
+      timeoutTrace.peekBytes=static_cast<int>(::recv(fd,frame.bytes.data()+frame.used,
+          responseSize-frame.used,MSG_PEEK|MSG_DONTWAIT));
+      if (timeoutTrace.peekBytes<0) timeoutTrace.peekError=errno;
+    }
+    timeoutPending=true;
+  }
 #endif
  public:
   ~Client(){ stop(); }
@@ -218,6 +339,12 @@ class Client {
   const AuxDiagnostics& diagnostics() const { return diag; }
   AuxDiagnostics takeDiagnostics() { const auto copy=diag; diag={}; return copy; }
   void noteStaleRecovery() { ++diag.staleRecovery; }
+  void setDiagnosticClock(DiagnosticClock clock) { diagnosticClock=clock; }
+  const ClientTimeoutTrace* takeTimeoutTrace() {
+    if (!timeoutPending) return nullptr;
+    timeoutPending=false;
+    return &timeoutTrace;
+  }
 #endif
   void stop(){
     sr::closeFd(fd); session={}; current={}; seq=1; frame.used=0;
@@ -251,6 +378,11 @@ class Client {
     return v;
   }
   void poll(sr::Network n,uint64_t now) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    const auto lastGap=lastPollUs && now>=lastPollUs?now-lastPollUs:0;
+    lastPollUs=now;
+    if (fd>=0 && (phase==Sending || phase==Receiving)) maxPollGapUs=std::max(maxPollGapUs,lastGap);
+#endif
     if (!n.ready || !net.same(n)) { stop(); net=n; retry=0; legacyMode=false; legacyProbeAt=0; }
     if (!n.ready) return;
     if (fd<0) {
@@ -285,10 +417,15 @@ class Client {
       if (now<next) return;
       frame.header(seq,session,!legacyMode); since=now; phase=Sending;
       responseSize=Header+(legacyMode?wire::LegacyDisplayPayloadSize:wire::DisplayPayloadSize);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      requestWrittenUs=0;
+      maxPollGapUs=0;
+#endif
     }
     if (now-since>=Deadline) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.clientResponseTimeout;
+      recordTimeout(now,lastGap);
 #endif
       stop(); return;
     }
@@ -300,7 +437,12 @@ class Client {
 #endif
         stop(); return;
       }
-      if (frame.used==Header) { frame.used=0; phase=Receiving; }
+      if (frame.used==Header) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+        requestWrittenUs=diagnosticTime(now);
+#endif
+        frame.used=0; phase=Receiving;
+      }
       return;
     }
     if (!frame.step(fd,false,responseSize)) {

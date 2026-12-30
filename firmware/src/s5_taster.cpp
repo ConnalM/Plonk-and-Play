@@ -59,6 +59,24 @@ bool havePreviousRemote=false;
 int pending=-1;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
 uint64_t diagAt=0;
+uint64_t lastRenderAt=0,lastRenderUs=0;
+void recordRender(uint64_t started) {
+  lastRenderAt=started;
+  lastRenderUs=pp::systemTime()-started;
+}
+void reportTimeout() {
+  const auto* t=displayClient.takeTimeoutTrace();
+  if (!t) return;
+  Serial.printf("[AUXFIRST] t_us=%llu side=taster epoch=%llu link=%llu seq=%llu start_us=%llu written_us=%llu "
+                "last_poll_gap_us=%llu max_poll_gap_us=%llu last_render_at_us=%llu last_render_us=%llu "
+                "request_bytes=%u response_bytes=%u expected_bytes=%u peeked=%u peek_bytes=%d peek_errno=%d\n",
+    (unsigned long long)t->atUs,(unsigned long long)t->session.epoch,(unsigned long long)t->session.link,
+    (unsigned long long)t->seq,(unsigned long long)t->requestStartUs,(unsigned long long)t->requestWrittenUs,
+    (unsigned long long)t->lastPollGapUs,(unsigned long long)t->maxPollGapUs,
+    (unsigned long long)lastRenderAt,(unsigned long long)lastRenderUs,
+    static_cast<unsigned>(t->requestBytes),static_cast<unsigned>(t->responseBytes),
+    static_cast<unsigned>(t->expectedResponseBytes),t->peeked?1u:0u,t->peekBytes,t->peekError);
+}
 void printLocator(const char* name,const Id& id) {
   Serial.printf("%s=%02X:%02X:%02X:%02X:%02X:%02X",name,id[0],id[1],id[2],id[3],id[4],id[5]);
 }
@@ -274,13 +292,24 @@ void service(uint64_t now) {
     if (!havePreviousRemote || strcmp(card.title,previousRemote.title) ||
         strcmp(card.status,previousRemote.status) || strcmp(card.time,previousRemote.time) ||
         strcmp(card.detail,previousRemote.detail)) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      const auto renderAt=pp::systemTime();
+#endif
       panel.showRemote(card.title,card.status,card.time,card.detail);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      recordRender(renderAt);
+#endif
       previousRemote=card;
       havePreviousRemote=true;
     }
   } else {
     havePreviousRemote=false;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    const auto renderAt=pp::systemTime();
+    if (graphicalRenderer.draw(frame)) recordRender(renderAt);
+#else
     graphicalRenderer.draw(frame);
+#endif
   }
 }
 }
@@ -288,6 +317,7 @@ void service(uint64_t now) {
 void setup() {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   Serial.begin(115200);
+  displayClient.setDiagnosticClock(pp::systemTime);
 #endif
   if (!panel.begin()) return;
   panel.showRemote("P&P auxiliary","Core unavailable","","");
@@ -311,6 +341,7 @@ void loop() {
   const auto now=pp::systemTime();
   service(now);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  reportTimeout();
   flushDiagnostics(now);
 #endif
   delay(10);
