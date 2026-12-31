@@ -4,6 +4,7 @@
 #error "S5 display requires the guarded Taster role and schema 2"
 #endif
 #include "pp/direct_display_esp.h"
+#include "pp/direct_display_recovery.h"
 #include "pp/s5_remote_card.h"
 #include "pp/system_time.h"
 #include <esp_wifi.h>
@@ -43,9 +44,11 @@ bool locator(Id& id, bool save) {
   return true;
 }
 direct::Client displayClient;
+direct::Recovery displayRecovery;
+direct::sr::Network liveNetwork{};
 Choices choices;
 Id saved{}, target{};
-enum class Stage { Halt, Wait, Scan, Select, Join, Live };
+enum class Stage { Halt, Wait, Scan, Select, Join, Live, Recover };
 Stage stage=Stage::Halt;
 uint64_t until=0;
 bool touchReady=false;
@@ -59,15 +62,15 @@ uint64_t diagAt=0;
 void printLocator(const char* name,const Id& id) {
   Serial.printf("%s=%02X:%02X:%02X:%02X:%02X:%02X",name,id[0],id[1],id[2],id[3],id[4],id[5]);
 }
-void reportScanStart(int result) {
-  Serial.printf("[AUXSCAN] phase=start result=%d hidden=0 ssid=%s ",result,ssid);
+void reportScanStart(int result,uint64_t now) {
+  Serial.printf("[AUXSCAN] t_us=%llu phase=start result=%d hidden=0 ssid=%s ",(unsigned long long)now,result,ssid);
   printLocator("saved",saved);
   Serial.println();
 }
 void reportScanComplete(int rows,bool complete,uint32_t ssidMatches,uint32_t openMatches,
                         uint32_t invalidBssids,const Choices& result,bool savedMatch,
-                        const char* reason) {
-  Serial.printf("[AUXSCAN] phase=complete rows=%d complete=%u ssid_matches=%lu open_matches=%lu invalid_bssid=%lu candidates=%u saved_present=%u saved_match=%u reason=%s ",
+                        const char* reason,uint64_t now) {
+  Serial.printf("[AUXSCAN] t_us=%llu phase=complete rows=%d complete=%u ssid_matches=%lu open_matches=%lu invalid_bssid=%lu candidates=%u saved_present=%u saved_match=%u reason=%s ",(unsigned long long)now,
     rows,complete?1u:0u,(unsigned long)ssidMatches,(unsigned long)openMatches,
     (unsigned long)invalidBssids,(unsigned)result.count,saved!=Id{}?1u:0u,savedMatch?1u:0u,reason);
   printLocator("saved",saved);
@@ -79,8 +82,8 @@ void flushDiagnostics(uint64_t now) {
   const auto d=displayClient.takeDiagnostics();
   if (d.clientConnectTimeout || d.clientResponseTimeout || d.clientSendClosed || d.clientSendError || d.clientReceiveClosed ||
       d.clientReceiveError || d.clientDecodeReject || d.clientResponseReceived || d.staleRecovery)
-    Serial.printf("[AUXDIAG] connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
-      (unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
+    Serial.printf("[AUXDIAG] t_us=%llu connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
+      (unsigned long long)now,(unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
       (unsigned long)d.clientReceiveClosed,(unsigned long)d.clientReceiveError,(unsigned long)d.clientDecodeReject,
       (unsigned long)d.clientResponseReceived,(unsigned long)d.staleRecovery);
   diagAt=now+5000000;
@@ -92,13 +95,17 @@ bool enforceLowLatencyStationPolicy(const char* boundary) {
   wifi_ps_type_t actual{};
   const esp_err_t getResult=esp_wifi_get_ps(&actual);
   const bool ok=setResult==ESP_OK && getResult==ESP_OK && actual==WIFI_PS_NONE;
-  Serial.printf("[WIFI] STA_POWER_SAVE policy=NONE boundary=%s set=%d get=%d actual=%d ok=%u\n",
+  Serial.printf("[WIFI] STA_POWER_SAVE policy=NONE boundary=%s set=%d get=%d actual=%d ok=%u\\n",
                 boundary ? boundary : "unknown",static_cast<int>(setResult),
                 static_cast<int>(getResult),static_cast<int>(actual),ok?1u:0u);
   return ok;
 }
 
-void waitForScan(uint64_t now, const char* reason, bool keepGraphicalStatus=false) {
+void waitForScan(uint64_t now, const char* reason) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  Serial.printf("[AUXSTATE] t_us=%llu event=wait reason=%s from_stage=%u\n",
+    (unsigned long long)now,reason,static_cast<unsigned>(stage));
+#endif
   displayClient.stop();
   auxiliarySequence.reset();
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
@@ -107,12 +114,26 @@ void waitForScan(uint64_t now, const char* reason, bool keepGraphicalStatus=fals
   WiFi.disconnect(false,false);
   stage=Stage::Wait;
   until=now+2000000;
-  if (!keepGraphicalStatus) {
-    graphicalRenderer.invalidate();
-    panel.showRemote("P&P auxiliary",reason,"","");
-  }
+  graphicalRenderer.invalidate();
+  havePreviousRemote=false;
+  panel.showRemote("P&P auxiliary",reason,"","");
+}
+void recoverDisplay(const direct::sr::Network& net,uint64_t now) {
+  displayRecovery.begin(displayClient,net,now);
+  stage=Stage::Recover;
+  auxiliarySequence.reset();
+  graphicalRenderer.invalidate();
+  havePreviousRemote=false;
+  panel.showRemote("P&P auxiliary","Link stale","","");
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  displayClient.noteStaleRecovery();
+  Serial.printf("[AUXSTATE] t_us=%llu event=recover reason=Link stale\n",(unsigned long long)now);
+#endif
 }
 void join(Id id,uint64_t now) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  Serial.printf("[AUXSTATE] t_us=%llu event=join ",(unsigned long long)now);printLocator("target",id);Serial.println();
+#endif
   target=id;
   graphicalRenderer.invalidate();
   panel.showRemote("P&P auxiliary","Connecting","","");
@@ -130,7 +151,7 @@ void discover(uint64_t now) {
     if (now<until) return;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
     const int scanResult=WiFi.scanNetworks(true,false);
-    reportScanStart(scanResult);
+    reportScanStart(scanResult,now);
     if (scanResult!=WIFI_SCAN_RUNNING)
 #else
     if (WiFi.scanNetworks(true,false)!=WIFI_SCAN_RUNNING)
@@ -189,7 +210,7 @@ void discover(uint64_t now) {
     (rows<0 || rows>64) ? "scan_incomplete" :
     !ssidMatches ? "ssid_not_found" : !openMatches ? "auth_rejected" :
     !choices.count ? "no_valid_bssid" : saved!=Id{} ? "saved_bssid_not_found" : "multiple_candidates";
-  reportScanComplete(rows,rows>=0 && rows<=64,ssidMatches,openMatches,invalidBssids,choices,savedMatch,reason);
+  reportScanComplete(rows,rows>=0 && rows<=64,ssidMatches,openMatches,invalidBssids,choices,savedMatch,reason,now);
 #endif
   if (validId(id)) return join(id,now);
   if (saved!=Id{}) return waitForScan(now,"Saved Core unavailable");
@@ -201,26 +222,30 @@ void discover(uint64_t now) {
 }
 void service(uint64_t now) {
   if (stage==Stage::Halt) return;
-  if (stage!=Stage::Join && stage!=Stage::Live) return discover(now);
+  if (stage!=Stage::Join && stage!=Stage::Live && stage!=Stage::Recover) return discover(now);
   wifi_ap_record_t ap{};
   if (WiFi.status()!=WL_CONNECTED || esp_wifi_sta_get_ap_info(&ap)!=ESP_OK) {
-    if (stage==Stage::Live || now>=until) waitForScan(now,"Core disconnected");
+    if (stage!=Stage::Join || now>=until) waitForScan(now,"Core disconnected");
     return;
   }
-  if (memcmp(ap.bssid,target.data(),target.size()) || ap.authmode!=WIFI_AUTH_OPEN ||
-      strcmp(reinterpret_cast<const char*>(ap.ssid),ssid))
+  Id connected{};
+  memcpy(connected.data(),ap.bssid,connected.size());
+  if (!matchesAccessPoint(target,connected,!strcmp(reinterpret_cast<const char*>(ap.ssid),ssid),
+                          ap.authmode==WIFI_AUTH_OPEN))
     return waitForScan(now,"Core mismatch");
-  displayClient.poll(network(false),now);
+  const auto net=network(false);
+  if (stage==Stage::Live && !liveNetwork.same(net)) return waitForScan(now,"Core disconnected");
+  if (stage==Stage::Recover) {
+    if (!displayRecovery.poll(displayClient,net,now)) return waitForScan(now,"Core unavailable");
+  } else {
+    displayClient.poll(net,now);
+  }
   const auto view=displayClient.view(pp::systemTime());
   if (!view.hasSnapshot || view.state!=health::State::Fresh) {
-    if (stage==Stage::Live || now>=until) {
-      if (stage==Stage::Live) {
-          const auto selected=auxiliarySequence.update(view,now/1000ULL);
-          const auto frame=makeConfiguredFrame(view,pausedLast?millis()-pausedSinceMs:0,selected);
-        graphicalRenderer.draw(frame);
-      }
-      waitForScan(now,view.state==health::State::Synchronising?"Synchronising":"Link stale",
-                  stage==Stage::Live);
+    if (stage==Stage::Live) {
+      recoverDisplay(net,now);
+    } else if (stage==Stage::Join && now>=until) {
+      waitForScan(now,view.state==health::State::Synchronising?"Synchronising":"Link stale");
     }
     return;
   }
@@ -233,15 +258,19 @@ void service(uint64_t now) {
       }
       saved=target;
     }
+    liveNetwork=net;
     stage=Stage::Live;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    Serial.printf("[AUXSTATE] t_us=%llu event=live ",(unsigned long long)now);printLocator("target",target);Serial.println();
+#endif
   }
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   if (now>=diagAt) {
     const auto d=displayClient.takeDiagnostics();
     if (d.clientConnectTimeout || d.clientResponseTimeout || d.clientSendClosed || d.clientSendError || d.clientReceiveClosed ||
         d.clientReceiveError || d.clientDecodeReject || d.clientResponseReceived || d.staleRecovery)
-      Serial.printf("[AUXDIAG] connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
-        (unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
+      Serial.printf("[AUXDIAG] t_us=%llu connect_timeout=%lu response_timeout=%lu send_closed=%lu send_error=%lu recv_closed=%lu recv_error=%lu decode=%lu responses=%lu stale_recovery=%lu\n",
+        (unsigned long long)now,(unsigned long)d.clientConnectTimeout,(unsigned long)d.clientResponseTimeout,(unsigned long)d.clientSendClosed,(unsigned long)d.clientSendError,
         (unsigned long)d.clientReceiveClosed,(unsigned long)d.clientReceiveError,(unsigned long)d.clientDecodeReject,
         (unsigned long)d.clientResponseReceived,(unsigned long)d.staleRecovery);
     diagAt=now+5000000;
@@ -290,10 +319,6 @@ void setup() {
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   if (!direct::watch(false) || !WiFi.mode(WIFI_STA)) return;
-  if (!enforceLowLatencyStationPolicy("station_init")) {
-    panel.showRemote("P&P auxiliary","Wi-Fi power policy failed","","");
-    return;
-  }
   waitForScan(pp::systemTime(),"Searching for Core");
 }
 void loop() {
