@@ -98,7 +98,7 @@ public:
     wifi_ps_type_t actual{};
     const esp_err_t getResult=esp_wifi_get_ps(&actual);
     const bool ok=setResult==ESP_OK && getResult==ESP_OK && actual==WIFI_PS_NONE;
-    Serial.printf("[WIFI] STA_POWER_SAVE policy=NONE boundary=%s set=%d get=%d actual=%d ok=%u\\n",
+    Serial.printf("[WIFI] STA_POWER_SAVE policy=NONE boundary=%s set=%d get=%d actual=%d ok=%u\n",
                   boundary ? boundary : "unknown",static_cast<int>(setResult),
                   static_cast<int>(getResult),static_cast<int>(actual),ok?1u:0u);
     return ok;
