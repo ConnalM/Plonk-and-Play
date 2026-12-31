@@ -319,6 +319,10 @@ void setup() {
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   if (!direct::watch(false) || !WiFi.mode(WIFI_STA)) return;
+  if (!enforceLowLatencyStationPolicy("station_init")) {
+    panel.showRemote("P&P auxiliary","Wi-Fi power policy failed","","");
+    return;
+  }
   waitForScan(pp::systemTime(),"Searching for Core");
 }
 void loop() {
