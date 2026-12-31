@@ -91,10 +91,24 @@ public:
     String staSsid;
   };
 
+  // Core and Taster are externally powered low-latency peers. Do not rely on
+  // the ESP32 SDK's modem-sleep default for the station role.
+  static bool applyLowLatencyStationPolicy(const char* boundary) {
+    const esp_err_t setResult=esp_wifi_set_ps(WIFI_PS_NONE);
+    wifi_ps_type_t actual{};
+    const esp_err_t getResult=esp_wifi_get_ps(&actual);
+    const bool ok=setResult==ESP_OK && getResult==ESP_OK && actual==WIFI_PS_NONE;
+    Serial.printf("[WIFI] STA_POWER_SAVE policy=NONE boundary=%s set=%d get=%d actual=%d ok=%u\\n",
+                  boundary ? boundary : "unknown",static_cast<int>(setResult),
+                  static_cast<int>(getResult),static_cast<int>(actual),ok?1u:0u);
+    return ok;
+  }
+
   void begin() {
     accessPointOnly_ = false;
     WiFi.persistent(true);
     WiFi.mode(WIFI_AP_STA);
+    (void)applyLowLatencyStationPolicy("initialization");
     installEventDiagnostics();
     apStarted_ = WiFi.softAP(FactoryApSsid);
     suppressed_ = false;
@@ -104,6 +118,7 @@ public:
       staState_ = StaState::Connecting;
       WiFi.setAutoReconnect(true);
       (void)WiFi.begin();
+      (void)applyLowLatencyStationPolicy("initial-rejoin");
       lastAttemptMs_ = millis();
     } else {
       staState_ = StaState::Unconfigured;
@@ -173,6 +188,7 @@ public:
     staFailure_ = StaFailure::None;
     WiFi.setAutoReconnect(true);
     (void)WiFi.reconnect();
+    (void)applyLowLatencyStationPolicy("tick-rejoin");
   }
 
   bool connect(const char* ssid, const char* password) {
@@ -181,6 +197,7 @@ public:
     if (!ssid || !*ssid || strlen(ssid) > 32 || !password || strlen(password) > 64) return false;
     WiFi.persistent(true);
     WiFi.mode(WIFI_AP_STA);
+    (void)applyLowLatencyStationPolicy("configuration");
     WiFi.setAutoReconnect(true);
     suppressed_ = false;
     // WiFi.begin() starts an asynchronous association.  The driver may not
@@ -212,6 +229,7 @@ public:
     staFailure_ = StaFailure::None;
     lastAttemptMs_ = millis();
     (void)WiFi.reconnect();
+    (void)applyLowLatencyStationPolicy("explicit-reconnect");
     return true;
   }
 
