@@ -1,5 +1,7 @@
 # P&P Stages 1–3 — skeleton, Input Device and Message Bus delivery
 
+**14 December owner supersession:** the historical S5 encrypted pp_pair, HMAC provisioning, TLS and dedicated cryptographic pairing proposals/build evidence below are not current delivery or acceptance instructions. See [governing design](../docs/PP_DESIGN_SPEC.md#core-and-optional-wireless-taster). Keep global NVS encryption off, preserve existing data and partitions, retain ordinary network and signed-update protections. The next connection witness is simple automatic selection/reconnect with fresh authoritative state, bounded validation, existing authority fences and physical coexistence. No physical activation or flash is authorised here.
+
 Stage 1 is **ACCEPTED**. It passed the frozen acceptance campaign defined by
 `docs/ACCEPTANCE_TESTS_STAGE_1.md` at
 `ac6c73bce1fbfad374eee7409b974663647ce65a` on 30 September 2026. The campaign
@@ -287,6 +289,8 @@ The separate wireless text card and transport schema are unchanged.
 
 The paired PP_TIMED_STAGE_ENGINEERING and PP_DRAG_ENGINEERING flags opt both peers into a 362-byte display payload. Its 40-byte extension starts with schema byte 2 followed by staging, light, run flags, split count, reaction magnitude (negative on red), last split, penalty and adjusted microseconds. Unflagged builds keep the 322-byte contract. Never mix the two profiles. No command capability is granted by either new mode. The integrated WP7 display uses the same Noticeboard facts for its read-only view. No on-device display or paired network run has been performed.
 
+*(V21 extension note:)* The later reviewed `PPD3` direct-display extension adds 88 auxiliary-configuration/racer-name bytes (`450` bytes with both specialist flags, `410` without) with peer-version compatibility against `PPD2` (`362`/`322` bytes) on port `42754`; see [direct display checkpoint](../acceptance/stage15/direct_display.md).
+
 Run `acceptance/stage15/engineering_aux_test.cpp` like the combined test. The host witness checks a red-light finish, a settled Loop, disabled Taster actions, schema rejection and a display payload round trip. The default `acceptance/stage14c/taster_link_display_test.cpp` also needs `-lcrypto`. Full layout, physical touch and reconnect qualification remain outstanding.
 
 The engineering Browser refreshes controller snapshots on compact presentation events during Rally, Drag and staging. The Taster fixture and serial triggers share simulated passage admission, including Ready staging and early launch.
@@ -468,7 +472,9 @@ slot, check full readback digest and confirm its previous boot behaviour.
 
 ### S5 activation boundary (14 December 2026)
 
-Source `0deb9f40011c207e70c56ba8fc75ff4989260c7c`. The [design](../docs/PP_DESIGN_SPEC.md#L82)
+*(Historical — protected-store `pp_pair` / `nvs_flash_secure_init_partition` / `keyProtectionApproved` prerequisites below are superseded by [owner decision 7696173209](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209); retain S4 role separation, Browser/SSE capacity, signed updates, and ordinary NVS preservation.)*
+
+Source `0deb9f40011c207e70c56ba8fc75ff4989260c7c`. The [design](../docs/PP_DESIGN_SPEC.md#core-and-optional-wireless-taster)
 specifies one wireless ESP32-8048S070 (800 × 480). No supported linkable
 TASTER application exists yet. The minimum separate target needs its own
 boot and poll loop, board display driver, S3 startup and protected store,
@@ -490,7 +496,7 @@ drivers. Input Module and timing remain on Core.
   and exclusive ownership. Bootstrap additionally requires idle approval.
   Neither a simulated race profile nor a successful build grants approval.
 
-**Decision required before wiring.** pairing::EspStore::begin calls
+**Decision required before wiring (historical — superseded 14 December 2026).** pairing::EspStore::begin calls
 nvs_flash_secure_init_partition for pp_pair. The pinned partitions_16mb.csv
 (SHA-256 `8675080f7869cd8c3555a7ee77b3911d422a12e341e74a7a065c813275acbf7e`
 with workflow line endings) has no such partition. Establish approved

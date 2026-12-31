@@ -1,5 +1,7 @@
 # WP8 S4b — independent role build definitions
 
+**Historical S4b scaffold reference (partially superseded 14 December 2026).** Current independent Core/Taster build status is governed by the [Master Project Plan](MASTER_PROJECT_PLAN.md); under [owner decision 7696173209](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209), credential provisioning for the Core/Taster link is superseded while role separation and production-role guard requirements remain active.
+
 This S4b increment introduces build-definition scaffolding only.  It does not
 create a Core or Taster firmware image, select a board, assign pins, activate
 the Taster link, provision credentials, or replace the accepted integrated

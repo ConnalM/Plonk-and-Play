@@ -1,5 +1,7 @@
 # WP8 S3g2e — automatic first-use credential exchange
 
+**SUPERSEDED FOR V1 DELIVERY — 14 December 2026.** This document is retained as historical implementation/test evidence; its bespoke cryptographic pairing, credentials, secure storage and provisioning requirements are no longer governing or acceptance gates. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209).
+
 Bounded source/host increment implementing the first-use application exchange over a standard encrypted TLS channel. Consistent with the [owner-approved connection experience](https://github.com/ConnalM/Plonk-and-Play/issues/14#issuecomment-7143384071): no codes, passwords, pairing buttons, router, computer or internet. Does not activate a TLS listener, compile ESP TLS, provision secure storage, implement renderer/association owners or alter existing firmware paths.
 
 ## Threat model and eligibility

@@ -1,8 +1,6 @@
 # WP8 Shared Simulation and Physical-Taster Acceptance
 
-**Status:** Acceptance-only facility. It is compiled only when the isolated
-XIP build is configured with `PP_WP7_ACCEPTANCE_SIMULATION=1`; it is absent
-from normal and customer firmware.
+**Status:** Acceptance and engineering simulation facility. The shared simulated Input Module boundary is compiled only in explicitly opted-in acceptance/engineering profiles (`PP_WP7_ACCEPTANCE_SIMULATION=1` for isolated XIP, `PP_SIMULATED_RACING_TEST` for `stage8bp1s3sd-simulated-racing`, and `PP_CORE_ENGINEERING_SIMULATION` for the engineering Core profile); it is absent from normal XIP, normal `stage8bp1s3sd`, and `PP_S4_PRODUCTION_CORE`/`TASTER` customer firmware.
 
 ## Boundary
 
@@ -13,7 +11,7 @@ Taster presentation and Browser projection. There is no second racing loop.
 | Origin | Current use | Record policy |
 |---|---|---|
 | Physical detector | Normal racing | Existing frozen source/eligibility policy |
-| Customer Manual Demo/Test via SMUG | Design §9.3. Customer ingress and context are still pending | Must be non-official |
+| Customer Manual Demo/Test via SMUG | Design §9.3–§9.4; deferred to WP9 (no customer ingress in this build) | Must arm `simulatedSession`; never official |
 | Automated Demo | Reserved future origin only; no customer feature in this build | Must arm `simulatedSession`; never official |
 | PC acceptance script | Opt-in engineering `/fixture` input | `simulatedSession` is frozen at START; never official |
 
@@ -29,7 +27,10 @@ dedicated PlatformIO physical-racing bench profile opts in via
 The separate PlatformIO `stage8bp1s3sd-simulated-racing` profile also exposes
 and services the engineering Browser fixture. Its P1 and simulation flags
 are sufficient for queue processing. The normal `stage8bp1s3sd` build
-omits the simulation flag and keeps this ingress unavailable.
+omits the simulation flag and keeps this ingress unavailable. The separate
+engineering Core profile opts in via `PP_CORE_ENGINEERING_SIMULATION` through
+the same shared simulated Input Module boundary, while `PP_S4_PRODUCTION_CORE`
+and `PP_S4_PRODUCTION_TASTER` reject all simulation flags at compile time.
 
 `simulatedSession` is frozen into `SessionDefinition`. The Race Engine gates
 History, Personal Bests, Track Records and persistent race details on that
