@@ -82,11 +82,15 @@ The architecture must not assume that today's known sensors, outputs, race modes
 - **Taster (optional):** one paired wireless ESP32-8048S070 7-inch 800×480 touchscreen. It is a presentation/control client, not an independent race engine or records/storage authority. It can provide the approved standalone (no Browser controller) experience only while connected to Core. With a controlling Browser connected, Browser authority takes precedence and Taster becomes subordinate; after release, Taster resumes permitted controls only from fresh authoritative state. No second race product, passive screen variant or remote detector support is included in V1.
 - One shared codebase, two distinct production firmware builds; the integrated development/test arrangement remains available. The final Core board, electrical layout and SD mapping are not yet selected. Historic integrated-board acceptance remains valid for its stated scope, not proof of the production split.
 
-**Communications:** dedicated TCP over Wi-Fi; Taster connects directly to Core without requiring internet or a home router. Keep SMUGLAND HTTP/SSE capacity and responsiveness unchanged. No parallel ESP-NOW development. Secure unique pairing and authenticated link sessions, bounded explicit versioned wire framing, fresh boot/link identities, monotonic command identification, duplicate protection, deadlines, authority and lifecycle fences at actual execution, explicit results and full authoritative snapshots are required. The protocol may not expose raw internal structs as its wire ABI. Authentication, commissioning/replacement UX, clock estimation and implementation details remain subject to review. Host protocol prototypes are not a production security or connectivity claim.
+**Communications:** dedicated TCP over Wi-Fi; Taster connects directly to Core without requiring internet or a home router. Keep SMUGLAND HTTP/SSE capacity and responsiveness unchanged. No parallel ESP-NOW development. Bounded explicit versioned wire framing, fresh boot/link identities, deadlines, freshness limits, authority and lifecycle fences, and full authoritative snapshots remain required; monotonic command identification, duplicate protection and execution-time fences remain required for any command-capable Taster path (an engineering read-only direct display such as `PPD2`/`PPD3` on port `42754` must reject authority-enabled frames and carries no command input). The protocol may not expose raw internal structs as its wire ABI. Clock estimation is presentation-only. Host prototypes are not physical connectivity acceptance.
 
-**Customer connection experience — owner approved, 24 November 2026:** [decision record](https://github.com/ConnalM/Plonk-and-Play/issues/14#issuecomment-7143384071). Taster automatically discovers and connects directly to Core when exactly one eligible Core is available; when several are available, the Taster offers a choice and remembers the selected Core for subsequent connections. No security-code entry, passwords, dedicated pairing button, extra hardware, computer, router or internet required for ordinary customer connection. A newly selected Core is trusted on first use: initial identity cannot be independently established merely by discovery. Retain authenticated link sessions and all race-control safety fences; never treat a public SSID/MAC/IP as a secret or transmit a PSK in plaintext. Exact bootstrap, identity persistence, replacement/admission and security design remain subject to review. Do not silently displace a live admitted Taster. This supersedes the proposed customer service/button/code pairing workflow, not the underlying reviewed credential lifecycle. No implementation or physical acceptance implied.
+**Owner direction, 31 December 2026 — Wi-Fi station power saving disabled (`WIFI_PS_NONE`):** [owner direction](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-8251978848) · [integration direction](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-8253362857). Externally powered Core and Taster require low-latency Wi-Fi without modem sleep, rather than an accidental SDK default (`WIFI_PS_MIN_MODEM`). Normal builds must explicitly configure `WIFI_PS_NONE` on both applicable station (`WIFI_STA`) roles — Taster's Core-AP STA and Core's optional house/club Wi-Fi STA (SoftAP unchanged) — with checked `esp_wifi_set_ps`/`esp_wifi_get_ps` verification at initialization and reinitialization/rejoin, surfacing any failure truthfully without disabling unrelated Core, AP or race authority. Normal-build implementation and physical verification remain pending; the isolated Taster diagnostic A/B (`7d5e2b35`) is a positive lead only and not a causal PASS or permanent release integration.
 
-**Failure and recovery:** connection failure disables Taster commands, cancels pending gestures/requests, labels displayed stale information and does not generate stale GO or invent a race outcome. Core continues its authoritative race and storage policy independently; no automatic pause, start, abandonment or change of official eligibility solely because the accessory disconnects. Reconnect obtains a fresh snapshot and requires a new deliberate command; no automatic replay. Display clock synchronisation is for presentation only, never authoritative detector timing. No unapproved change to fixed READY, start, pause, finish or Race Again behaviour. Confirm acceptable visible responsiveness on actual devices; no submillisecond wireless performance requirement.
+**Owner decision, 14 December 2026 — proportionate Core/Taster connection:** [decision record](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209). Bespoke cryptographic authentication, encrypted credential exchange, dedicated encrypted pairing storage (`pp_pair`, `ProtectedPairingStore`, `core_hint`/`PPDH` protected partition, `nvs_flash_secure_init_partition`, device `nvs_sec_cfg_t` and credential-vault `idle/borrower` quiescence), HMAC provisioning and eFuse programming are superseded as V1 requirements for this link. Keep global NVS encryption off and preserve existing partitions and settings; ordinary Preferences-compatible NVS (such as the current engineering `pp-display/core` locator) suffices without protected-store provisioning. Reliable selection and remembered identity are not cryptographic authentication and must not be represented as such. Retain ordinary network protections where applicable, existing Browser authority, [signed `PPU1` firmware update authentication](#wp6-recovery-reset-update-contract--signed-pp-update-envelope), official data integrity, bounded message validation, freshness/deadline bounds and execution fences. No physical partition or irreversible security changes. This supersedes conflicting S3/S4/S5 technical specifications and acceptance criteria only for bespoke accessory-link security and protected pairing storage.
+
+**Customer connection experience — owner approved, 24 November 2026; security supersession 14 December:** [original UX decision](https://github.com/ConnalM/Plonk-and-Play/issues/14#issuecomment-7143384071). Taster automatically discovers and connects directly to Core when exactly one eligible Core is available; when several are available, offers a choice and remembers the selected Core for subsequent connections. No security-code entry, passwords, dedicated pairing button, extra hardware, computer, router or internet required for ordinary customer connection. Do not silently displace a live admitted Taster or connect to the wrong remembered Core. Initial discovery does not establish cryptographic identity. Use the simplest reliable connection and replacement path consistent with these requirements and the 14 December decision. A Core AP BSSID (including the current engineering `pp-display/core` locator) is a temporary radio locator only, not the transport-independent logical device identity required by [System Requirements §10](SYSTEM_REQUIREMENTS.md#10-wired-and-wireless-communication) and [Design Constitution §3](DESIGN_CONSTITUTION.md#3-discover-dont-configure); the customer replacement path remains open in the [Master Project Plan](MASTER_PROJECT_PLAN.md#approved-core--optional-wireless-taster-delivery-sequence-24-november-2026-revised-14-december), with no new cryptography or implementation implied. No implementation or physical acceptance implied.
+
+**Failure and recovery:** connection failure, missed transaction deadlines, expired freshness limits, interface invalidation or arrival at the conservative upper Core-clock bound disables Taster commands, cancels pending gestures/requests, labels displayed stale information and clears `GO`/start lights rather than generating stale `GO` or inventing a race outcome. Core continues its authoritative race and storage policy independently; no automatic pause, start, abandonment or change of official eligibility solely because the accessory disconnects. Reconnect obtains a fresh snapshot and requires a new deliberate command; no automatic replay. Display clock synchronisation is for presentation only, never authoritative detector timing. No unapproved change to fixed READY, start, pause, finish or Race Again behaviour. Confirm acceptable visible responsiveness on actual devices; no submillisecond wireless performance requirement.
 
 **Qualification:** reliability, automatic recovery and no detrimental effect on SMUGLAND take precedence over speed. Prove simultaneous Browser use and Taster connection/reconnection/off state, resource budgets, race-loop isolation, detector timing, SD/record policy and role isolation in the two production builds. Socket limits must not be taken from SMUGLAND; the current XIP source budget is ten total sockets (seven HTTP clients plus three reserved), with at least twelve needed for stated maximum HTTP usage plus one dedicated TCP listener and peer before margin/other services. Actual Core configuration and measurements remain open. See the [Master Project Plan](MASTER_PROJECT_PLAN.md) for delivery and evidence status.
 
@@ -1431,17 +1435,43 @@ proof of source. The resulting record policy is immutable for the session.
 
 The Race Engine uses that frozen policy at its existing persistence gates:
 
-- standalone Taster sessions seal and present their results in memory but do
-  not append official History or update PB/Track Record data;
-- SMUG-controlled Lap Race and Endurance sessions retain the normal official
-  History, PB and Track Record behaviour;
-- development simulation remains non-official and remains distinct from a
-  real standalone Taster race.
+- standalone Taster sessions (LAPS and ENDURANCE only) seal and present their
+  results in memory but remain non-official and must not append official History
+  or update PB/Track Record data (standalone Taster does not admit Timed Stage
+  or Drag);
+- SMUG-controlled physical-detector **Lap Race** and **Endurance** sessions retain
+  the normal official History, MUG PB and Track Record behaviour;
+- SMUG-controlled **Timed Stage** and **basic single-lane two-sensor Drag**
+  (promoted to required V1 modes by owner decision of 21 November 2026 under
+  [Master Project Plan Gate D](MASTER_PROJECT_PLAN.md#wp9--v1-optional-expansion-decision))
+  are eligible for official History and mode-applicable persistent records
+  **only after** their implementation, physical-detector, settlement, storage
+  and physical qualification gates are approved and closed (see
+  [V1 promoted modes / WP2 / WP8-05](MASTER_PROJECT_PLAN.md#51a-owner-promoted-v1-race-modes--21-november-2026)
+  and [persistent storage acceptance](ACCEPTANCE_TESTS_PERSISTENT_STORAGE_FOUNDATION.md)).
+  While Timed Stage and basic Drag remain simulated-only in firmware, every
+  Timed Stage and Drag session remains classified as development simulation and
+  is non-official (excluded from official History, PBs and Track Records), with
+  no customer enablement;
+- development simulation remains non-official across all modes and remains
+  distinct from a real standalone Taster race (see
+  [Demo-session integrity](#product-facilities-spec--94-demo-session-integrity)).
+
+Mode-specific PB and Track Record rules remain distinct and are never invented or
+cross-applied: valid completed laps in eligible official Lap Race and Endurance
+sessions update MUG PB and Track Record at lap completion
+([Lap Race PBs and Track Records](#stage-13-design--pbs-and-track-records);
+[Endurance results, History and records](#stage-14c-design--results-history-and-records);
+[Stage 14C acceptance](ACCEPTANCE_TESTS_STAGE_14C.md)); Open Practice remains
+non-official; Timed Stage and basic Drag follow only their own approved
+mode-specific persistence rules and must not mutate circuit lap PB/Track
+Record stores or invent unapproved persistent Drag bests (Drag bests remain
+deferred in [Master Project Plan §5.1a](MASTER_PROJECT_PLAN.md#51a-owner-promoted-v1-race-modes--21-november-2026)).
 
 Control handover during an active session cannot change this policy or
 retroactively publish a previously non-official result.
 
-Trusted START ingress and controlling lease must be decided coherently from committed authority at acceptance, never from a client presentation label. Publish changed authority only after successful persistence. A new START after RACE AGAIN/RESTART RACE makes a fresh source decision; resume and in-session restart preserve the active definition. Configuration provenance is not session authority. Exclusion includes official History/sequence, PB/Track Record, official details, HistoryStored and any false pending/fault caused solely by deliberate non-official exclusion. Retain bounded live result/detail presentation and do not promote it on Browser reconstruction. See [acceptance requirements](STANDALONE_TASTER_RECORD_ELIGIBILITY_PLAN.md).
+Trusted START ingress and controlling lease must be decided coherently from committed authority at acceptance, never from a client presentation label. Publish changed authority only after successful persistence. A new START after RACE AGAIN/RESTART RACE makes a fresh source decision; resume and in-session restart preserve the active definition. Configuration provenance is not session authority. Exclusion includes official History/sequence, PB/Track Record, official details, HistoryStored and any false pending/fault caused solely by deliberate non-official exclusion. Retain bounded live result/detail presentation and do not promote it on Browser reconstruction. This reconciliation grants no customer enablement, firmware build or release acceptance beyond the existing [standalone/WP8-02 acceptance](STANDALONE_TASTER_RECORD_ELIGIBILITY_PLAN.md#accepted-wp8-02-physical-evidence--21-november-2026), [Stage 8](ACCEPTANCE_TESTS_STAGE_8.md), [Stage 13](ACCEPTANCE_TESTS_STAGE_13.md), [Stage 14C](ACCEPTANCE_TESTS_STAGE_14C.md) and [storage](ACCEPTANCE_TESTS_PERSISTENT_STORAGE_FOUNDATION.md) evidence.
 
 <a id="race-control-engine-design--5-time-and-event-ordering"></a>
 #### 5. Time and event ordering
@@ -2502,7 +2532,7 @@ Existing controller-restart rules remain authoritative: an interrupted active Pr
 <a id="stage-14b-design--explicit-exclusions"></a>
 #### Explicit exclusions
 
-Open Practice has no winner/rank/competitive finish, official History/records or local Integrated Display mode. Timed Practice and future features follow the Master Project Plan, not historical slice limits.
+Open Practice has no winner/rank/competitive finish, official History/records or standalone Integrated Display mode (the SMUG-controlled auxiliary display presents Open Practice as read-only information). Timed Practice and future features follow the Master Project Plan, not historical slice limits.
 
 <a id="stage-14b-design--compatibility-requirement"></a>
 #### Compatibility requirement
@@ -4440,7 +4470,7 @@ race state, timing, finish policy, result meaning or event presentation.
 The Taster leaves its Welcome state only after configuration has loaded and
 P&P is genuinely capable of racing for the selected installation. Optional
 services, including Browser connectivity and official record storage, must not
-block a standalone Taster race when the required race capabilities and the authenticated Core link are healthy.
+block a standalone Taster race when the required race capabilities and the selected Core link is healthy.
 
 <a id="pp-taster-spec--auxiliary-display"></a>
 #### SMUG-controlled auxiliary Integrated Display
@@ -4471,7 +4501,7 @@ Fixed display is the default. Optional cycling permits a sequence of information
 - RESUMING: authoritative restart lights over race information where applicable. Immediate Open Practice Resume remains unchanged.
 - FINISHED: stop ordinary information-set cycling. Show authoritative final results and prominently identify the winner where one exists. If result pages are required, cycle them with the winner visible on every page. Retain final results until SMUG prepares the next race. Practice follows its non-competitive session summary and has no winner.
 
-Timed Stage and basic two-sensor Drag are required V1 modes by express owner decision of 21 November 2026. Preserve distinct Timed Stage timing/splits and Drag Christmas Tree/staging requirements in Browser and auxiliary implementation, with real authoritative race facts; HTML previews alone do not establish production or physical acceptance. Optional Practice start is governed by [Practice Setup](#browser-flow-results-history-spec--practice-setup-and-control).
+Timed Stage and basic two-sensor Drag are required V1 modes by express owner decision of 21 November 2026. Preserve distinct Timed Stage timing/splits and Drag Christmas Tree/staging requirements in Browser and auxiliary implementation, with real authoritative race facts; HTML previews alone do not establish production or physical acceptance. Graphical 800×480 auxiliary presentation remains a V1 requirement: a read-only text-only auxiliary snapshot is acceptable only as an initial engineering witness and is not a V1 release waiver. Optional Practice start is governed by [Practice Setup](#browser-flow-results-history-spec--practice-setup-and-control).
 
 ##### Named auxiliary display configurations
 
@@ -4514,8 +4544,7 @@ Taster provides exactly two locally selectable race types:
 - **LAPS** — local distance adjustments select 1 to 999 laps;
 - **ENDURANCE** — 1 to 999 minutes.
 
-These are the only Taster race modes. Open Practice and Timed Stage are not
-offered on the local touchscreen.
+These are the only standalone Taster race modes. Open Practice, Timed Stage and Drag are not offered for standalone setup or start on the local touchscreen (including after Browser disconnect; they remain Director-controlled, with read-only auxiliary presentation governed by [SMUG-controlled auxiliary Integrated Display](#pp-taster-spec--auxiliary-display) and [Home and mode selection](#presentation-design-spec--11-home-and-mode-selection)). Standalone setup/start controls apply to the future command-capable Taster; the current engineering read-only `PPD2`/`PPD3` direct display on port `42754` rejects authority-enabled frames and exposes no local setup or start controls.
 
 On first/factory use, READY uses the [factory settings](#pp-taster-spec--factory-taster).
 
@@ -4933,7 +4962,7 @@ Record-eligible completed results enter History automatically under [Session sou
 History is a simple newest-first list of completed **official** sessions, as determined by [Session source and record policy](#race-control-engine-design--41-session-source-and-record-policy) and storage integrity.
 
 A basic mode filter may be provided:
-**All | Lap | Endurance** in v1; future official modes may add filters when implemented. Open Practice has no official History.
+**All | Lap | Endurance**, adding **Timed Stage** (**Rally · Loop**) and **Drag** (**Sportsman**) categories when official entries for those V1 modes are present (and in mixed-History fixtures). Open Practice and simulated runs have no official History.
 
 Selecting a history item reopens its result/details.
 
@@ -5033,7 +5062,12 @@ P&P. Network association never grants or transfers that lease.
 The factory AP remains automatic, deliberately open and independent of the
 external network. External connection/reconnection must be non-blocking;
 failure or loss of the external network must not affect the AP, HTTP service,
-racing, timing, results or authority. `plonk-and-play.local` is the preferred
+racing, timing, results or authority. Under the [31 December owner direction](#core-and-optional-wireless-taster),
+Core's optional station (`WIFI_STA`) role must also explicitly disable Wi-Fi
+modem power saving (`WIFI_PS_NONE`) with checked `esp_wifi_set_ps`/`esp_wifi_get_ps`
+at initialization and reinitialization/rejoin in normal builds (SoftAP unchanged;
+normal-build integration/verification pending), surfacing any failure truthfully
+without disabling the AP, HTTP service or race authority. `plonk-and-play.local` is the preferred
 LAN discovery name when mDNS is available; the assigned LAN IP remains the
 fallback and is presented as current network status.
 
@@ -6078,6 +6112,10 @@ Network status is sanitized and may include AP/STA state, addresses, signal,
 failure information and mDNS status. `plonk-and-play.local` is preferred when
 available, with the assigned LAN IP as fallback. Connection, retry and scan
 work must remain non-blocking; exact timing constants are not product-fixed.
+Under the [31 December owner direction](#core-and-optional-wireless-taster),
+applicable station (`WIFI_STA`) roles disable Wi-Fi modem power saving
+(`WIFI_PS_NONE`) in normal builds without gating AP, HTTP or racing authority
+(normal-build integration/verification pending).
 
 A small **Want more?** section may point towards optional MUG names, track length/scale, alternative sensor arrangements, enhanced start/false-start functions, Rally, Drag and other capabilities.
 

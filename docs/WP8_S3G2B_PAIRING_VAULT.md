@@ -1,5 +1,7 @@
 # WP8 S3g2b — credential lifecycle and protected-storage boundary
 
+**SUPERSEDED FOR V1 DELIVERY — 14 December 2026.** This document is retained as historical implementation/test evidence; its bespoke cryptographic pairing, credentials, secure storage and provisioning requirements are no longer governing or acceptance gates. See [governing design](PP_DESIGN_SPEC.md#core-and-optional-wireless-taster) and [owner decision](https://github.com/ConnalM/Plonk-and-Play/pull/54#issuecomment-7696173209).
+
 This increment provides the private role-specific credential record, explicit local maintenance gate, high-entropy material generation/import, revoke-before-replace and an opt-in dedicated encrypted NVS backend. It does not provide a customer pairing screen, a secure transfer channel, factory station, partition layout, actual encryption key provisioning, ESP compilation or production activation. No existing Browser, racing, storage, SDK, flash or device entry points change.
 
 ## Historical customer workflow proposal — superseded
