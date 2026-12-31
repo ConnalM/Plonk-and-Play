@@ -98,6 +98,19 @@ void flushDiagnostics(uint64_t now) {
 }
 #endif
 
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+bool forceNoPowerSave(uint64_t now,const char* boundary) {
+  const esp_err_t setErr=esp_wifi_set_ps(WIFI_PS_NONE);
+  wifi_ps_type_t mode{};
+  const esp_err_t getErr=esp_wifi_get_ps(&mode);
+  const bool ok=setErr==ESP_OK && getErr==ESP_OK && mode==WIFI_PS_NONE;
+  Serial.printf("[AUXPS] t_us=%llu boundary=%s set=%d get=%d mode=%d ok=%u\\n",
+    (unsigned long long)now,boundary,static_cast<int>(setErr),static_cast<int>(getErr),
+    static_cast<int>(mode),ok?1u:0u);
+  return ok;
+}
+#endif
+
 void waitForScan(uint64_t now, const char* reason) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   Serial.printf("[AUXSTATE] t_us=%llu event=wait reason=%s from_stage=%u\n",
@@ -135,6 +148,13 @@ void join(Id id,uint64_t now) {
   graphicalRenderer.invalidate();
   panel.showRemote("P&P auxiliary","Connecting","","");
   WiFi.begin(ssid,nullptr,0,target.data(),true);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  if (!forceNoPowerSave(now,"join")) {
+    stage=Stage::Halt;
+    panel.showRemote("P&P auxiliary","Wi-Fi power policy failed","","");
+    return;
+  }
+#endif
   stage=Stage::Join;
   until=now+10000000;
 }
@@ -334,6 +354,12 @@ void setup() {
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   if (!direct::watch(false) || !WiFi.mode(WIFI_STA)) return;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  if (!forceNoPowerSave(pp::systemTime(),"station_init")) {
+    panel.showRemote("P&P auxiliary","Wi-Fi power policy failed","","");
+    return;
+  }
+#endif
   waitForScan(pp::systemTime(),"Searching for Core");
 }
 void loop() {
