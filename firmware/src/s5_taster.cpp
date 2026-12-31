@@ -273,9 +273,7 @@ void service(uint64_t now) {
 }
 
 void setup() {
-#if defined(PP_S5_DIRECT_DIAGNOSTICS)
   Serial.begin(115200);
-#endif
   if (!panel.begin()) return;
   panel.showRemote("P&P auxiliary","Core unavailable","","");
   if (!locator(saved,false)) {
