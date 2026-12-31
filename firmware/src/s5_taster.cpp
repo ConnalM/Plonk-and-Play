@@ -87,6 +87,17 @@ void flushDiagnostics(uint64_t now) {
 }
 #endif
 
+bool enforceLowLatencyStationPolicy(const char* boundary) {
+  const esp_err_t setResult=esp_wifi_set_ps(WIFI_PS_NONE);
+  wifi_ps_type_t actual{};
+  const esp_err_t getResult=esp_wifi_get_ps(&actual);
+  const bool ok=setResult==ESP_OK && getResult==ESP_OK && actual==WIFI_PS_NONE;
+  Serial.printf("[WIFI] STA_POWER_SAVE policy=NONE boundary=%s set=%d get=%d actual=%d ok=%u\\n",
+                boundary ? boundary : "unknown",static_cast<int>(setResult),
+                static_cast<int>(getResult),static_cast<int>(actual),ok?1u:0u);
+  return ok;
+}
+
 void waitForScan(uint64_t now, const char* reason, bool keepGraphicalStatus=false) {
   displayClient.stop();
   auxiliarySequence.reset();
@@ -106,6 +117,11 @@ void join(Id id,uint64_t now) {
   graphicalRenderer.invalidate();
   panel.showRemote("P&P auxiliary","Connecting","","");
   WiFi.begin(ssid,nullptr,0,target.data(),true);
+  if (!enforceLowLatencyStationPolicy("join")) {
+    stage=Stage::Halt;
+    panel.showRemote("P&P auxiliary","Wi-Fi power policy failed","","");
+    return;
+  }
   stage=Stage::Join;
   until=now+10000000;
 }
@@ -276,6 +292,10 @@ void setup() {
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   if (!direct::watch(false) || !WiFi.mode(WIFI_STA)) return;
+  if (!enforceLowLatencyStationPolicy("station_init")) {
+    panel.showRemote("P&P auxiliary","Wi-Fi power policy failed","","");
+    return;
+  }
   waitForScan(pp::systemTime(),"Searching for Core");
 }
 void loop() {
