@@ -21,7 +21,7 @@ for (const marker of [
 ]) {
   if (!transport.includes(marker)) throw new Error(`missing transport trace marker: ${marker}`);
 }
-if (!transport.includes('#if defined(PP_S5_DIRECT_DIAGNOSTICS)\\n      tracedReplyProgress=false;\\n#endif')) {
+if (!transport.includes('#if defined(PP_S5_DIRECT_DIAGNOSTICS)\n      tracedReplyProgress=false;\n#endif')) {
   throw new Error('diagnostic reply-progress state is not guarded');
 }
 const diagnosticGuard = taster.indexOf('#if defined(PP_S5_DIRECT_DIAGNOSTICS)');
