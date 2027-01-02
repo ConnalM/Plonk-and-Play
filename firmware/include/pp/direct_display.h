@@ -245,6 +245,7 @@ class Client {
     traceTail=static_cast<uint8_t>((traceTail+1)%TraceCapacity);
     return true;
   }
+  void clearTrace() { traceTail=traceHead=0; }
 #endif
   void stop(){
     sr::closeFd(fd); session={}; current={}; seq=1; frame.used=0;
