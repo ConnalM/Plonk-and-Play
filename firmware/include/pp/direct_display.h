@@ -87,6 +87,17 @@ struct AuxDiagnostics {
   uint32_t clientDecodeReject=0, clientResponseReceived=0, staleRecovery=0;
   uint32_t projectionReject[8]{};
 };
+
+enum class ClientTraceKind : uint8_t {
+  ConnectStart, ConnectReady, ConnectError, RequestComplete, ReplyProgress,
+  ReplyComplete, DecodeReject, ResponseAccepted, ResponseTimeout, SendError,
+  ReceiveError
+};
+struct ClientTraceRecord {
+  ClientTraceKind kind{};
+  uint64_t atUs=0;
+  int error=0;
+};
 #endif
 
 class Server {
@@ -211,6 +222,16 @@ class Client {
   health::View current{};
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   AuxDiagnostics diag{};
+  static constexpr uint8_t TraceCapacity=16;
+  ClientTraceRecord traceQueue[TraceCapacity]{};
+  uint8_t traceHead=0,traceTail=0;
+  bool tracedReplyProgress=false;
+  void trace(ClientTraceKind kind,uint64_t now,int error=0) {
+    const uint8_t next=static_cast<uint8_t>((traceHead+1)%TraceCapacity);
+    if(next==traceTail) traceTail=static_cast<uint8_t>((traceTail+1)%TraceCapacity);
+    traceQueue[traceHead]={kind,diagnosticTime(now),error};
+    traceHead=next;
+  }
 #endif
  public:
   ~Client(){ stop(); }
@@ -218,6 +239,12 @@ class Client {
   const AuxDiagnostics& diagnostics() const { return diag; }
   AuxDiagnostics takeDiagnostics() { const auto copy=diag; diag={}; return copy; }
   void noteStaleRecovery() { ++diag.staleRecovery; }
+  bool takeTrace(ClientTraceRecord& value) {
+    if(traceTail==traceHead) return false;
+    value=traceQueue[traceTail];
+    traceTail=static_cast<uint8_t>((traceTail+1)%TraceCapacity);
+    return true;
+  }
 #endif
   void stop(){
     sr::closeFd(fd); session={}; current={}; seq=1; frame.used=0;
@@ -264,13 +291,25 @@ class Client {
         stop(); return;
       }
       const int rc=::connect(fd,reinterpret_cast<sockaddr*>(&dest),sizeof dest);
-      if (rc && errno!=EINPROGRESS && !sr::wouldBlock(errno)) { stop(); return; }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      trace(ClientTraceKind::ConnectStart,now,rc?errno:0);
+#endif
+      if (rc && errno!=EINPROGRESS && !sr::wouldBlock(errno)) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+        trace(ClientTraceKind::ConnectError,now,errno);
+#endif
+        stop(); return;
+      }
       phase=rc?Connecting:Ready; since=next=now;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      if (!rc) trace(ClientTraceKind::ConnectReady,now);
+#endif
     }
     if (phase==Connecting) {
       if (now-since>=2000000) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
         ++diag.clientConnectTimeout;
+        trace(ClientTraceKind::ConnectError,now,ETIMEDOUT);
 #endif
         stop(); return;
       }
@@ -278,17 +317,27 @@ class Client {
       int result=::select(fd+1,nullptr,&set,nullptr,&timeout);
       if (!result) return;
       int error=0; socklen_t length=sizeof error;
-      if (result<0 || ::getsockopt(fd,SOL_SOCKET,SO_ERROR,&error,&length) || error) { stop(); return; }
+      if (result<0 || ::getsockopt(fd,SOL_SOCKET,SO_ERROR,&error,&length) || error) {
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+        trace(ClientTraceKind::ConnectError,now,result<0?errno:error);
+#endif
+        stop(); return;
+      }
       phase=Ready;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+      trace(ClientTraceKind::ConnectReady,now);
+#endif
     }
     if (phase==Ready) {
       if (now<next) return;
       frame.header(seq,session,!legacyMode); since=now; phase=Sending;
+      tracedReplyProgress=false;
       responseSize=Header+(legacyMode?wire::LegacyDisplayPayloadSize:wire::DisplayPayloadSize);
     }
     if (now-since>=Deadline) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.clientResponseTimeout;
+      trace(ClientTraceKind::ResponseTimeout,now,static_cast<int>(phase));
 #endif
       stop(); return;
     }
@@ -296,22 +345,38 @@ class Client {
       if (!frame.step(fd,true,Header)) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
         if (frame.io==Frame::IoResult::Closed) ++diag.clientSendClosed;
-        else if (frame.io==Frame::IoResult::Error) ++diag.clientSendError;
+        else if (frame.io==Frame::IoResult::Error) { ++diag.clientSendError; trace(ClientTraceKind::SendError,now,errno); }
+        if (frame.io==Frame::IoResult::Closed) trace(ClientTraceKind::SendError,now,0);
 #endif
         stop(); return;
       }
-      if (frame.used==Header) { frame.used=0; phase=Receiving; }
+      if (frame.used==Header) {
+        frame.used=0; phase=Receiving;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+        trace(ClientTraceKind::RequestComplete,now);
+#endif
+      }
       return;
     }
     if (!frame.step(fd,false,responseSize)) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       if (frame.io==Frame::IoResult::Closed) ++diag.clientReceiveClosed;
-      else if (frame.io==Frame::IoResult::Error) ++diag.clientReceiveError;
+      else if (frame.io==Frame::IoResult::Error) { ++diag.clientReceiveError; trace(ClientTraceKind::ReceiveError,now,errno); }
+      if (frame.io==Frame::IoResult::Closed) trace(ClientTraceKind::ReceiveError,now,0);
 #endif
       if(frame.io==Frame::IoResult::Closed&&!legacyMode) { legacyMode=true;legacyProbeAt=now+10000000; }
       stop(); return;
     }
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    if (frame.io==Frame::IoResult::Progress && !tracedReplyProgress) {
+      tracedReplyProgress=true;
+      trace(ClientTraceKind::ReplyProgress,now);
+    }
+#endif
     if (frame.used!=responseSize) return;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+    trace(ClientTraceKind::ReplyComplete,now);
+#endif
     Session incoming{};
     wire::DisplaySnapshot s{};
     bool extended=false;
@@ -323,6 +388,7 @@ class Client {
         (current.hasSnapshot && s.coreTimeUs<=current.snapshot.coreTimeUs) || !++seq) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.clientDecodeReject;
+      trace(ClientTraceKind::DecodeReject,now);
 #endif
       if(!legacyMode) { legacyMode=true;legacyProbeAt=now+10000000; }
       stop(); return;
@@ -332,6 +398,7 @@ class Client {
     session=incoming; received=now; rtt=now-since; next=now+80000; phase=Ready;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
     ++diag.clientResponseReceived;
+    trace(ClientTraceKind::ResponseAccepted,now);
 #endif
   }
 };
