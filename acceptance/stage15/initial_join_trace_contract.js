@@ -1,7 +1,7 @@
 const fs = require('fs');
 
 const taster = fs.readFileSync('firmware/src/s5_taster.cpp', 'utf8');
-const transport = fs.readFileSync('firmware/include/pp/direct_display.h', 'utf8').replace(/\\r\\n/g, '\\n');
+const transport = fs.readFileSync('firmware/include/pp/direct_display.h', 'utf8').replace(/\r\n/g, '\n');
 
 const requiredTasterEvents = [
   'event=selection',
