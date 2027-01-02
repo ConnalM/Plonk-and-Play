@@ -332,7 +332,9 @@ class Client {
     if (phase==Ready) {
       if (now<next) return;
       frame.header(seq,session,!legacyMode); since=now; phase=Sending;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
       tracedReplyProgress=false;
+#endif
       responseSize=Header+(legacyMode?wire::LegacyDisplayPayloadSize:wire::DisplayPayloadSize);
     }
     if (now-since>=Deadline) {
