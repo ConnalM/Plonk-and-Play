@@ -59,8 +59,37 @@ bool havePreviousRemote=false;
 int pending=-1;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
 uint64_t diagAt=0;
+bool traceAssociated=false,traceIdentity=false,traceIp=false;
+const char* traceName(ClientTraceKind kind) {
+  switch(kind) {
+    case ClientTraceKind::ConnectStart: return "tcp_connect_start";
+    case ClientTraceKind::ConnectReady: return "tcp_connect_ready";
+    case ClientTraceKind::ConnectError: return "tcp_connect_error";
+    case ClientTraceKind::RequestComplete: return "request_complete";
+    case ClientTraceKind::ReplyProgress: return "reply_progress";
+    case ClientTraceKind::ReplyComplete: return "reply_complete";
+    case ClientTraceKind::DecodeReject: return "decode_reject";
+    case ClientTraceKind::ResponseAccepted: return "response_accepted";
+    case ClientTraceKind::ResponseTimeout: return "response_timeout";
+    case ClientTraceKind::SendError: return "send_error";
+    case ClientTraceKind::ReceiveError: return "receive_error";
+  }
+  return "unknown";
+}
 void printLocator(const char* name,const Id& id) {
   Serial.printf("%s=%02X:%02X:%02X:%02X:%02X:%02X",name,id[0],id[1],id[2],id[3],id[4],id[5]);
+}
+void reportSelection(const Id& id,const char* source,uint64_t now) {
+  Serial.printf("[AUXJOIN] t_us=%llu event=selection source=%s valid=%u ",
+    (unsigned long long)now,source,validId(id)?1u:0u);
+  printLocator("bssid",id);
+  Serial.println();
+}
+void flushJoinTrace() {
+  ClientTraceRecord record{};
+  while(displayClient.takeTrace(record))
+    Serial.printf("[AUXJOIN] t_us=%llu event=%s error=%d\n",
+      (unsigned long long)record.atUs,traceName(record.kind),record.error);
 }
 void reportScanStart(int result,uint64_t now) {
   Serial.printf("[AUXSCAN] t_us=%llu phase=start result=%d hidden=0 ssid=%s ",(unsigned long long)now,result,ssid);
@@ -109,6 +138,7 @@ void waitForScan(uint64_t now, const char* reason) {
   displayClient.stop();
   auxiliarySequence.reset();
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  traceAssociated=false; traceIdentity=false; traceIp=false;
   if (!strcmp(reason,"Link stale")) displayClient.noteStaleRecovery();
 #endif
   WiFi.disconnect(false,false);
@@ -135,6 +165,10 @@ void join(Id id,uint64_t now) {
   Serial.printf("[AUXSTATE] t_us=%llu event=join ",(unsigned long long)now);printLocator("target",id);Serial.println();
 #endif
   target=id;
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  traceAssociated=false; traceIdentity=false; traceIp=false;
+  reportSelection(id,"selected",now);
+#endif
   graphicalRenderer.invalidate();
   panel.showRemote("P&P auxiliary","Connecting","","");
   WiFi.begin(ssid,nullptr,0,target.data(),true);
@@ -205,6 +239,8 @@ void discover(uint64_t now) {
   WiFi.scanDelete();
   const auto id=choices.automatic(saved);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  const char* selectionSource=(saved!=Id{} && id==saved)?"saved":"single";
+  reportSelection(id,selectionSource,now);
   const bool savedMatch=validId(id) && saved!=Id{} && id==saved;
   const char* reason=validId(id) ? (saved!=Id{} ? "saved_match" : "single_candidate") :
     (rows<0 || rows>64) ? "scan_incomplete" :
@@ -230,10 +266,36 @@ void service(uint64_t now) {
   }
   Id connected{};
   memcpy(connected.data(),ap.bssid,connected.size());
-  if (!matchesAccessPoint(target,connected,!strcmp(reinterpret_cast<const char*>(ap.ssid),ssid),
-                          ap.authmode==WIFI_AUTH_OPEN))
-    return waitForScan(now,"Core mismatch");
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  if (!traceAssociated) {
+    Serial.printf("[AUXJOIN] t_us=%llu event=associated status=%d ",(unsigned long long)now,static_cast<int>(WiFi.status()));
+    printLocator("bssid",connected);
+    Serial.println();
+    traceAssociated=true;
+  }
+#endif
+  const bool identityMatches=matchesAccessPoint(target,connected,
+    !strcmp(reinterpret_cast<const char*>(ap.ssid),ssid),ap.authmode==WIFI_AUTH_OPEN);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  if (!identityMatches) {
+    Serial.printf("[AUXJOIN] t_us=%llu event=identity_rejected ",(unsigned long long)now);
+    printLocator("target",target); Serial.print(" "); printLocator("connected",connected); Serial.println();
+  } else if (!traceIdentity) {
+    Serial.printf("[AUXJOIN] t_us=%llu event=identity_validated ",(unsigned long long)now);
+    printLocator("bssid",connected); Serial.println();
+    traceIdentity=true;
+  }
+#endif
+  if (!identityMatches) return waitForScan(now,"Core mismatch");
   const auto net=network(false);
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  if (net.ready && !traceIp) {
+    Serial.printf("[AUXJOIN] t_us=%llu event=ip_ready local=%lu core=%lu generation=%llu\n",
+      (unsigned long long)now,(unsigned long)net.local,(unsigned long)net.core,
+      (unsigned long long)net.generation);
+    traceIp=true;
+  }
+#endif
   if (stage==Stage::Live && !liveNetwork.same(net)) return waitForScan(now,"Core disconnected");
   if (stage==Stage::Recover) {
     if (!displayRecovery.poll(displayClient,net,now)) return waitForScan(now,"Core unavailable");
@@ -329,6 +391,7 @@ void loop() {
   const auto now=pp::systemTime();
   service(now);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  flushJoinTrace();
   flushDiagnostics(now);
 #endif
   delay(10);
