@@ -167,7 +167,7 @@ void join(Id id,uint64_t now) {
   target=id;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
   traceAssociated=false; traceIdentity=false; traceIp=false;
-  reportSelection(id,"selected",now);
+  reportSelection(id,"join",now);
 #endif
   graphicalRenderer.invalidate();
   panel.showRemote("P&P auxiliary","Connecting","","");
@@ -239,8 +239,6 @@ void discover(uint64_t now) {
   WiFi.scanDelete();
   const auto id=choices.automatic(saved);
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-  const char* selectionSource=(saved!=Id{} && id==saved)?"saved":"single";
-  reportSelection(id,selectionSource,now);
   const bool savedMatch=validId(id) && saved!=Id{} && id==saved;
   const char* reason=validId(id) ? (saved!=Id{} ? "saved_match" : "single_candidate") :
     (rows<0 || rows>64) ? "scan_incomplete" :
