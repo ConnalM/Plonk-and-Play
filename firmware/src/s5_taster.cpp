@@ -135,9 +135,13 @@ void waitForScan(uint64_t now, const char* reason) {
   Serial.printf("[AUXSTATE] t_us=%llu event=wait reason=%s from_stage=%u\n",
     (unsigned long long)now,reason,static_cast<unsigned>(stage));
 #endif
+#if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  flushJoinTrace();
+#endif
   displayClient.stop();
   auxiliarySequence.reset();
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
+  displayClient.clearTrace();
   traceAssociated=false; traceIdentity=false; traceIp=false;
   if (!strcmp(reason,"Link stale")) displayClient.noteStaleRecovery();
 #endif
