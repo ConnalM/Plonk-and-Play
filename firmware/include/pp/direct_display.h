@@ -337,7 +337,7 @@ class Client {
     if (now-since>=Deadline) {
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
       ++diag.clientResponseTimeout;
-      trace(ClientTraceKind::ResponseTimeout,now,static_cast<int>(phase));
+      if (seq==1 && !session.valid()) trace(ClientTraceKind::ResponseTimeout,now,static_cast<int>(phase));
 #endif
       stop(); return;
     }
@@ -353,7 +353,7 @@ class Client {
       if (frame.used==Header) {
         frame.used=0; phase=Receiving;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-        trace(ClientTraceKind::RequestComplete,now);
+        if (seq==1 && !session.valid()) trace(ClientTraceKind::RequestComplete,now);
 #endif
       }
       return;
@@ -368,14 +368,14 @@ class Client {
       stop(); return;
     }
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-    if (frame.io==Frame::IoResult::Progress && !tracedReplyProgress) {
+    if (seq==1 && !session.valid() && frame.io==Frame::IoResult::Progress && !tracedReplyProgress) {
       tracedReplyProgress=true;
       trace(ClientTraceKind::ReplyProgress,now);
     }
 #endif
     if (frame.used!=responseSize) return;
 #if defined(PP_S5_DIRECT_DIAGNOSTICS)
-    trace(ClientTraceKind::ReplyComplete,now);
+    if (seq==1 && !session.valid()) trace(ClientTraceKind::ReplyComplete,now);
 #endif
     Session incoming{};
     wire::DisplaySnapshot s{};
