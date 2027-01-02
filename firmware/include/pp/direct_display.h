@@ -229,7 +229,7 @@ class Client {
   void trace(ClientTraceKind kind,uint64_t now,int error=0) {
     const uint8_t next=static_cast<uint8_t>((traceHead+1)%TraceCapacity);
     if(next==traceTail) traceTail=static_cast<uint8_t>((traceTail+1)%TraceCapacity);
-    traceQueue[traceHead]={kind,diagnosticTime(now),error};
+    traceQueue[traceHead]={kind,now,error};
     traceHead=next;
   }
 #endif
